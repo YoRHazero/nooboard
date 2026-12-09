@@ -7,10 +7,10 @@ impl Runtime {
         self.retired.retain(|key| {
             self.rows
                 .get(key)
-                .is_some_and(|row| row.status.stage.is_terminal() && !row.working)
+                .is_some_and(|row| row.status.stage.is_terminal() && row.worker.is_none())
         });
         for (key, row) in &mut self.rows {
-            if !row.status.stage.is_terminal() || row.working {
+            if !row.status.stage.is_terminal() || row.worker.is_some() {
                 row.retired_stage = None;
                 continue;
             }
@@ -25,11 +25,7 @@ impl Runtime {
             let Some(key) = self.retired.pop_front() else {
                 break;
             };
-            if let Some(row) = self.rows.remove(&key)
-                && let Some(id) = row.inbox_id
-            {
-                self.inbox_keys.remove(&id);
-            }
+            self.rows.remove(&key);
         }
     }
     /// The only projection of this runtime's state to observers.
@@ -47,7 +43,7 @@ impl Runtime {
     pub(super) fn pending(&self) -> usize {
         self.rows
             .values()
-            .filter(|r| r.working || !r.status.stage.is_terminal())
+            .filter(|r| r.worker.is_some() || !r.status.stage.is_terminal())
             .count()
     }
     pub(super) fn context(&self, key: &Key) -> Context {
@@ -92,12 +88,10 @@ impl Runtime {
             inbox_id: None,
             manifest: None,
             deadline: Instant::now() + self.timeout,
-            wire: None,
-            application: None,
-            working: false,
+            worker: None,
+            application_reply: None,
+            application: ApplicationState::NotDispatched,
             text,
-            application_report: None,
-            application_dispatched: false,
             finish_sent: false,
             late_receipt: None,
             retired_stage: None,
@@ -107,8 +101,6 @@ impl Runtime {
         if let Some(row) = self.rows.get_mut(key) {
             row.status.stage = stage;
             row.status.error = error;
-            row.wire = None;
-            row.application = None;
         }
     }
     pub(super) fn disconnected(&mut self, peer: &str, generation: u64) {
@@ -125,7 +117,7 @@ impl Runtime {
                 continue;
             }
             row.cancel.store(true, Ordering::Release);
-            if !row.working {
+            if row.worker.is_none() {
                 row.status.stage = if matches!(
                     row.status.stage,
                     TransferStage::Preparing
@@ -167,7 +159,7 @@ impl Runtime {
             } => {
                 if let Some(row) = self.rows.get_mut(&key)
                     && row.generation == generation
-                    && row.working
+                    && row.worker.is_some()
                     && !row.status.stage.is_terminal()
                 {
                     if let ReceivedContent::Files(paths) = &content {
@@ -185,8 +177,8 @@ impl Runtime {
                         content,
                     };
                     if self.inbox.try_send(event).is_ok() {
-                        row.application_dispatched = true;
-                        row.application = Some(reply);
+                        row.application = ApplicationState::Dispatched;
+                        row.application_reply = Some(reply);
                     } else {
                         let _ = reply.send(ApplicationOutcome::Rejected);
                     }
@@ -198,9 +190,8 @@ impl Runtime {
         if let Some(row) = self.rows.get_mut(&finished.key)
             && row.generation == finished.generation
         {
-            row.working = false;
-            row.wire = None;
-            row.application = None;
+            row.worker = None;
+            row.application_reply = None;
             row.status.stage = finished.stage;
             row.status.error = finished.error;
             row.status.completed_bytes = finished.done;
@@ -209,8 +200,11 @@ impl Runtime {
                 row.status.saved_paths = finished.paths;
             }
             row.finish_sent = finished.finish_sent;
-            if let Some(outcome) = row.application_report {
-                row.status.stage = application_stage(row, outcome);
+            if let ApplicationState::Reported(outcome) = row.application {
+                row.status.stage = TransferStage::after_application(
+                    Some(outcome),
+                    !row.status.saved_paths.is_empty(),
+                );
                 row.status.error = None;
             }
             if let Some((result, error)) = row.late_receipt.take() {
@@ -230,7 +224,7 @@ impl Runtime {
         }
         let now = Instant::now();
         for (key, row) in &mut self.rows {
-            if row.working || row.status.stage.is_terminal() || row.deadline > now {
+            if row.worker.is_some() || row.status.stage.is_terminal() || row.deadline > now {
                 continue;
             }
             if row.status.stage == TransferStage::Preparing {
@@ -253,26 +247,12 @@ impl Runtime {
     }
 }
 
-pub(super) fn application_stage(row: &Row, outcome: ApplicationOutcome) -> TransferStage {
-    match outcome {
-        ApplicationOutcome::Applied => TransferStage::Applied,
-        _ if !row.status.saved_paths.is_empty() => TransferStage::Saved,
-        ApplicationOutcome::Rejected => TransferStage::Rejected,
-        _ => TransferStage::Failed,
-    }
-}
 pub(super) fn resolve_receipt(row: &mut Row, result: ContentResult, error: Option<WireError>) {
     if row.finish_sent
         && (row.status.stage == TransferStage::Unconfirmed
             || (row.status.stage == TransferStage::Saved && result == ContentResult::Applied))
     {
-        row.status.stage = match result {
-            ContentResult::Applied => TransferStage::Applied,
-            ContentResult::Saved => TransferStage::Saved,
-            ContentResult::Rejected => TransferStage::Rejected,
-            ContentResult::Cancelled => TransferStage::Cancelled,
-            ContentResult::Failed => TransferStage::Failed,
-        };
+        row.status.stage = result.into();
         row.status.error = error.map(|e| from_wire_error(e).kind());
     }
 }

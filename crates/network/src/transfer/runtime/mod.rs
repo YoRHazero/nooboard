@@ -88,6 +88,12 @@ struct Route {
     texts: HashMap<String, u64>,
     offers: HashSet<TransferId>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ApplicationState {
+    NotDispatched,
+    Dispatched,
+    Reported(ApplicationOutcome),
+}
 struct Row {
     status: TransferStatus,
     generation: u64,
@@ -96,12 +102,11 @@ struct Row {
     inbox_id: Option<IncomingId>,
     manifest: Option<Manifest>,
     deadline: Instant,
-    wire: Option<mpsc::Sender<Message>>,
-    application: Option<oneshot::Sender<ApplicationOutcome>>,
-    working: bool,
+    /// Present until the runtime joins this worker, even if its receiver has closed.
+    worker: Option<mpsc::Sender<Message>>,
+    application_reply: Option<oneshot::Sender<ApplicationOutcome>>,
+    application: ApplicationState,
     text: bool,
-    application_report: Option<ApplicationOutcome>,
-    application_dispatched: bool,
     finish_sent: bool,
     late_receipt: Option<(ContentResult, Option<WireError>)>,
     retired_stage: Option<TransferStage>,
@@ -218,7 +223,6 @@ pub(crate) struct Runtime {
     routes: BTreeMap<String, Route>,
     rows: BTreeMap<Key, Row>,
     retired: VecDeque<Key>,
-    inbox_keys: HashMap<IncomingId, Key>,
     preparing: BTreeMap<TransferId, Arc<AtomicBool>>,
     lanes: BTreeMap<String, Arc<Semaphore>>,
     namespace: String,
@@ -251,7 +255,6 @@ impl Runtime {
                 routes: BTreeMap::new(),
                 rows: BTreeMap::new(),
                 retired: VecDeque::new(),
-                inbox_keys: HashMap::new(),
                 preparing: BTreeMap::new(),
                 lanes: BTreeMap::new(),
                 namespace: new_session_id()?,
@@ -308,7 +311,7 @@ impl Runtime {
         }
         for row in self.rows.values_mut() {
             row.cancel.store(true, Ordering::Release);
-            row.application.take();
+            row.application_reply.take();
         }
         // Await staging/publication workers: aborting spawn_blocking would leave writes running after shutdown.
         while !jobs.is_empty() {
@@ -519,9 +522,7 @@ mod tests {
         assert!(!current.is_closed());
         assert_eq!(runtime.routes["peer"].generation, 3);
     }
-    #[test]
-    fn delayed_ready_events_cannot_reopen_finished_work() {
-        let mut runtime = runtime();
+    fn receiving(runtime: &mut Runtime, token: IncomingId) -> Key {
         runtime
             .link(LinkEvent::Connected {
                 peer: "peer".into(),
@@ -544,9 +545,15 @@ mod tests {
             8,
             false,
         );
-        row.working = true;
-        row.inbox_id = Some(IncomingId(1));
+        row.worker = Some(mpsc::channel(1).0);
+        row.inbox_id = Some(token);
         runtime.rows.insert(key.clone(), row);
+        key
+    }
+    #[test]
+    fn delayed_ready_events_cannot_reopen_finished_work() {
+        let mut runtime = runtime();
+        let key = receiving(&mut runtime, IncomingId(1));
         let finished = runtime
             .context(&key)
             .finished(TransferStage::Unconfirmed, None, 8, 8);
@@ -559,11 +566,70 @@ mod tests {
             reply,
         });
         assert_eq!(runtime.rows[&key].status.stage, TransferStage::Unconfirmed);
-        assert!(!runtime.rows[&key].application_dispatched);
+        assert_eq!(
+            runtime.rows[&key].application,
+            ApplicationState::NotDispatched
+        );
         assert_eq!(
             response.try_recv(),
             Err(oneshot::error::TryRecvError::Closed)
         );
+    }
+
+    #[test]
+    fn saved_files_accept_an_application_report_only_if_ready_was_dispatched() {
+        for cancel_before_ready in [true, false] {
+            let mut runtime = runtime();
+            let (inbox, mut events) = mpsc::channel(1);
+            runtime.inbox = inbox;
+            let token = IncomingId(1);
+            let key = receiving(&mut runtime, token);
+            let paths = vec![PathBuf::from("received")];
+            let (reply, mut response) = oneshot::channel();
+            if cancel_before_ready {
+                runtime
+                    .cancel_incoming(key.peer.clone(), key.id.clone())
+                    .unwrap();
+            }
+            runtime.update(WorkerEvent::Ready {
+                key: key.clone(),
+                generation: 1,
+                content: ReceivedContent::Files(paths.clone()),
+                reply,
+            });
+            let expected = if cancel_before_ready {
+                assert!(matches!(
+                    events.try_recv(),
+                    Err(mpsc::error::TryRecvError::Empty)
+                ));
+                assert_eq!(response.try_recv().unwrap(), ApplicationOutcome::Failed);
+                TransferStage::Saved
+            } else {
+                assert!(
+                    matches!(events.try_recv(), Ok(NetworkEvent::ContentReady { id, .. }) if id == token)
+                );
+                runtime
+                    .complete(token, ApplicationOutcome::Applied)
+                    .unwrap();
+                assert_eq!(response.try_recv().unwrap(), ApplicationOutcome::Applied);
+                TransferStage::Applied
+            };
+
+            // The worker can finish with Saved even if the actor already recorded Applied.
+            let mut finished = runtime
+                .context(&key)
+                .finished(TransferStage::Saved, None, 8, 8);
+            finished.paths = paths.clone();
+            runtime.finished(finished);
+            let status = &runtime.rows[&key].status;
+            assert_eq!(status.stage, expected);
+            assert_eq!(status.saved_paths, paths);
+            assert_eq!(status.error, None);
+            assert!(matches!(
+                runtime.complete(token, ApplicationOutcome::Applied),
+                Err(Failure::InvalidArgument(_))
+            ));
+        }
     }
     #[test]
     fn retention_uses_completion_order_and_keeps_active_and_working_rows() {
@@ -585,9 +651,14 @@ mod tests {
         };
         let insert = |runtime: &mut Runtime, key: Key, stage, working, token| {
             let mut row = runtime.new_row(&key, &runtime.routes["route"], stage, 1, false);
-            row.working = working;
+            if working {
+                row.worker = Some(mpsc::channel(1).0);
+            }
+            if stage == TransferStage::Saved {
+                row.status.saved_paths.push(PathBuf::from("received"));
+                row.application = ApplicationState::Dispatched;
+            }
             row.inbox_id = Some(IncomingId(token));
-            runtime.inbox_keys.insert(IncomingId(token), key.clone());
             runtime.rows.insert(key, row);
             runtime.retire_finished();
         };
@@ -614,7 +685,7 @@ mod tests {
             insert(
                 &mut runtime,
                 key("z", 65 - n),
-                TransferStage::Unconfirmed,
+                TransferStage::Saved,
                 false,
                 100 + n,
             );
@@ -629,19 +700,125 @@ mod tests {
             !runtime.rows.contains_key(&key("z", 64)),
             "oldest completion was retained"
         );
-        assert!(!runtime.inbox_keys.contains_key(&IncomingId(101)));
-        assert!(runtime.inbox_keys.contains_key(&IncomingId(1)));
+        assert!(matches!(
+            runtime.complete(IncomingId(101), ApplicationOutcome::Applied),
+            Err(Failure::NotFound)
+        ));
+        assert!(matches!(
+            runtime.complete(IncomingId(1), ApplicationOutcome::Applied),
+            Err(Failure::InvalidArgument(_))
+        ));
         assert!(runtime.rows.contains_key(&active));
-        assert!(runtime.rows[&working].working);
+        assert!(runtime.rows[&working].worker.is_some());
         assert_eq!(runtime.rows.len(), 66);
 
-        // A late authoritative result becomes recent again.
+        // A late application report refreshes a retained result before the next eviction.
         let late = key("z", 63);
-        runtime.finish_row(&late, TransferStage::Applied, None);
+        runtime
+            .complete(IncomingId(102), ApplicationOutcome::Applied)
+            .unwrap();
         runtime.retire_finished();
         insert(&mut runtime, key("a", 2), TransferStage::Saved, false, 4);
         assert_eq!(runtime.rows[&late].status.stage, TransferStage::Applied);
+        assert!(matches!(
+            runtime.complete(IncomingId(102), ApplicationOutcome::Applied),
+            Err(Failure::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            runtime.complete(IncomingId(103), ApplicationOutcome::Applied),
+            Err(Failure::NotFound)
+        ));
         assert!(!runtime.rows.contains_key(&key("z", 62)));
         assert_eq!(runtime.rows.len(), 66);
+    }
+
+    #[test]
+    fn receipt_after_worker_exit_but_before_join_waits_for_finish_sent() {
+        for finish_sent in [false, true] {
+            let mut runtime = runtime();
+            let key = sending(&mut runtime);
+            let row = runtime.rows.get_mut(&key).unwrap();
+            row.worker = Some(mpsc::channel(1).0); // worker already dropped its receiver
+            runtime
+                .message(
+                    key.peer.clone(),
+                    Message::Outcome {
+                        id: key.id.clone(),
+                        result: ContentResult::Applied,
+                        error: None,
+                    },
+                )
+                .unwrap();
+            assert_eq!(runtime.rows[&key].status.stage, TransferStage::Sending);
+            let mut finished = runtime.context(&key).finished(
+                TransferStage::Unconfirmed,
+                Some(Failure::Timeout),
+                8,
+                8,
+            );
+            finished.finish_sent = finish_sent;
+            runtime.finished(finished);
+            let status = &runtime.rows[&key].status;
+            let expected = if finish_sent {
+                (TransferStage::Applied, None)
+            } else {
+                (TransferStage::Unconfirmed, Some(ErrorKind::Timeout))
+            };
+            assert_eq!((status.stage, status.error), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn repeated_offer_and_cancel_replay_the_result_on_their_respective_routes() {
+        let mut runtime = runtime();
+        let old = Outbox::new();
+        let current = Outbox::new();
+        let peer = "peer".to_owned();
+        let id = TransferId {
+            session: "a".repeat(32),
+            sequence: 1,
+        };
+        let offer = |epoch| Message::Offer {
+            id: id.clone(),
+            target_epoch: epoch,
+            manifest: Manifest {
+                kind: ContentKind::Files,
+                files: vec![FileEntry {
+                    name: "received".into(),
+                    bytes: 1,
+                    sha256: [0; 32],
+                }],
+            },
+        };
+        for (generation, outbox) in [(1, &old), (2, &current)] {
+            runtime
+                .link(LinkEvent::Connected {
+                    peer: peer.clone(),
+                    generation,
+                    outbox: outbox.clone(),
+                })
+                .unwrap();
+            let Message::State { epoch, .. } = outbox.next().await.unwrap().message else {
+                panic!("expected the admission epoch");
+            };
+            // A closed application inbox records a terminal rejection on the first route.
+            runtime.message(peer.clone(), offer(epoch)).unwrap();
+            outbox.control(Message::Ping).unwrap();
+            assert_eq!(
+                outbox.next().await.unwrap().message,
+                receipt(&id, TransferStage::Rejected, Some(ErrorKind::Busy))
+            );
+            assert_eq!(outbox.next().await.unwrap().message, Message::Ping);
+        }
+        runtime
+            .message(peer, Message::Cancel { id: id.clone() })
+            .unwrap();
+        old.control(Message::Ping).unwrap();
+        current.control(Message::Ping).unwrap();
+        assert_eq!(
+            old.next().await.unwrap().message,
+            receipt(&id, TransferStage::Rejected, Some(ErrorKind::Busy))
+        );
+        assert_eq!(current.next().await.unwrap().message, Message::Ping);
     }
 }

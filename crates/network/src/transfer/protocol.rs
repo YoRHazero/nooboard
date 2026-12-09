@@ -114,6 +114,17 @@ pub enum ContentResult {
     Cancelled,
     Failed,
 }
+impl From<ContentResult> for super::TransferStage {
+    fn from(result: ContentResult) -> Self {
+        match result {
+            ContentResult::Applied => Self::Applied,
+            ContentResult::Saved => Self::Saved,
+            ContentResult::Rejected => Self::Rejected,
+            ContentResult::Cancelled => Self::Cancelled,
+            ContentResult::Failed => Self::Failed,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TransferError {
     Denied,

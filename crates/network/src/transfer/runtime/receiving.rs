@@ -1,6 +1,35 @@
 use super::*;
 
+impl Row {
+    fn receipt(&self, stage: TransferStage, error: Option<ErrorKind>) -> Message {
+        let id = &self.status.id;
+        if self.text {
+            if stage == TransferStage::Applied {
+                Message::Applied { id: id.clone() }
+            } else {
+                Message::Rejected { id: id.clone() }
+            }
+        } else {
+            receipt(id, stage, error)
+        }
+    }
+
+    fn retained_receipt(&self) -> Option<Message> {
+        let stage = self.status.stage;
+        (stage.is_terminal() && stage != TransferStage::Unconfirmed)
+            .then(|| self.receipt(stage, self.status.error))
+    }
+}
+
 impl Runtime {
+    // Application decisions and reports are infrequent. The token expires with its row.
+    fn incoming_row(&mut self, id: IncomingId) -> Result<(&Key, &mut Row)> {
+        self.rows
+            .iter_mut()
+            .find(|(_, row)| row.inbox_id == Some(id))
+            .ok_or(Failure::NotFound)
+    }
+
     pub(super) fn cancel_incoming(&mut self, peer: String, id: TransferId) -> Result<()> {
         let key = Key {
             peer: peer.clone(),
@@ -8,7 +37,7 @@ impl Runtime {
             incoming: true,
         };
         let row = self.rows.get(&key).ok_or(Failure::NotFound)?;
-        if row.status.stage.is_terminal() || row.application_dispatched {
+        if row.status.stage.is_terminal() || row.application != ApplicationState::NotDispatched {
             return Err(Failure::InvalidArgument("receive cannot be cancelled"));
         }
         self.message(peer, Message::Cancel { id })
@@ -19,8 +48,8 @@ impl Runtime {
         decision: ReceiveDecision,
         jobs: &mut JoinSet<Completion>,
     ) -> Result<()> {
-        let key = self.inbox_keys.get(&id).cloned().ok_or(Failure::NotFound)?;
-        let row = self.rows.get_mut(&key).ok_or(Failure::NotFound)?;
+        let (key, row) = self.incoming_row(id)?;
+        let key = key.clone();
         if row.status.stage != TransferStage::WaitingForAcceptance {
             return Err(Failure::InvalidArgument("receive stage"));
         }
@@ -41,8 +70,7 @@ impl Runtime {
         };
         let manifest = row.manifest.take().unwrap();
         let (tx, rx) = mpsc::channel(8);
-        row.wire = Some(tx);
-        row.working = true;
+        row.worker = Some(tx);
         row.status.stage = TransferStage::Receiving;
         let context = self.context(&key);
         jobs.spawn(async move {
@@ -51,10 +79,8 @@ impl Runtime {
         Ok(())
     }
     pub(super) fn complete(&mut self, id: IncomingId, outcome: ApplicationOutcome) -> Result<()> {
-        let key = self.inbox_keys.get(&id).cloned().ok_or(Failure::NotFound)?;
-        let row = self.rows.get_mut(&key).ok_or(Failure::NotFound)?;
-        if !row.application_dispatched
-            || row.application_report.is_some()
+        let (_, row) = self.incoming_row(id)?;
+        if row.application != ApplicationState::Dispatched
             || !matches!(
                 row.status.stage,
                 TransferStage::WaitingForApplication
@@ -68,25 +94,17 @@ impl Runtime {
         if outcome == ApplicationOutcome::Saved && row.status.saved_paths.is_empty() {
             return Err(Failure::InvalidArgument("content was not saved"));
         }
-        row.application_report = Some(outcome);
-        if let Some(reply) = row.application.take()
+        row.application = ApplicationState::Reported(outcome);
+        if let Some(reply) = row.application_reply.take()
             && reply.send(outcome).is_ok()
         {
             return Ok(());
         }
         // The worker may have timed out while the application was applying content.
         // Preserve this authoritative late result instead of treating cancellation as rollback.
-        let stage = state::application_stage(row, outcome);
-        let message = if row.text {
-            if stage == TransferStage::Applied {
-                Message::Applied { id: key.id.clone() }
-            } else {
-                Message::Rejected { id: key.id.clone() }
-            }
-        } else {
-            receipt(&key.id, stage, None)
-        };
-        let _ = row.outbox.control(message);
+        let stage =
+            TransferStage::after_application(Some(outcome), !row.status.saved_paths.is_empty());
+        let _ = row.outbox.control(row.receipt(stage, None));
         row.status.stage = stage;
         row.status.error = None;
         Ok(())
@@ -116,16 +134,7 @@ impl Runtime {
             return Ok(());
         }
         if let Some(row) = self.rows.get(&key) {
-            if row.status.stage.is_terminal() && row.status.stage != TransferStage::Unconfirmed {
-                let message = if row.text {
-                    if row.status.stage == TransferStage::Applied {
-                        Message::Applied { id }
-                    } else {
-                        Message::Rejected { id }
-                    }
-                } else {
-                    receipt(&id, row.status.stage, row.status.error)
-                };
+            if let Some(message) = row.retained_receipt() {
                 let _ = route.outbox.control(message);
             }
             return Ok(());
@@ -215,16 +224,12 @@ impl Runtime {
         if self.inbox.try_send(event).is_err() {
             row.status.stage = TransferStage::Rejected;
             row.status.error = Some(ErrorKind::Busy);
-            let _ = row.outbox.control(if row.text {
-                Message::Rejected { id }
-            } else {
-                receipt(&id, TransferStage::Rejected, Some(ErrorKind::Busy))
-            });
+            let _ = row
+                .outbox
+                .control(row.receipt(TransferStage::Rejected, Some(ErrorKind::Busy)));
+        } else if row.text {
+            row.application = ApplicationState::Dispatched;
         }
-        if row.text && row.status.stage == TransferStage::WaitingForApplication {
-            row.application_dispatched = true;
-        }
-        self.inbox_keys.insert(token, key.clone());
         self.rows.insert(key, row);
         Ok(())
     }
@@ -283,23 +288,12 @@ impl Runtime {
                     incoming: true,
                 };
                 if let Some(row) = self.rows.get_mut(&key) {
-                    if row.status.stage.is_terminal()
-                        && row.status.stage != TransferStage::Unconfirmed
-                    {
-                        let response = if row.text {
-                            if row.status.stage == TransferStage::Applied {
-                                Message::Applied { id: key.id.clone() }
-                            } else {
-                                Message::Rejected { id: key.id.clone() }
-                            }
-                        } else {
-                            receipt(&key.id, row.status.stage, row.status.error)
-                        };
+                    if let Some(response) = row.retained_receipt() {
                         let _ = row.outbox.control(response);
-                    } else if row.working {
+                    } else if row.worker.is_some() {
                         row.cancel.store(true, Ordering::Release);
                         row.status.stage = TransferStage::Cancelling;
-                    } else if !row.application_dispatched {
+                    } else if row.application == ApplicationState::NotDispatched {
                         let _ =
                             row.outbox
                                 .control(receipt(&key.id, TransferStage::Cancelled, None));
@@ -330,27 +324,17 @@ impl Runtime {
                         Message::Outcome { result, error, .. } => Some((*result, *error)),
                         _ => None,
                     };
-                    if row.working
-                        && let Some(receipt) = late
-                    {
+                    if let Some(worker) = &row.worker {
                         // Keep the receipt even if it arrives just as the worker times out.
-                        row.late_receipt = Some(receipt);
-                    }
-                    match row.wire.as_ref().map(|sender| sender.try_send(message)) {
-                        Some(Ok(())) => {}
-                        Some(Err(mpsc::error::TrySendError::Full(_))) => {
+                        if let Some(receipt) = late {
+                            row.late_receipt = Some(receipt);
+                        }
+                        if let Err(mpsc::error::TrySendError::Full(_)) = worker.try_send(message) {
                             row.cancel.store(true, Ordering::Release);
                             row.outbox.close();
                         }
-                        _ => {
-                            if let Some((result, error)) = late {
-                                if row.working {
-                                    row.late_receipt = Some((result, error));
-                                } else {
-                                    state::resolve_receipt(row, result, error);
-                                }
-                            }
-                        }
+                    } else if let Some((result, error)) = late {
+                        state::resolve_receipt(row, result, error);
                     }
                 }
             }

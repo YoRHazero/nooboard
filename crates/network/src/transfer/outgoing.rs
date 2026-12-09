@@ -156,14 +156,5 @@ fn outcome(
         return Err(Failure::Protocol);
     }
     let failure = error.map(super::runtime::from_wire_error);
-    Ok((
-        match result {
-            ContentResult::Applied => TransferStage::Applied,
-            ContentResult::Saved => TransferStage::Saved,
-            ContentResult::Rejected => TransferStage::Rejected,
-            ContentResult::Cancelled => TransferStage::Cancelled,
-            ContentResult::Failed => TransferStage::Failed,
-        },
-        failure,
-    ))
+    Ok((result.into(), failure))
 }

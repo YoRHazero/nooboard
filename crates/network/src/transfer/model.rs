@@ -148,6 +148,15 @@ pub enum TransferStage {
     Failed,
 }
 impl TransferStage {
+    pub(super) fn after_application(outcome: Option<ApplicationOutcome>, saved: bool) -> Self {
+        match outcome {
+            Some(ApplicationOutcome::Applied) => Self::Applied,
+            _ if saved => Self::Saved,
+            Some(ApplicationOutcome::Rejected) => Self::Rejected,
+            Some(ApplicationOutcome::Failed) => Self::Failed,
+            _ => Self::Unconfirmed,
+        }
+    }
     pub fn is_terminal(self) -> bool {
         matches!(
             self,

@@ -144,8 +144,7 @@ impl Runtime {
                 Ok((kind, batch)) if live => {
                     let (tx, rx) = mpsc::channel(8);
                     let row = self.rows.get_mut(&key).unwrap();
-                    row.wire = Some(tx);
-                    row.working = true;
+                    row.worker = Some(tx);
                     row.status.total_bytes = batch.bytes();
                     row.status.stage = TransferStage::Queued;
                     let context = self.context(&key);
@@ -187,7 +186,7 @@ impl Runtime {
                     row.status.stage = TransferStage::Cancelling;
                     let _ = row.outbox.control(Message::Cancel { id: id.clone() });
                 }
-            } else if row.working {
+            } else if row.worker.is_some() {
                 row.status.stage = TransferStage::Cancelling;
             } else {
                 row.status.stage = TransferStage::Cancelled;

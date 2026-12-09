@@ -1,5 +1,5 @@
 use super::{
-    ApplicationOutcome, ContentKind, ReceivedContent, TransferStage,
+    ContentKind, ReceivedContent, TransferStage,
     files::{FileSpec, IncomingBatch},
     protocol::{Manifest, Message},
     runtime::{Context, Finished, WorkerEvent},
@@ -107,7 +107,6 @@ async fn receive(
                 // Once publication begins it is awaited, not aborted. Cancellation may lose to commit.
                 let content = tokio::task::spawn_blocking(move || {
                     super::files::check_cancelled(&cancel)?;
-                    transaction.complete()?;
                     match kind {
                         ContentKind::Files => transaction.commit().map(ReceivedContent::Files),
                         ContentKind::Image => {
@@ -148,16 +147,9 @@ async fn receive(
                     _ = context.cancelled() => None,
                     _ = context.outbox.closed() => None,
                 };
-                let stage = match outcome {
-                    Some(ApplicationOutcome::Applied) => TransferStage::Applied,
-                    _ if saved => TransferStage::Saved,
-                    Some(ApplicationOutcome::Rejected) => TransferStage::Rejected,
-                    Some(ApplicationOutcome::Failed) => TransferStage::Failed,
-                    _ => TransferStage::Unconfirmed,
-                };
+                let stage = TransferStage::after_application(outcome, saved);
                 return Ok((stage, paths));
             }
-            Message::Cancel { .. } => return Err(Failure::Cancelled),
             _ => return Err(Failure::Protocol),
         }
     }
