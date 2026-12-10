@@ -26,7 +26,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct TlsConfig {
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
-    peers: BTreeMap<String, Vec<u8>>,
+    peers: Arc<BTreeMap<String, Vec<u8>>>,
 }
 impl TlsConfig {
     #[cfg(test)]
@@ -51,7 +51,7 @@ impl TlsConfig {
         }
         let mut client = ClientConfig::builder_with_provider(provider.clone())
             .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_root_certificates(roots.clone())
+            .with_root_certificates(roots)
             .with_client_cert_resolver(resolver.clone());
         let mut server = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])?
@@ -65,7 +65,7 @@ impl TlsConfig {
         Ok(Self {
             client: Arc::new(client),
             server: Arc::new(server),
-            peers,
+            peers: Arc::new(peers),
         })
     }
     #[cfg(test)]
@@ -87,13 +87,7 @@ impl TlsConfig {
             let tls = TlsConnector::from(self.client.clone())
                 .connect(name, tcp)
                 .await?;
-            let connection = self
-                .finish(TlsStream::Client(tls), Some(expected_id))
-                .await?;
-            if connection.peer_id != expected_id {
-                return Err(Error::Identity);
-            }
-            Ok(connection)
+            self.finish(TlsStream::Client(tls), Some(expected_id)).await
         })
         .await
         .map_err(|_| Error::Timeout)?

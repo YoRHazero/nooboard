@@ -23,14 +23,12 @@ impl PublicIdentity {
         if certificate.len() > 8192 || !valid_device_name(&device_name) {
             return Err(Failure::Identity.into());
         }
-        let identity = Self {
+        Ok(Self {
             id: noob_id(&certificate)?,
             fingerprint: fingerprint(&certificate),
             device_name,
             certificate,
-        };
-        identity.validate()?;
-        Ok(identity)
+        })
     }
     pub(crate) fn from_identity(
         identity: &crate::LocalIdentity,

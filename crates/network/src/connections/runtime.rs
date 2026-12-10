@@ -67,38 +67,17 @@ pub(crate) enum Event {
         peer: String,
         generation: u64,
     },
-    Message {
-        peer: String,
-        generation: u64,
-        message: Message,
-    },
-    Started {
-        peer: String,
-        generation: u64,
-        id: MessageId,
-    },
-    Written {
-        peer: String,
-        generation: u64,
-        id: MessageId,
-    },
+    Session(SessionEvent),
 }
-pub(super) enum SessionEvent {
-    Message {
-        peer: String,
-        generation: u64,
-        message: Message,
-    },
-    Started {
-        peer: String,
-        generation: u64,
-        id: MessageId,
-    },
-    Written {
-        peer: String,
-        generation: u64,
-        id: MessageId,
-    },
+pub(crate) struct SessionEvent {
+    pub peer: String,
+    pub generation: u64,
+    pub kind: SessionEventKind,
+}
+pub(crate) enum SessionEventKind {
+    Message(Message),
+    Started(MessageId),
+    Written(MessageId),
 }
 struct Slot {
     generation: u64,
@@ -426,7 +405,6 @@ impl Runtime {
         if self.active.contains_key(&peer) {
             return Ok(());
         }
-        self.disconnect(&peer);
         self.generation = self.generation.checked_add(1).ok_or(Failure::Internal)?;
         let generation = self.generation;
         let outbox = Outbox::new();
@@ -472,7 +450,7 @@ impl Runtime {
     pub async fn run(mut self) -> Result<()> {
         let mut hints = self.hints.clone();
         let mut tasks = JoinSet::new();
-        let (session_events, mut incoming) = mpsc::channel(64);
+        let (session_events, mut incoming) = mpsc::channel::<SessionEvent>(64);
         let mut retry = tokio::time::interval(Duration::from_secs(1));
         retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let result = async {
@@ -492,11 +470,12 @@ impl Runtime {
                                 if let Some(id) = &expected {
                                     self.pending.remove(id);
                                 }
-                                if revision == self.revision && matches!(result, Err(Failure::Unpaired))
+                                if revision != self.revision { continue; }
+                                if matches!(result, Err(Failure::Unpaired))
                                     && let Some(id) = &expected {
                                     self.mark_unpaired(id)?;
                                 }
-                                if revision == self.revision && let Ok(connection) = result {
+                                if let Ok(connection) = result {
                                     let preferred = expected.is_some() == (self.own_id.as_str() < connection.peer_id());
                                     if preferred {
                                         self.connected(connection, &mut tasks, &session_events)?;
@@ -527,33 +506,25 @@ impl Runtime {
                         }
                     },
                     Some(event) = incoming.recv() => {
-                        let (peer, generation) = match &event {
-                            SessionEvent::Message { peer, generation, .. }
-                            | SessionEvent::Started { peer, generation, .. }
-                            | SessionEvent::Written { peer, generation, .. } => (peer.clone(), *generation),
-                        };
-                        if self.active.get(&peer).is_none_or(|s| s.generation != generation) {
+                        let Some(slot) = self.active.get_mut(&event.peer) else { continue; };
+                        if slot.generation != event.generation {
                             continue;
                         }
-                        let event = match event {
-                            SessionEvent::Message { peer, generation, message } => {
-                                if let Message::Paused { paused } = &message {
-                                    if let Some(slot) = self.active.get_mut(&peer) {
-                                        slot.paused = *paused;
-                                    }
-                                    self.publish();
-                                }
-                                if let Message::Device { device_name } = &message
-                                    && let Some(record) = self.peers.get_mut(&peer) {
+                        match &event.kind {
+                            SessionEventKind::Message(Message::Paused { paused }) => {
+                                slot.paused = *paused;
+                                self.publish();
+                            }
+                            SessionEventKind::Message(Message::Device { device_name }) => {
+                                if let Some(record) = self.peers.get_mut(&event.peer) {
                                     record.identity.device_name.clone_from(device_name);
                                     self.publish();
                                 }
-                                Event::Message { peer, generation, message }
-                            },
-                            SessionEvent::Started { peer, generation, id } => Event::Started { peer, generation, id },
-                            SessionEvent::Written { peer, generation, id } => Event::Written { peer, generation, id },
-                        };
-                        if self.events.try_send(event).is_err() {
+                            }
+                            _ => {}
+                        }
+                        let peer = event.peer.clone();
+                        if self.events.try_send(Event::Session(event)).is_err() {
                             self.disconnect(&peer);
                             self.publish();
                         }

@@ -1,8 +1,10 @@
-use super::{Contact, Control, Error, Event, Result, control, session};
+use super::{
+    Contact, Control, Error, Event, PairingId, Result, control, endpoint_address, session,
+};
 use crate::listener::Listener;
 use std::{
     collections::HashMap,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -12,22 +14,22 @@ use tokio::{
 };
 
 pub struct Endpoint {
-    pub address: String,
-    commands: mpsc::Sender<(Vec<String>, session::Request)>,
-    task: Option<JoinHandle<()>>,
+    pub address: SocketAddr,
+    commands: mpsc::Sender<(Vec<SocketAddr>, session::Request)>,
+    task: JoinHandle<()>,
     stop: watch::Sender<bool>,
 }
 impl Endpoint {
     pub async fn bind(
-        address: &str,
+        address: SocketAddr,
         local: Contact,
         events: mpsc::Sender<Event>,
     ) -> crate::error::InternalResult<Self> {
-        let listener = TcpListener::bind(address).await?;
-        let address = listener.local_addr()?.to_string();
+        let listener = TcpListener::bind(endpoint_address(address)).await?;
+        let address = endpoint_address(listener.local_addr()?);
         let mut listener = Listener::new(listener);
         let identity = local;
-        let (commands, mut jobs) = mpsc::channel::<(Vec<String>, session::Request)>(4);
+        let (commands, mut jobs) = mpsc::channel::<(Vec<SocketAddr>, session::Request)>(4);
         let (stop, mut stopped) = watch::channel(false);
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
@@ -47,7 +49,7 @@ impl Endpoint {
                         let Ok(id) = crate::random::new_session_id() else { continue; };
                         let (handle, actions, cancelled) = control();
                         tasks.spawn(session::run(
-                            session::Request { id, control: handle, actions, cancelled },
+                            session::Request { id: PairingId(id), control: handle, actions, cancelled },
                             stream, identity.clone(), events.clone(), false,
                         ));
                     }
@@ -62,7 +64,7 @@ impl Endpoint {
                             let connect = async {
                                 for address in addresses {
                                     if let Ok(Ok(stream)) = tokio::time::timeout(
-                                        Duration::from_secs(2), TcpStream::connect(address),
+                                        Duration::from_secs(2), TcpStream::connect(endpoint_address(address)),
                                     ).await {
                                         return Some(stream);
                                     }
@@ -89,18 +91,17 @@ impl Endpoint {
         Ok(Self {
             address,
             commands,
-            task: Some(task),
+            task,
             stop,
         })
     }
     pub async fn shutdown(mut self) -> crate::error::InternalResult<()> {
         self.stop.send_replace(true);
-        if let Some(task) = self.task.take() {
-            task.await.map_err(|_| crate::error::Failure::Internal)?;
-        }
-        Ok(())
+        (&mut self.task)
+            .await
+            .map_err(|_| crate::error::Failure::Internal)
     }
-    pub fn connect(&self, id: String, addresses: Vec<String>) -> Result<Control> {
+    pub fn connect(&self, id: PairingId, addresses: Vec<SocketAddr>) -> Result<Control> {
         let (handle, actions, cancelled) = control();
         self.commands
             .try_send((

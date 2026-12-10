@@ -23,24 +23,16 @@ struct Inner {
 #[derive(Default)]
 struct Queue {
     control: VecDeque<Message>,
-    text: VecDeque<Job>,
+    text: VecDeque<QueuedText>,
     bulk: VecDeque<Message>,
     closed: bool,
     revoked: bool,
     priority_run: u8,
     control_run: u8,
 }
-pub(crate) struct Job {
-    pub message: Message,
-    pub policy: QueuePolicy,
-}
-impl Job {
-    pub fn id(&self) -> Option<&MessageId> {
-        match &self.message {
-            Message::Text { id, .. } => Some(id),
-            _ => None,
-        }
-    }
+struct QueuedText {
+    message: Message,
+    policy: QueuePolicy,
 }
 impl Outbox {
     pub fn new() -> Self {
@@ -59,14 +51,14 @@ impl Outbox {
         let replaced = if matches!(&policy, QueuePolicy::ReplaceTail(_))
             && q.text.back().is_some_and(|j| j.policy == policy)
         {
-            q.text.pop_back().and_then(|j| j.id().cloned())
+            q.text.pop_back().and_then(|j| j.message.text_id().cloned())
         } else {
             None
         };
         if q.text.len() >= 32 {
             return Err(Failure::Busy);
         }
-        q.text.push_back(Job { message, policy });
+        q.text.push_back(QueuedText { message, policy });
         self.0.ready.notify_one();
         Ok(replaced)
     }
@@ -104,13 +96,13 @@ impl Outbox {
     pub fn cancel(&self, id: &MessageId) -> bool {
         let mut q = self.0.queue.lock().unwrap();
         let before = q.text.len();
-        q.text.retain(|j| j.id() != Some(id));
+        q.text.retain(|j| j.message.text_id() != Some(id));
         q.bulk
             .retain(|m| !matches!(m, Message::Chunk { id: other, .. } if other == id));
         self.0.space.notify_waiters();
         before != q.text.len()
     }
-    pub async fn next(&self) -> Option<Job> {
+    pub async fn next(&self) -> Option<Message> {
         loop {
             let ready = self.0.ready.notified();
             tokio::pin!(ready);
@@ -121,49 +113,27 @@ impl Outbox {
                     return None;
                 }
                 if q.revoked {
-                    return q.control.pop_front().map(|message| Job {
-                        message,
-                        policy: QueuePolicy::Append,
-                    });
+                    return q.control.pop_front();
                 }
                 // Reserve a turn for bulk after a bounded control/text burst.
-                if q.priority_run >= 8
-                    && let Some(message) = q.bulk.pop_front()
-                {
-                    q.priority_run = 0;
-                    self.0.space.notify_waiters();
-                    return Some(Job {
-                        message,
-                        policy: QueuePolicy::Append,
-                    });
-                }
-                if q.control_run >= 8
-                    && let Some(job) = q.text.pop_front()
-                {
-                    q.control_run = 0;
-                    q.priority_run = q.priority_run.saturating_add(1);
-                    return Some(job);
-                }
-                if let Some(message) = q.control.pop_front() {
-                    q.control_run = q.control_run.saturating_add(1);
-                    q.priority_run = q.priority_run.saturating_add(1);
-                    return Some(Job {
-                        message,
-                        policy: QueuePolicy::Append,
-                    });
-                }
-                if let Some(job) = q.text.pop_front() {
-                    q.control_run = 0;
-                    q.priority_run = q.priority_run.saturating_add(1);
-                    return Some(job);
+                if q.priority_run < 8 || q.bulk.is_empty() {
+                    if (q.control_run < 8 || q.text.is_empty())
+                        && let Some(message) = q.control.pop_front()
+                    {
+                        q.control_run = q.control_run.saturating_add(1);
+                        q.priority_run = q.priority_run.saturating_add(1);
+                        return Some(message);
+                    }
+                    if let Some(text) = q.text.pop_front() {
+                        q.control_run = 0;
+                        q.priority_run = q.priority_run.saturating_add(1);
+                        return Some(text.message);
+                    }
                 }
                 if let Some(message) = q.bulk.pop_front() {
                     q.priority_run = 0;
                     self.0.space.notify_waiters();
-                    return Some(Job {
-                        message,
-                        policy: QueuePolicy::Append,
-                    });
+                    return Some(message);
                 }
             }
             ready.await;
@@ -244,7 +214,7 @@ mod tests {
         assert!(queue.text(text(3), QueuePolicy::Append).is_err());
         assert!(queue.bulk(chunk(4)).await.is_err());
         assert!(queue.control(Message::Pong).is_err());
-        assert_eq!(queue.next().await.unwrap().message, Message::Unpaired);
+        assert_eq!(queue.next().await.unwrap(), Message::Unpaired);
         assert!(queue.next().await.is_none());
     }
 }

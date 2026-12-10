@@ -1,4 +1,5 @@
 use super::*;
+use crate::connections::runtime::{SessionEvent, SessionEventKind};
 
 impl Runtime {
     pub(super) fn request(
@@ -11,23 +12,18 @@ impl Runtime {
                 if !reply.is_closed() {
                     let result = self.send(input, jobs);
                     if let Err(Ok(id)) = reply.send(result) {
-                        let _ = self.cancel(&id);
+                        let _ = self.cancel_targets(&id, None);
                     }
                 }
             }
-            Request::Cancel { id, reply } => {
+            Request::CancelOutgoing { peer, id, reply } => {
                 if !reply.is_closed() {
-                    let _ = reply.send(self.cancel(&id));
+                    let _ = reply.send(self.cancel_targets(&id, peer.as_deref()));
                 }
             }
             Request::CancelIncoming { peer, id, reply } => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.cancel_incoming(peer, id));
-                }
-            }
-            Request::CancelDelivery { peer, id, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(self.cancel_targets(&id, Some(&peer)));
                 }
             }
             Request::Decide {
@@ -104,6 +100,7 @@ impl Runtime {
                         generation,
                         outbox,
                         local_epoch: self.epoch,
+                        send_lane: None,
                         remote_epoch: None,
                         accepting: false,
                         texts: HashMap::new(),
@@ -112,51 +109,45 @@ impl Runtime {
                 );
             }
             LinkEvent::Offline { peer, generation } => self.disconnected(&peer, generation),
-            LinkEvent::Message {
+            LinkEvent::Session(SessionEvent {
                 peer,
                 generation,
-                message,
-            } => {
-                if self
-                    .routes
-                    .get(&peer)
-                    .is_some_and(|r| r.generation == generation)
-                {
-                    self.message(peer, message)?;
+                kind,
+            }) => match kind {
+                SessionEventKind::Message(message) => {
+                    if self
+                        .routes
+                        .get(&peer)
+                        .is_some_and(|r| r.generation == generation)
+                    {
+                        self.message(peer, message)?;
+                    }
                 }
-            }
-            LinkEvent::Started {
-                peer,
-                generation,
-                id,
-            } => {
-                if let Some(row) = self.rows.get_mut(&Key {
-                    peer,
-                    id,
-                    incoming: false,
-                }) && row.generation == generation
-                    && row.status.stage == TransferStage::Queued
-                {
-                    row.status.stage = TransferStage::Sending;
-                    row.deadline = Instant::now() + self.timeout;
+                SessionEventKind::Started(id) => {
+                    if let Some(row) = self.rows.get_mut(&Key {
+                        peer,
+                        id,
+                        incoming: false,
+                    }) && row.generation == generation
+                        && row.status.stage == TransferStage::Queued
+                    {
+                        row.status.stage = TransferStage::Sending;
+                        row.deadline = Instant::now() + self.timeout;
+                    }
                 }
-            }
-            LinkEvent::Written {
-                peer,
-                generation,
-                id,
-            } => {
-                if let Some(row) = self.rows.get_mut(&Key {
-                    peer,
-                    id,
-                    incoming: false,
-                }) && row.generation == generation
-                    && row.status.stage == TransferStage::Sending
-                {
-                    row.status.stage = TransferStage::AwaitingReceipt;
-                    row.status.completed_bytes = row.status.total_bytes;
+                SessionEventKind::Written(id) => {
+                    if let Some(row) = self.rows.get_mut(&Key {
+                        peer,
+                        id,
+                        incoming: false,
+                    }) && row.generation == generation
+                        && row.status.stage == TransferStage::Sending
+                    {
+                        row.status.stage = TransferStage::AwaitingReceipt;
+                        row.status.completed_bytes = row.status.total_bytes;
+                    }
                 }
-            }
+            },
         }
         Ok(())
     }

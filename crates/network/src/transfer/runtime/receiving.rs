@@ -1,5 +1,10 @@
 use super::*;
 
+enum Incoming {
+    Text(String),
+    Offer(Manifest),
+}
+
 impl Row {
     fn receipt(&self, stage: TransferStage, error: Option<ErrorKind>) -> Message {
         let id = &self.status.id;
@@ -109,14 +114,7 @@ impl Runtime {
         row.status.error = None;
         Ok(())
     }
-    pub(super) fn inbound(
-        &mut self,
-        peer: &str,
-        id: TransferId,
-        epoch: u64,
-        text: Option<String>,
-        manifest: Option<Manifest>,
-    ) -> Result<()> {
+    fn inbound(&mut self, peer: &str, id: TransferId, epoch: u64, content: Incoming) -> Result<()> {
         let key = Key {
             peer: peer.into(),
             id: id.clone(),
@@ -125,12 +123,16 @@ impl Runtime {
         let Some(route) = self.routes.get(peer) else {
             return Ok(());
         };
-        if !self.accepting || epoch != route.local_epoch {
-            let _ = route.outbox.control(if text.is_some() {
-                Message::Rejected { id }
+        let text = matches!(content, Incoming::Text(_));
+        let reject = |error| {
+            let _ = route.outbox.control(if text {
+                Message::Rejected { id: id.clone() }
             } else {
-                receipt(&id, TransferStage::Rejected, None)
+                receipt(&id, TransferStage::Rejected, error)
             });
+        };
+        if !self.accepting || epoch != route.local_epoch {
+            reject(None);
             return Ok(());
         }
         if let Some(row) = self.rows.get(&key) {
@@ -147,30 +149,16 @@ impl Runtime {
                 .count()
                 >= 2
         {
-            let _ = route.outbox.control(if text.is_some() {
-                Message::Rejected { id }
-            } else {
-                receipt(&id, TransferStage::Rejected, Some(ErrorKind::Busy))
-            });
+            reject(Some(ErrorKind::Busy));
             return Ok(());
         }
-        let size = text
-            .as_ref()
-            .map(|t| t.len() as u64)
-            .unwrap_or_else(|| manifest.as_ref().unwrap().bytes());
-        let mut row = self.new_row(
-            &key,
-            route,
-            if text.is_some() {
-                TransferStage::WaitingForApplication
-            } else {
-                TransferStage::WaitingForAcceptance
-            },
-            size,
-            text.is_some(),
-        );
+        let (stage, size) = match &content {
+            Incoming::Text(value) => (TransferStage::WaitingForApplication, value.len() as u64),
+            Incoming::Offer(manifest) => (TransferStage::WaitingForAcceptance, manifest.bytes()),
+        };
+        let mut row = self.new_row(&key, Some(route), stage, size, text);
         let route = self.routes.get_mut(peer).unwrap();
-        if text.is_some() {
+        if text {
             if route
                 .texts
                 .get(&id.session)
@@ -203,22 +191,23 @@ impl Runtime {
             .ok_or(Failure::Internal)?;
         let token = IncomingId(self.incoming_sequence);
         row.inbox_id = Some(token);
-        row.manifest = manifest.clone();
-        let event = if let Some(text) = text {
-            NetworkEvent::ContentReady {
+        let event = match content {
+            Incoming::Text(value) => NetworkEvent::ContentReady {
                 id: token,
-                transfer_id: id.clone(),
+                transfer_id: id,
                 peer: peer.into(),
-                content: ReceivedContent::Text(text),
-            }
-        } else {
-            let manifest = manifest.unwrap();
-            NetworkEvent::IncomingOffer {
-                id: token,
-                transfer_id: id.clone(),
-                peer: peer.into(),
-                kind: manifest.kind,
-                files: manifest.files,
+                content: ReceivedContent::Text(value),
+            },
+            Incoming::Offer(manifest) => {
+                let event = NetworkEvent::IncomingOffer {
+                    id: token,
+                    transfer_id: id,
+                    peer: peer.into(),
+                    kind: manifest.kind,
+                    files: manifest.files.clone(),
+                };
+                row.manifest = Some(manifest);
+                event
             }
         };
         if self.inbox.try_send(event).is_err() {
@@ -249,12 +238,12 @@ impl Runtime {
                 id,
                 target_epoch,
                 text,
-            } => self.inbound(&peer, id, target_epoch, Some(text), None)?,
+            } => self.inbound(&peer, id, target_epoch, Incoming::Text(text))?,
             Message::Offer {
                 id,
                 target_epoch,
                 manifest,
-            } => self.inbound(&peer, id, target_epoch, None, Some(manifest))?,
+            } => self.inbound(&peer, id, target_epoch, Incoming::Offer(manifest))?,
             Message::Applied { ref id } | Message::Rejected { ref id } => {
                 let id = id.clone();
                 let applied = matches!(message, Message::Applied { .. });
@@ -302,39 +291,25 @@ impl Runtime {
                     // Content already handed to the application cannot be rolled back by cancellation.
                 }
             }
-            message @ (Message::Chunk { .. }
-            | Message::Finish { .. }
-            | Message::Accept { .. }
-            | Message::ChunkAck { .. }
-            | Message::Outcome { .. }) => {
-                let (id, incoming) = match &message {
-                    Message::Chunk { id, .. } | Message::Finish { id } => (id.clone(), true),
-                    Message::Accept { id }
-                    | Message::ChunkAck { id, .. }
-                    | Message::Outcome { id, .. } => (id.clone(), false),
-                    _ => unreachable!(),
-                };
+            Message::Chunk { ref id, .. }
+            | Message::Finish { ref id }
+            | Message::Accept { ref id }
+            | Message::ChunkAck { ref id, .. }
+            | Message::Outcome { ref id, .. } => {
                 let key = Key {
-                    peer: peer.clone(),
-                    id,
-                    incoming,
+                    peer,
+                    id: id.clone(),
+                    incoming: matches!(message, Message::Chunk { .. } | Message::Finish { .. }),
                 };
                 if let Some(row) = self.rows.get_mut(&key) {
-                    let late = match &message {
-                        Message::Outcome { result, error, .. } => Some((*result, *error)),
-                        _ => None,
-                    };
-                    if let Some(worker) = &row.worker {
-                        // Keep the receipt even if it arrives just as the worker times out.
-                        if let Some(receipt) = late {
-                            row.late_receipt = Some(receipt);
-                        }
-                        if let Err(mpsc::error::TrySendError::Full(_)) = worker.try_send(message) {
-                            row.cancel.store(true, Ordering::Release);
-                            row.outbox.close();
-                        }
-                    } else if let Some((result, error)) = late {
-                        state::resolve_receipt(row, result, error);
+                    if let Message::Outcome { result, error, .. } = &message {
+                        row.record_receipt(*result, *error);
+                    }
+                    if let Some(worker) = &row.worker
+                        && let Err(mpsc::error::TrySendError::Full(_)) = worker.try_send(message)
+                    {
+                        row.cancel.store(true, Ordering::Release);
+                        row.outbox.close();
                     }
                 }
             }

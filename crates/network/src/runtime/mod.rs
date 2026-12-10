@@ -85,7 +85,7 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
     );
     let task = tokio::spawn(async move {
         let _request_lifetime = request_lifetime;
-        // Cancelling the supervisor also signals child runtimes before their task guards drop.
+        // If the supervisor is cancelled, wake holders of the shared stop signal.
         struct Stop(watch::Sender<bool>);
         impl Drop for Stop {
             fn drop(&mut self) {
@@ -134,18 +134,8 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
         signal.send_replace(true);
         // Feature runtimes drain owned workers, including non-cancellable file publication.
         while let Some(result) = tasks.join_next().await {
-            match result {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    if failure.is_none() {
-                        failure = Some(error);
-                    }
-                }
-                Err(_) => {
-                    if failure.is_none() {
-                        failure = Some(Failure::Internal);
-                    }
-                }
+            if failure.is_none() {
+                failure = result.unwrap_or(Err(Failure::Internal)).err();
             }
         }
         status.send_modify(|s| {

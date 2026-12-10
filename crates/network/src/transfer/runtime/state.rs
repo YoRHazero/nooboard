@@ -35,7 +35,7 @@ impl Runtime {
             ready: self
                 .routes
                 .iter()
-                .filter(|(_, r)| r.accepting && r.remote_epoch.is_some() && !r.outbox.is_closed())
+                .filter(|(_, r)| r.accepting_epoch().is_some())
                 .map(|(id, r)| (id.clone(), r.generation))
                 .collect(),
         });
@@ -51,11 +51,6 @@ impl Runtime {
         Context {
             key: key.clone(),
             generation: row.generation,
-            epoch: self
-                .routes
-                .get(&key.peer)
-                .and_then(|r| r.remote_epoch)
-                .unwrap_or(0),
             outbox: row.outbox.clone(),
             cancel: row.cancel.clone(),
             timeout: self.timeout,
@@ -66,7 +61,7 @@ impl Runtime {
     pub(super) fn new_row(
         &self,
         key: &Key,
-        route: &Route,
+        route: Option<&Route>,
         stage: TransferStage,
         bytes: u64,
         text: bool,
@@ -82,8 +77,8 @@ impl Runtime {
                 error: None,
                 saved_paths: vec![],
             },
-            generation: route.generation,
-            outbox: route.outbox.clone(),
+            generation: route.map_or(0, |r| r.generation),
+            outbox: route.map_or_else(Outbox::new, |r| r.outbox.clone()),
             cancel: Arc::new(AtomicBool::new(false)),
             inbox_id: None,
             manifest: None,
@@ -110,7 +105,6 @@ impl Runtime {
             .is_some_and(|r| r.generation == generation)
         {
             self.routes.remove(peer);
-            self.lanes.remove(peer);
         }
         for (key, row) in &mut self.rows {
             if key.peer != peer || row.generation != generation || row.status.stage.is_terminal() {
@@ -118,16 +112,7 @@ impl Runtime {
             }
             row.cancel.store(true, Ordering::Release);
             if row.worker.is_none() {
-                row.status.stage = if matches!(
-                    row.status.stage,
-                    TransferStage::Preparing
-                        | TransferStage::Queued
-                        | TransferStage::WaitingForAcceptance
-                ) {
-                    TransferStage::Cancelled
-                } else {
-                    TransferStage::Unconfirmed
-                };
+                row.status.stage = row.status.stage.interrupted();
                 row.status.error = Some(ErrorKind::Unavailable);
             }
         }
@@ -208,7 +193,7 @@ impl Runtime {
                 row.status.error = None;
             }
             if let Some((result, error)) = row.late_receipt.take() {
-                resolve_receipt(row, result, error);
+                row.record_receipt(result, error);
             }
         }
     }
@@ -247,12 +232,17 @@ impl Runtime {
     }
 }
 
-pub(super) fn resolve_receipt(row: &mut Row, result: ContentResult, error: Option<WireError>) {
-    if row.finish_sent
-        && (row.status.stage == TransferStage::Unconfirmed
-            || (row.status.stage == TransferStage::Saved && result == ContentResult::Applied))
-    {
-        row.status.stage = result.into();
-        row.status.error = error.map(|e| from_wire_error(e).kind());
+impl Row {
+    pub(super) fn record_receipt(&mut self, result: ContentResult, error: Option<WireError>) {
+        if self.worker.is_some() {
+            // Finished carries the authoritative finish_sent flag, even if the mailbox already closed.
+            self.late_receipt = Some((result, error));
+        } else if self.finish_sent
+            && (self.status.stage == TransferStage::Unconfirmed
+                || (self.status.stage == TransferStage::Saved && result == ContentResult::Applied))
+        {
+            self.status.stage = result.into();
+            self.status.error = error.map(|e| from_wire_error(e).kind());
+        }
     }
 }

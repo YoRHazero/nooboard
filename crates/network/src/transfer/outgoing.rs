@@ -1,7 +1,7 @@
 use super::{
     ContentKind, TransferStage,
     files::PreparedBatch,
-    protocol::{ContentResult, FileEntry, MAX_CHUNK_BYTES, Manifest, Message},
+    protocol::{ContentResult, MAX_CHUNK_BYTES, Manifest, Message},
     runtime::{Context, Finished},
 };
 use crate::error::{Failure, InternalResult as Result};
@@ -13,6 +13,7 @@ use tokio::{
 
 pub(super) async fn run(
     context: Context,
+    epoch: u64,
     kind: ContentKind,
     data: Arc<PreparedBatch>,
     lane: Arc<Semaphore>,
@@ -32,19 +33,11 @@ pub(super) async fn run(
     }
     let manifest = Manifest {
         kind,
-        files: data
-            .files
-            .iter()
-            .map(|f| FileEntry {
-                name: f.name.clone(),
-                bytes: f.bytes,
-                sha256: f.sha256,
-            })
-            .collect(),
+        files: data.files.clone(),
     };
     if let Err(error) = context.outbox.control(Message::Offer {
         id: context.key.id.clone(),
-        target_epoch: context.epoch,
+        target_epoch: epoch,
         manifest,
     }) {
         return context.finished(TransferStage::Failed, Some(error), 0, total);
@@ -57,10 +50,7 @@ pub(super) async fn run(
     };
     let result = match result {
         Err(Failure::Cancelled) => {
-            context.outbox.cancel(&context.key.id);
-            let _ = context.outbox.control(Message::Cancel {
-                id: context.key.id.clone(),
-            });
+            request_cancel(&context);
             tokio::time::timeout(context.timeout, async {
                 loop {
                     match context.message(&mut messages).await? {
@@ -80,16 +70,20 @@ pub(super) async fn run(
     let mut finished = match result {
         Ok((stage, error)) => context.finished(stage, error, done, total),
         Err(error) => {
-            context.outbox.cancel(&context.key.id);
-            let _ = context.outbox.control(Message::Cancel {
-                id: context.key.id.clone(),
-            });
+            request_cancel(&context);
             context.finished(TransferStage::Unconfirmed, Some(error), done, total)
         }
     };
     finished.finish_sent = finish_sent;
     finished
 }
+fn request_cancel(context: &Context) {
+    context.outbox.cancel(&context.key.id);
+    let _ = context.outbox.control(Message::Cancel {
+        id: context.key.id.clone(),
+    });
+}
+
 async fn send(
     context: &Context,
     data: Arc<PreparedBatch>,

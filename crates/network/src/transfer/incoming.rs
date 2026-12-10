@@ -1,6 +1,7 @@
 use super::{
     ContentKind, ReceivedContent, TransferStage,
-    files::{FileSpec, IncomingBatch},
+    files::IncomingBatch,
+    model::MAX_IMAGE_BYTES,
     protocol::{Manifest, Message},
     runtime::{Context, Finished, WorkerEvent},
 };
@@ -49,15 +50,9 @@ async fn receive(
     manifest: Manifest,
     messages: &mut mpsc::Receiver<Message>,
 ) -> Result<(TransferStage, Vec<PathBuf>)> {
-    let specs = manifest
-        .files
-        .iter()
-        .map(|f| FileSpec {
-            name: f.name.clone(),
-            bytes: f.bytes,
-            sha256: f.sha256,
-        })
-        .collect();
+    let total = manifest.bytes();
+    let kind = manifest.kind;
+    let specs = manifest.files;
     let cancel = context.cancel.clone();
     let mut transaction = tokio::task::spawn_blocking(move || {
         super::files::check_cancelled(&cancel)?;
@@ -99,18 +94,17 @@ async fn receive(
                     offset: offset + count,
                 })?;
                 done += count;
-                context.progress(TransferStage::Receiving, done, manifest.bytes());
+                context.progress(TransferStage::Receiving, done, total);
             }
             Message::Finish { .. } => {
                 let cancel = context.cancel.clone();
-                let kind = manifest.kind;
                 // Once publication begins it is awaited, not aborted. Cancellation may lose to commit.
                 let content = tokio::task::spawn_blocking(move || {
                     super::files::check_cancelled(&cancel)?;
                     match kind {
                         ContentKind::Files => transaction.commit().map(ReceivedContent::Files),
                         ContentKind::Image => {
-                            let bytes = transaction.read_staged(0, 64 * 1024 * 1024)?;
+                            let bytes = transaction.read_staged(0, MAX_IMAGE_BYTES)?;
                             if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
                                 return Err(Failure::Protocol);
                             }

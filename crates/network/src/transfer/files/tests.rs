@@ -1,13 +1,26 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::fs;
-fn spec(name: &str, bytes: &[u8]) -> FileSpec {
-    FileSpec {
+fn spec(name: &str, bytes: &[u8]) -> FileEntry {
+    FileEntry {
         name: name.into(),
         bytes: bytes.len() as u64,
         sha256: Sha256::digest(bytes).into(),
     }
 }
+#[test]
+fn oversize_batch_is_rejected_before_creating_the_receive_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("receive");
+    let mut file = spec("file", b"");
+    file.bytes = u64::MAX;
+    assert!(matches!(
+        IncomingBatch::create(&destination, vec![file]),
+        Err(Error::TooLarge)
+    ));
+    assert!(!destination.exists());
+}
+
 #[test]
 fn verified_batch_publishes_together_and_handles_case_collisions_and_empty_files() {
     let root = tempfile::tempdir().unwrap();

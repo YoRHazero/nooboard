@@ -5,10 +5,7 @@ use crate::{
     connections,
     error::{ErrorKind, Failure, InternalResult as Result},
     event::NetworkEvent,
-    peers::{
-        PublicIdentity, TrustedPeer,
-        certificate::{fingerprint, noob_id},
-    },
+    peers::TrustedPeer,
     publish::Publish,
     random::new_session_id,
 };
@@ -48,6 +45,28 @@ struct Pending {
     peer: TrustedPeer,
     saved: oneshot::Sender<bool>,
 }
+struct Pairing {
+    status: PairingStatus,
+    control: Option<Control>,
+    pending: Option<Pending>,
+}
+impl Pairing {
+    fn new(id: PairingId, incoming: bool, stage: Stage) -> Self {
+        Self {
+            status: PairingStatus {
+                id,
+                peer: None,
+                incoming,
+                stage,
+                code: None,
+                attempts_left: 3,
+                error: None,
+            },
+            control: None,
+            pending: None,
+        }
+    }
+}
 pub(crate) struct Runtime {
     endpoint: Endpoint,
     events: mpsc::Receiver<Event>,
@@ -56,9 +75,7 @@ pub(crate) struct Runtime {
     inbox: mpsc::Sender<NetworkEvent>,
     stop: watch::Receiver<bool>,
     connections: mpsc::Sender<connections::runtime::Request>,
-    sessions: BTreeMap<PairingId, PairingStatus>,
-    controls: BTreeMap<PairingId, Control>,
-    pending: BTreeMap<PairingId, Pending>,
+    sessions: BTreeMap<PairingId, Pairing>,
 }
 impl Runtime {
     pub async fn bind(
@@ -70,8 +87,8 @@ impl Runtime {
         connections: mpsc::Sender<connections::runtime::Request>,
     ) -> Result<(Self, Handle)> {
         let (tx, events) = mpsc::channel(64);
-        let endpoint = Endpoint::bind(&address.to_string(), local, tx).await?;
-        let address = endpoint.address.parse().map_err(|_| Failure::Internal)?;
+        let endpoint = Endpoint::bind(address, local, tx).await?;
+        let address = endpoint.address;
         let (sender, requests) = mpsc::channel(capacity);
         let (status, rx) = watch::channel(vec![]);
         Ok((
@@ -84,8 +101,6 @@ impl Runtime {
                 stop,
                 connections,
                 sessions: BTreeMap::new(),
-                controls: BTreeMap::new(),
-                pending: BTreeMap::new(),
             },
             Handle {
                 requests: sender,
@@ -96,42 +111,52 @@ impl Runtime {
     }
     fn publish(&self) {
         self.status
-            .publish(self.sessions.values().cloned().collect());
+            .publish(self.sessions.values().map(|s| s.status.clone()).collect());
     }
-    async fn retire(&mut self, id: &PairingId, error: Option<ErrorKind>) -> bool {
-        let Some(control) = self.controls.remove(id) else {
-            return false;
-        };
+    fn active_count(&self) -> usize {
+        self.sessions
+            .values()
+            .filter(|s| s.control.is_some())
+            .count()
+    }
+    fn control(
+        &self,
+        id: &PairingId,
+        allowed: impl FnOnce(&PairingStatus) -> bool,
+    ) -> Result<&Control> {
+        let session = self
+            .sessions
+            .get(id)
+            .filter(|s| allowed(&s.status))
+            .ok_or(Failure::InvalidArgument("pairing stage"))?;
+        session.control.as_ref().ok_or(Failure::NotFound)
+    }
+    async fn retire(&mut self, id: &PairingId, error: Option<ErrorKind>) -> Result<()> {
+        let session = self.sessions.get_mut(id).ok_or(Failure::NotFound)?;
+        let control = session.control.take().ok_or(Failure::NotFound)?;
         control.cancel();
-        self.pending.remove(id);
+        session.pending.take();
         // Release the hold after completion or failure, never while the other side
         // is still saving. A failed save can then be reported as unpaired.
         tokio::select! {
             _ = self.stop.changed() => {},
             _ = self.connections.send(connections::runtime::Request::FinishPairing { id: id.clone() }) => {},
         }
-        if let Some(status) = self.sessions.get_mut(id) {
-            status.code = None;
-            status.stage = if error.is_some() {
-                Stage::Failed
-            } else {
-                Stage::Completed
-            };
-            status.error = error;
-        }
+        session.status.code = None;
+        session.status.stage = if error.is_some() {
+            Stage::Failed
+        } else {
+            Stage::Completed
+        };
+        session.status.error = error;
         while self.sessions.len() > 32 {
-            let old = self
-                .sessions
-                .iter()
-                .find(|(_, s)| matches!(s.stage, Stage::Completed | Stage::Failed))
-                .map(|(id, _)| id.clone());
-            if let Some(old) = old {
-                self.sessions.remove(&old);
-            } else {
+            let Some((old, _)) = self.sessions.iter().find(|(_, s)| s.control.is_none()) else {
                 break;
-            }
+            };
+            let old = old.clone();
+            self.sessions.remove(&old);
         }
-        true
+        Ok(())
     }
     async fn request(&mut self, request: Request) {
         match request {
@@ -140,7 +165,7 @@ impl Runtime {
                     return;
                 }
                 let result = (|| {
-                    if self.controls.len() >= 8 {
+                    if self.active_count() >= 8 {
                         return Err(Failure::Busy);
                     }
                     if addresses.is_empty()
@@ -154,80 +179,46 @@ impl Runtime {
                     let id = PairingId(new_session_id()?);
                     let control = self
                         .endpoint
-                        .connect(
-                            id.0.clone(),
-                            addresses.iter().map(ToString::to_string).collect(),
-                        )
+                        .connect(id.clone(), addresses)
                         .map_err(convert)?;
-                    self.controls.insert(id.clone(), control);
-                    self.sessions.insert(
-                        id.clone(),
-                        PairingStatus {
-                            id: id.clone(),
-                            peer: None,
-                            incoming: false,
-                            stage: Stage::Requesting,
-                            code: None,
-                            attempts_left: 3,
-                            error: None,
-                        },
-                    );
+                    let mut session = Pairing::new(id.clone(), false, Stage::Requesting);
+                    session.control = Some(control);
+                    self.sessions.insert(id.clone(), session);
                     Ok(id)
                 })();
                 // A cancelled start must not leave an unobservable pairing running.
                 if let Err(Ok(id)) = reply.send(result) {
-                    self.retire(&id, Some(ErrorKind::Cancelled)).await;
+                    let _ = self.retire(&id, Some(ErrorKind::Cancelled)).await;
                 }
             }
             Request::Accept { id, reply } => {
                 if !reply.is_closed() {
-                    let result = if self
-                        .sessions
-                        .get(&id)
-                        .is_some_and(|s| s.incoming && s.stage == Stage::AwaitingApproval)
-                    {
-                        self.controls
-                            .get(&id)
-                            .ok_or(Failure::NotFound)
-                            .and_then(|c| c.accept().map_err(convert))
-                    } else {
-                        Err(Failure::InvalidArgument("pairing stage"))
-                    };
+                    let result = self
+                        .control(&id, |s| s.incoming && s.stage == Stage::AwaitingApproval)
+                        .and_then(|c| c.accept().map_err(convert));
                     let _ = reply.send(result);
                 }
             }
             Request::Code { id, code, reply } => {
                 if !reply.is_closed() {
-                    let result = if self
-                        .sessions
-                        .get(&id)
-                        .is_some_and(|s| s.stage == Stage::EnteringCode)
-                    {
-                        self.controls
-                            .get(&id)
-                            .ok_or(Failure::NotFound)
-                            .and_then(|c| c.code(code.to_string()).map_err(convert))
-                    } else {
-                        Err(Failure::InvalidArgument("pairing stage"))
-                    };
+                    let result = self
+                        .control(&id, |s| s.stage == Stage::EnteringCode)
+                        .and_then(|c| c.code(code).map_err(convert));
                     let _ = reply.send(result);
                 }
             }
             Request::Cancel { id, reply } => {
                 if !reply.is_closed() {
-                    let retired = self.retire(&id, Some(ErrorKind::Cancelled)).await;
-                    let _ = reply.send(if retired {
-                        Ok(())
-                    } else {
-                        Err(Failure::NotFound)
-                    });
+                    let _ = reply.send(self.retire(&id, Some(ErrorKind::Cancelled)).await);
                 }
             }
             Request::Saved { id, saved, reply } => {
                 if reply.is_closed() {
                     return;
                 }
-                let result = if let Some(pending) = self.pending.remove(&id) {
+                let result = if let Some(pending) =
+                    self.sessions.get_mut(&id).and_then(|s| s.pending.take())
+                {
                     if saved {
                         let (tx, rx) = oneshot::channel();
                         let result = tokio::select! {
@@ -263,37 +254,28 @@ impl Runtime {
                 control,
                 incoming,
             } => {
-                let id = PairingId(id);
                 // Ignore stale events from already-cancelled outgoing sessions.
-                if self
-                    .sessions
-                    .get(&id)
-                    .is_some_and(|s| matches!(s.stage, Stage::Failed | Stage::Completed))
-                {
-                    control.cancel();
-                    return;
+                match self.sessions.get(&id) {
+                    Some(session) if session.control.is_none() => {
+                        control.cancel();
+                        return;
+                    }
+                    None if self.active_count() >= 8 => {
+                        control.cancel();
+                        return;
+                    }
+                    _ => {}
                 }
-                if self.controls.len() >= 8 && !self.controls.contains_key(&id) {
-                    control.cancel();
-                    return;
-                }
-                let Ok(public) = public(peer) else {
+                let Ok(public) = peer.into_identity() else {
                     control.cancel();
                     return;
                 };
-                self.controls.insert(id.clone(), control);
-                self.sessions
+                let session = self
+                    .sessions
                     .entry(id.clone())
-                    .or_insert(PairingStatus {
-                        id: id.clone(),
-                        peer: None,
-                        incoming,
-                        stage: Stage::AwaitingApproval,
-                        code: None,
-                        attempts_left: 3,
-                        error: None,
-                    })
-                    .peer = Some(public.clone());
+                    .or_insert_with(|| Pairing::new(id.clone(), incoming, Stage::AwaitingApproval));
+                session.control = Some(control);
+                session.status.peer = Some(public.clone());
                 if incoming
                     && self
                         .inbox
@@ -303,7 +285,7 @@ impl Runtime {
                         })
                         .is_err()
                 {
-                    self.retire(&id, Some(ErrorKind::Busy)).await;
+                    let _ = self.retire(&id, Some(ErrorKind::Busy)).await;
                 }
             }
             Event::Progress {
@@ -312,13 +294,10 @@ impl Runtime {
                 code,
                 attempts_left,
             } => {
-                let id = PairingId(id);
-                if self.controls.contains_key(&id)
-                    && let Some(status) = self.sessions.get_mut(&id)
-                {
-                    status.stage = stage;
-                    status.code = code;
-                    status.attempts_left = attempts_left;
+                if let Some(session) = self.sessions.get_mut(&id).filter(|s| s.control.is_some()) {
+                    session.status.stage = stage;
+                    session.status.code = code;
+                    session.status.attempts_left = attempts_left;
                 }
             }
             Event::Verified {
@@ -327,18 +306,16 @@ impl Runtime {
                 address,
                 saved,
             } => {
-                let id = PairingId(id);
-                let record = public(peer).and_then(|identity| {
-                    Ok(TrustedPeer {
-                        identity,
-                        addresses: vec![address.parse().map_err(|_| Failure::Protocol)?],
-                    })
-                });
-                if !self.controls.contains_key(&id) {
+                let Some(session) = self.sessions.get_mut(&id).filter(|s| s.control.is_some())
+                else {
                     let _ = saved.send(false);
                     return;
-                }
-                if let Ok(peer) = record {
+                };
+                if let Ok(identity) = peer.into_identity() {
+                    let peer = TrustedPeer {
+                        identity,
+                        addresses: vec![address],
+                    };
                     if self
                         .inbox
                         .try_send(NetworkEvent::PairingVerified {
@@ -347,27 +324,21 @@ impl Runtime {
                         })
                         .is_ok()
                     {
-                        self.pending.insert(id, Pending { peer, saved });
+                        session.pending = Some(Pending { peer, saved });
                     } else {
                         let _ = saved.send(false);
-                        self.retire(&id, Some(ErrorKind::Busy)).await;
+                        let _ = self.retire(&id, Some(ErrorKind::Busy)).await;
                     }
                 } else {
                     let _ = saved.send(false);
-                    self.retire(&id, Some(ErrorKind::Protocol)).await;
+                    let _ = self.retire(&id, Some(ErrorKind::Protocol)).await;
                 }
             }
             Event::Completed { id } => {
-                let id = PairingId(id);
-                if self.controls.contains_key(&id) {
-                    self.retire(&id, None).await;
-                }
+                let _ = self.retire(&id, None).await;
             }
             Event::Failed { id, error } => {
-                let id = PairingId(id);
-                if self.controls.contains_key(&id) {
-                    self.retire(&id, Some(convert(error).kind())).await;
-                }
+                let _ = self.retire(&id, Some(convert(error).kind())).await;
             }
         }
         self.publish();
@@ -384,22 +355,12 @@ impl Runtime {
             }
         }
         self.requests.close();
-        for id in self.controls.keys().cloned().collect::<Vec<_>>() {
-            self.retire(&id, Some(ErrorKind::Stopped)).await;
+        for id in self.sessions.keys().cloned().collect::<Vec<_>>() {
+            let _ = self.retire(&id, Some(ErrorKind::Stopped)).await;
         }
         self.publish();
         self.endpoint.shutdown().await
     }
-}
-fn public(peer: Contact) -> Result<PublicIdentity> {
-    let identity = PublicIdentity {
-        id: noob_id(&peer.certificate)?,
-        fingerprint: fingerprint(&peer.certificate),
-        certificate: peer.certificate,
-        device_name: peer.device_name,
-    };
-    identity.validate()?;
-    Ok(identity)
 }
 fn convert(error: PairError) -> Failure {
     match error {
@@ -410,5 +371,113 @@ fn convert(error: PairError) -> Failure {
         PairError::Connect | PairError::Disconnected => Failure::Disconnected,
         PairError::Storage => Failure::Persistence,
         _ => Failure::Protocol,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_endpoint_preserves_the_scoped_ipv6_address_used_for_dialing_and_storage() {
+        let address = SocketAddr::V6(std::net::SocketAddrV6::new(
+            "fe80::7".parse().unwrap(),
+            24817,
+            9,
+            3,
+        ));
+        assert_eq!(
+            super::super::endpoint_address(address),
+            "[fe80::7%3]:24817".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn retired_pairings_release_capacity_and_decline_late_save_requests() {
+        let contact = Contact {
+            device_name: "peer".into(),
+            certificate: crate::test_identity::generate().certificate().to_vec(),
+            sync_port: 24816,
+        };
+        let address = "127.0.0.1:0".parse().unwrap();
+        let (_stop, stopped) = watch::channel(false);
+        let (inbox, mut events) = mpsc::channel(64);
+        let (connections, mut holds) = mpsc::channel(64);
+        let (mut runtime, handle) =
+            Runtime::bind(address, contact.clone(), 1, inbox, stopped, connections)
+                .await
+                .unwrap();
+        let offer = |n| {
+            let (control, _, cancelled) = super::super::control();
+            (
+                Event::Offered {
+                    id: PairingId(format!("{n:032x}")),
+                    peer: contact.clone(),
+                    control,
+                    incoming: true,
+                },
+                cancelled,
+            )
+        };
+        for n in 0..8 {
+            runtime.event(offer(n).0).await;
+            assert!(matches!(
+                events.try_recv(),
+                Ok(NetworkEvent::PairingOffered { .. })
+            ));
+        }
+        let (overflow, cancelled) = offer(8);
+        runtime.event(overflow).await;
+        assert!(*cancelled.borrow());
+        assert_eq!(handle.status.borrow().len(), 8);
+
+        let first = PairingId(format!("{:032x}", 0));
+        runtime
+            .event(Event::Failed {
+                id: first.clone(),
+                error: PairError::Timeout,
+            })
+            .await;
+        assert!(
+            matches!(holds.try_recv(), Ok(connections::runtime::Request::FinishPairing {id}) if id == first)
+        );
+        let (saved, response) = oneshot::channel();
+        runtime
+            .event(Event::Verified {
+                id: first.clone(),
+                peer: contact.clone(),
+                address,
+                saved,
+            })
+            .await;
+        assert!(!response.await.unwrap());
+        runtime.event(Event::Completed { id: first.clone() }).await;
+        let (late_offer, cancelled) = offer(0);
+        runtime.event(late_offer).await;
+        assert!(*cancelled.borrow());
+        assert_eq!(handle.status.borrow()[0].error, Some(ErrorKind::Timeout));
+        assert!(events.try_recv().is_err());
+        assert!(holds.try_recv().is_err());
+
+        // Seven sessions stay active; repeatedly admit and retire an eighth one.
+        for n in 8..=32 {
+            runtime.event(offer(n).0).await;
+            runtime
+                .event(Event::Completed {
+                    id: PairingId(format!("{n:032x}")),
+                })
+                .await;
+        }
+        let status = handle.status.borrow();
+        assert_eq!(status.len(), 32);
+        assert!(status.iter().all(|s| s.id != first));
+        assert_eq!(
+            status
+                .iter()
+                .filter(|s| s.stage == Stage::AwaitingApproval)
+                .count(),
+            7
+        );
+        runtime.endpoint.shutdown().await.unwrap();
     }
 }

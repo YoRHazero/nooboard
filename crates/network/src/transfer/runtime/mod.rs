@@ -35,16 +35,12 @@ pub(crate) enum Request {
         input: SendRequest,
         reply: oneshot::Sender<Result<TransferId>>,
     },
-    Cancel {
+    CancelOutgoing {
+        peer: Option<String>,
         id: TransferId,
         reply: oneshot::Sender<Result<()>>,
     },
     CancelIncoming {
-        peer: String,
-        id: TransferId,
-        reply: oneshot::Sender<Result<()>>,
-    },
-    CancelDelivery {
         peer: String,
         id: TransferId,
         reply: oneshot::Sender<Result<()>>,
@@ -80,6 +76,7 @@ pub(super) struct Key {
     pub incoming: bool,
 }
 struct Route {
+    send_lane: Option<Arc<Semaphore>>,
     generation: u64,
     outbox: Outbox,
     local_epoch: u64,
@@ -87,6 +84,12 @@ struct Route {
     accepting: bool,
     texts: HashMap<String, u64>,
     offers: HashSet<TransferId>,
+}
+impl Route {
+    fn accepting_epoch(&self) -> Option<u64> {
+        self.remote_epoch
+            .filter(|_| self.accepting && !self.outbox.is_closed())
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ApplicationState {
@@ -116,7 +119,6 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 pub(super) struct Context {
     pub key: Key,
     pub generation: u64,
-    pub epoch: u64,
     pub outbox: Outbox,
     pub cancel: Arc<AtomicBool>,
     pub timeout: Duration,
@@ -224,7 +226,6 @@ pub(crate) struct Runtime {
     rows: BTreeMap<Key, Row>,
     retired: VecDeque<Key>,
     preparing: BTreeMap<TransferId, Arc<AtomicBool>>,
-    lanes: BTreeMap<String, Arc<Semaphore>>,
     namespace: String,
     sequence: u64,
     incoming_sequence: u64,
@@ -256,7 +257,6 @@ impl Runtime {
                 rows: BTreeMap::new(),
                 retired: VecDeque::new(),
                 preparing: BTreeMap::new(),
-                lanes: BTreeMap::new(),
                 namespace: new_session_id()?,
                 sequence: 0,
                 incoming_sequence: 0,
@@ -332,16 +332,7 @@ impl Runtime {
         }
         for row in self.rows.values_mut() {
             if !row.status.stage.is_terminal() {
-                row.status.stage = if matches!(
-                    row.status.stage,
-                    TransferStage::Preparing
-                        | TransferStage::Queued
-                        | TransferStage::WaitingForAcceptance
-                ) {
-                    TransferStage::Cancelled
-                } else {
-                    TransferStage::Unconfirmed
-                };
+                row.status.stage = row.status.stage.interrupted();
                 row.status.error = Some(ErrorKind::Stopped);
             }
         }
@@ -385,5 +376,132 @@ pub(super) fn from_wire_error(error: WireError) -> Failure {
         WireError::Protocol => Failure::Protocol,
         WireError::Offline => Failure::Disconnected,
         _ => Failure::Protocol,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn runtime() -> Runtime {
+        let (_tx, rx) = mpsc::channel(1);
+        let (inbox, _) = mpsc::channel(1);
+        let (_, stop) = watch::channel(false);
+        Runtime::new(&Options::default(), rx, inbox, stop)
+            .unwrap()
+            .0
+    }
+
+    #[tokio::test]
+    async fn file_workers_serialize_per_connection_until_exit_independently_of_join() {
+        fn connect(runtime: &mut Runtime, peer: &str, generation: u64) -> Outbox {
+            let outbox = Outbox::new();
+            runtime
+                .link(LinkEvent::Connected {
+                    peer: peer.into(),
+                    generation,
+                    outbox: outbox.clone(),
+                })
+                .unwrap();
+            runtime
+                .message(
+                    peer.into(),
+                    Message::State {
+                        epoch: 1,
+                        accepting: true,
+                    },
+                )
+                .unwrap();
+            outbox
+        }
+        async fn submit(
+            runtime: &mut Runtime,
+            jobs: &mut JoinSet<Completion>,
+            targets: &[&str],
+            path: &std::path::Path,
+        ) -> TransferId {
+            let id = runtime
+                .send(
+                    SendRequest {
+                        targets: targets.iter().map(|p| p.to_string()).collect(),
+                        content: OutgoingContent::Files(vec![path.into()]),
+                        queue: QueuePolicy::Append,
+                    },
+                    jobs,
+                )
+                .unwrap();
+            loop {
+                match jobs.join_next().await.unwrap().unwrap() {
+                    Completion::Finished(done) => runtime.finished(done),
+                    Completion::Prepared {
+                        id: prepared,
+                        result,
+                    } => {
+                        assert_eq!(id, prepared);
+                        runtime.prepared(prepared, result, jobs);
+                        return id;
+                    }
+                }
+            }
+        }
+        async fn next_offer(outbox: &Outbox) -> TransferId {
+            loop {
+                match outbox.next().await.unwrap() {
+                    Message::State { .. } => continue,
+                    Message::Offer { id, .. } => return id,
+                    _ => panic!("unexpected message before offer"),
+                }
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut runtime = runtime();
+            let mut jobs = JoinSet::new();
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let b = "b".repeat(64);
+            let c = "c".repeat(64);
+            let original = connect(&mut runtime, &b, 1);
+            let other = connect(&mut runtime, &c, 2);
+            let first = submit(&mut runtime, &mut jobs, &[&b], file.path()).await;
+            assert_eq!(next_offer(&original).await, first);
+            let second = submit(&mut runtime, &mut jobs, &[&b, &c], file.path()).await;
+            assert_eq!(next_offer(&other).await, second);
+            original.control(Message::Ping).unwrap();
+            assert_eq!(original.next().await.unwrap(), Message::Ping);
+            runtime
+                .message(
+                    b.clone(),
+                    Message::Outcome {
+                        id: first.clone(),
+                        result: ContentResult::Rejected,
+                        error: None,
+                    },
+                )
+                .unwrap();
+            assert_eq!(next_offer(&original).await, second);
+            assert!(
+                runtime.rows[&Key {
+                    peer: b.clone(),
+                    id: first,
+                    incoming: false
+                }]
+                    .worker
+                    .is_some()
+            );
+
+            let replacement = connect(&mut runtime, &b, 3);
+            let third = submit(&mut runtime, &mut jobs, &[&b], file.path()).await;
+            runtime.disconnected(&b, 1);
+            assert_eq!(next_offer(&replacement).await, third);
+            original.close();
+            other.close();
+            replacement.close();
+            while let Some(done) = jobs.join_next().await {
+                let Completion::Finished(done) = done.unwrap() else {
+                    panic!("unexpected preparation")
+                };
+                runtime.finished(done);
+            }
+        })
+        .await
+        .expect("file workers failed to advance");
     }
 }

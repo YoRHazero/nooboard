@@ -1,6 +1,6 @@
 use super::{
     queue::Outbox,
-    runtime::SessionEvent,
+    runtime::{SessionEvent, SessionEventKind},
     transport::tls_tcp::{Connection, ConnectionReceiver, ConnectionSender},
 };
 use crate::{
@@ -60,20 +60,20 @@ async fn write(
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
-            job = queue.next() => {
-                let job = job.ok_or(Failure::Disconnected)?;
-                if let Some(id) = job.id() {
-                    events.try_send(SessionEvent::Started {
-                        peer: peer.into(), generation, id: id.clone(),
+            message = queue.next() => {
+                let message = message.ok_or(Failure::Disconnected)?;
+                if let Some(id) = message.text_id() {
+                    events.try_send(SessionEvent {
+                        peer: peer.into(), generation, kind: SessionEventKind::Started(id.clone()),
                     }).map_err(|_| Failure::Busy)?;
                 }
-                sender.send(&job.message).await?;
-                if matches!(job.message, Message::Unpaired) {
+                sender.send(&message).await?;
+                if matches!(message, Message::Unpaired) {
                     return Ok(());
                 }
-                if let Some(id) = job.id() {
-                    events.try_send(SessionEvent::Written {
-                        peer: peer.into(), generation, id: id.clone(),
+                if let Some(id) = message.text_id() {
+                    events.try_send(SessionEvent {
+                        peer: peer.into(), generation, kind: SessionEventKind::Written(id.clone()),
                     }).map_err(|_| Failure::Busy)?;
                 }
             },
@@ -99,10 +99,10 @@ async fn read(
             },
             Message::Pong => {}
             message => events
-                .try_send(SessionEvent::Message {
+                .try_send(SessionEvent {
                     peer: peer.into(),
                     generation,
-                    message,
+                    kind: SessionEventKind::Message(message),
                 })
                 .map_err(|_| Failure::Busy)?,
         }

@@ -21,22 +21,21 @@ pub enum ErrorKind {
 }
 /// Driver diagnostics are available through `source`, never default formatting.
 pub struct Error {
-    kind: ErrorKind,
     source: Failure,
 }
 impl Error {
     pub fn kind(&self) -> ErrorKind {
-        self.kind
+        self.source.kind()
     }
 }
 impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Error").field("kind", &self.kind).finish()
+        f.debug_struct("Error").field("kind", &self.kind()).finish()
     }
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "network: {:?}", self.kind)
+        write!(f, "network: {:?}", self.kind())
     }
 }
 impl StdError for Error {
@@ -46,10 +45,7 @@ impl StdError for Error {
 }
 impl From<Failure> for Error {
     fn from(source: Failure) -> Self {
-        Self {
-            kind: source.kind(),
-            source,
-        }
+        Self { source }
     }
 }
 #[derive(Debug, thiserror::Error)]

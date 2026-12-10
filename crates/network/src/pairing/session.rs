@@ -1,6 +1,7 @@
 use super::{
-    Action, Contact, Control, Error, Event, Result, Stage,
+    Action, Contact, Control, Error, Event, PairingId, Result, Stage,
     crypto::{self, Cipher},
+    endpoint_address,
     wire::{self, Hello, Packet},
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
@@ -11,7 +12,7 @@ use tokio::{
 };
 
 struct Session {
-    id: String,
+    id: PairingId,
     stream: TcpStream,
     peer_address: SocketAddr,
     events: mpsc::Sender<Event>,
@@ -55,13 +56,12 @@ impl Session {
     async fn save(&self, peer: Contact) -> Result<()> {
         let mut address = self.peer_address;
         address.set_port(peer.sync_port);
-        let address = address.to_string();
         let (saved, receive) = oneshot::channel();
         self.events
             .send(Event::Verified {
                 id: self.id.clone(),
                 peer,
-                address,
+                address: endpoint_address(address),
                 saved,
             })
             .await
@@ -233,7 +233,7 @@ fn validate_hello(hello: &Hello, local: &Contact) -> Result<()> {
     Ok(())
 }
 pub(super) struct Request {
-    pub id: String,
+    pub id: PairingId,
     pub control: Control,
     pub actions: mpsc::Receiver<Action>,
     pub cancelled: watch::Receiver<bool>,

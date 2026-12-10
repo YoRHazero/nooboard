@@ -1,5 +1,6 @@
 //! mDNS hints only. Authentication always comes from pairing or the pinned TLS certificate.
 use super::NearbyDevice as Device;
+use crate::publish::Publish;
 use mdns_sd::{ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::{
     collections::BTreeMap,
@@ -215,15 +216,7 @@ impl Discovery {
                     }
                     _ => continue,
                 }
-                let next = known.values().cloned().collect::<Vec<_>>();
-                devices.send_if_modified(|old| {
-                    if *old == next {
-                        false
-                    } else {
-                        *old = next;
-                        true
-                    }
-                });
+                devices.publish(known.values().cloned().collect());
             }
         }));
         self.refreshed = Some(Instant::now());

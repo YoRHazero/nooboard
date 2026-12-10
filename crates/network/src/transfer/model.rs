@@ -88,13 +88,14 @@ impl SendRequest {
                 Err(Failure::InvalidArgument("text"))
             }
             OutgoingContent::Image(bytes)
-                if bytes.len() > 64 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") =>
+                if bytes.len() as u64 > MAX_IMAGE_BYTES
+                    || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") =>
             {
                 Err(Failure::InvalidArgument("PNG image"))
             }
             OutgoingContent::Files(paths)
                 if paths.is_empty()
-                    || paths.len() > 256
+                    || paths.len() > MAX_FILES
                     || paths.iter().any(|p| p.as_os_str().is_empty()) =>
             {
                 Err(Failure::InvalidArgument("files"))
@@ -148,6 +149,12 @@ pub enum TransferStage {
     Failed,
 }
 impl TransferStage {
+    pub(super) fn interrupted(self) -> Self {
+        match self {
+            Self::Preparing | Self::Queued | Self::WaitingForAcceptance => Self::Cancelled,
+            _ => Self::Unconfirmed,
+        }
+    }
     pub(super) fn after_application(outcome: Option<ApplicationOutcome>, saved: bool) -> Self {
         match outcome {
             Some(ApplicationOutcome::Applied) => Self::Applied,
@@ -182,6 +189,10 @@ pub struct TransferStatus {
     pub saved_paths: Vec<PathBuf>,
 }
 
+pub(super) const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const MAX_BATCH_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub(super) const MAX_FILES: usize = 256;
+pub(super) const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ContentKind {
@@ -194,4 +205,13 @@ pub struct FileEntry {
     pub name: String,
     pub bytes: u64,
     pub sha256: [u8; 32],
+}
+
+pub(super) fn valid_file_sizes(files: &[FileEntry]) -> bool {
+    (1..=MAX_FILES).contains(&files.len())
+        && files.iter().all(|file| file.bytes <= MAX_FILE_BYTES)
+        && files
+            .iter()
+            .try_fold(0u64, |sum, file| sum.checked_add(file.bytes))
+            .is_some_and(|sum| sum <= MAX_BATCH_BYTES)
 }

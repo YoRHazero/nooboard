@@ -19,6 +19,10 @@ pub struct Contact {
     pub sync_port: u16,
 }
 impl Contact {
+    fn into_identity(self) -> crate::Result<crate::PublicIdentity> {
+        crate::PublicIdentity::from_certificate(self.device_name, self.certificate)
+    }
+
     pub fn validate(&self) -> Result<String> {
         if !crate::peers::valid_device_name(&self.device_name)
             || self.certificate.len() > 8192
@@ -29,6 +33,14 @@ impl Contact {
         crate::peers::certificate::noob_id(&self.certificate).map_err(|_| Error::Protocol)
     }
 }
+// Pairing endpoints use the IP, port and scope advertised in their socket address.
+fn endpoint_address(mut address: std::net::SocketAddr) -> std::net::SocketAddr {
+    if let std::net::SocketAddr::V6(addr) = &mut address {
+        addr.set_flowinfo(0);
+    }
+    address
+}
+
 #[derive(Clone)]
 pub struct Control {
     action: mpsc::Sender<Action>,
@@ -40,12 +52,12 @@ impl Control {
             .try_send(Action::Accept)
             .map_err(|_| Error::Busy)
     }
-    pub fn code(&self, code: String) -> Result<()> {
+    pub fn code(&self, code: Zeroizing<String>) -> Result<()> {
         if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) {
             return Err(Error::Code);
         }
         self.action
-            .try_send(Action::Code(Zeroizing::new(code)))
+            .try_send(Action::Code(code))
             .map_err(|_| Error::Busy)
     }
     pub fn cancel(&self) {
@@ -58,28 +70,28 @@ enum Action {
 }
 pub enum Event {
     Offered {
-        id: String,
+        id: PairingId,
         peer: Contact,
         control: Control,
         incoming: bool,
     },
     Progress {
-        id: String,
+        id: PairingId,
         stage: Stage,
         code: Option<String>,
         attempts_left: u8,
     },
     Verified {
-        id: String,
+        id: PairingId,
         peer: Contact,
-        address: String,
+        address: std::net::SocketAddr,
         saved: oneshot::Sender<bool>,
     },
     Completed {
-        id: String,
+        id: PairingId,
     },
     Failed {
-        id: String,
+        id: PairingId,
         error: Error,
     },
 }

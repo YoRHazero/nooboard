@@ -6,7 +6,6 @@ impl Runtime {
         input: SendRequest,
         jobs: &mut JoinSet<Completion>,
     ) -> Result<TransferId> {
-        input.validate()?;
         if self.pending() + input.targets.len() > self.limit
             || (!matches!(input.content, OutgoingContent::Text(_)) && self.preparing.len() >= 4)
         {
@@ -23,22 +22,14 @@ impl Runtime {
             OutgoingContent::Image(s) => s.len() as u64,
             _ => 0,
         };
+        let mut needs_preparation = false;
         for peer in input.targets {
             let key = Key {
                 id: id.clone(),
                 peer: peer.clone(),
                 incoming: false,
             };
-            let fallback = Route {
-                generation: 0,
-                outbox: Outbox::new(),
-                local_epoch: 0,
-                remote_epoch: None,
-                accepting: false,
-                texts: HashMap::new(),
-                offers: HashSet::new(),
-            };
-            let route = self.routes.get(&peer).unwrap_or(&fallback);
+            let route = self.routes.get(&peer);
             let mut row = self.new_row(
                 &key,
                 route,
@@ -50,13 +41,12 @@ impl Runtime {
                 size,
                 text,
             );
-            if route.outbox.is_closed() || !route.accepting || route.remote_epoch.is_none() {
+            let epoch = route.and_then(Route::accepting_epoch);
+            if epoch.is_none() {
                 row.status.stage = TransferStage::Failed;
                 row.status.error = Some(ErrorKind::Unavailable);
-            } else if let (OutgoingContent::Text(value), Some(epoch)) =
-                (&input.content, route.remote_epoch)
-            {
-                match route.outbox.text(
+            } else if let (OutgoingContent::Text(value), Some(epoch)) = (&input.content, epoch) {
+                match row.outbox.text(
                     Message::Text {
                         id: id.clone(),
                         target_epoch: epoch,
@@ -80,14 +70,10 @@ impl Runtime {
                     }
                 }
             }
+            needs_preparation |= row.status.stage == TransferStage::Preparing;
             self.rows.insert(key, row);
         }
-        if !text
-            && self
-                .rows
-                .iter()
-                .any(|(k, r)| k.id == id && !k.incoming && !r.status.stage.is_terminal())
-        {
+        if needs_preparation {
             let cancel = Arc::new(AtomicBool::new(false));
             self.preparing.insert(id.clone(), cancel.clone());
             let prepared_id = id.clone();
@@ -134,14 +120,17 @@ impl Runtime {
             .map(|(k, _)| k.clone())
             .collect::<Vec<_>>();
         for key in keys {
-            let live = self.routes.get(&key.peer).is_some_and(|r| {
-                r.generation == self.rows[&key].generation
-                    && r.accepting
-                    && r.remote_epoch.is_some()
-                    && !r.outbox.is_closed()
-            });
-            match &result {
-                Ok((kind, batch)) if live => {
+            let route = self
+                .routes
+                .get_mut(&key.peer)
+                .filter(|r| r.generation == self.rows[&key].generation)
+                .and_then(|r| r.accepting_epoch().map(|epoch| (r, epoch)));
+            match (&result, route) {
+                (Ok((kind, batch)), Some((route, epoch))) => {
+                    let lane = route
+                        .send_lane
+                        .get_or_insert_with(|| Arc::new(Semaphore::new(1)))
+                        .clone();
                     let (tx, rx) = mpsc::channel(8);
                     let row = self.rows.get_mut(&key).unwrap();
                     row.worker = Some(tx);
@@ -150,22 +139,16 @@ impl Runtime {
                     let context = self.context(&key);
                     let kind = *kind;
                     let batch = batch.clone();
-                    let lane = self
-                        .lanes
-                        .entry(key.peer.clone())
-                        .or_insert_with(|| Arc::new(Semaphore::new(1)))
-                        .clone();
                     jobs.spawn(async move {
-                        Completion::Finished(outgoing::run(context, kind, batch, lane, rx).await)
+                        Completion::Finished(
+                            outgoing::run(context, epoch, kind, batch, lane, rx).await,
+                        )
                     });
                 }
-                Err(error) => self.finish_row(&key, TransferStage::Failed, Some(error.kind())),
+                (Err(error), _) => self.finish_row(&key, TransferStage::Failed, Some(error.kind())),
                 _ => self.finish_row(&key, TransferStage::Failed, Some(ErrorKind::Unavailable)),
             }
         }
-    }
-    pub(super) fn cancel(&mut self, id: &TransferId) -> Result<()> {
-        self.cancel_targets(id, None)
     }
     pub(super) fn cancel_targets(&mut self, id: &TransferId, peer: Option<&str>) -> Result<()> {
         let mut found = false;

@@ -35,7 +35,7 @@ pub struct NetworkDependencies {
 /// Request handles and the event receiver may remain alive during shutdown.
 pub struct NetworkService {
     stop: watch::Sender<bool>,
-    task: Option<JoinHandle<InternalResult<()>>>,
+    task: JoinHandle<InternalResult<()>>,
 }
 impl NetworkService {
     /// Requires a Tokio runtime. Returns the owner, a cloneable request handle and
@@ -60,7 +60,7 @@ impl NetworkService {
         };
         let service = Self {
             stop: parts.stop,
-            task: Some(parts.task),
+            task: parts.task,
         };
         Ok((service, network, events))
     }
@@ -68,10 +68,10 @@ impl NetworkService {
     /// Existing request handles do not prevent shutdown.
     pub async fn shutdown(mut self) -> Result<()> {
         self.stop.send_replace(true);
-        if let Some(task) = self.task.take() {
-            task.await.map_err(|_| Error::from(Failure::Internal))??;
-        }
-        Ok(())
+        (&mut self.task)
+            .await
+            .map_err(|_| Failure::Internal)?
+            .map_err(Into::into)
     }
 }
 impl Drop for NetworkService {
@@ -216,16 +216,23 @@ impl Network {
     }
     /// Request cancellation for all destinations; consult status for its actual outcome.
     pub async fn cancel_transfer(&self, id: TransferId) -> Result<()> {
-        self.request(&self.transfer, |reply| transfer::runtime::Request::Cancel {
-            id,
-            reply,
+        self.request(&self.transfer, |reply| {
+            transfer::runtime::Request::CancelOutgoing {
+                peer: None,
+                id,
+                reply,
+            }
         })
         .await
     }
     /// Cancel one outgoing destination without cancelling the remaining destinations.
     pub async fn cancel_delivery(&self, peer: String, id: TransferId) -> Result<()> {
         self.request(&self.transfer, |reply| {
-            transfer::runtime::Request::CancelDelivery { peer, id, reply }
+            transfer::runtime::Request::CancelOutgoing {
+                peer: Some(peer),
+                id,
+                reply,
+            }
         })
         .await
     }

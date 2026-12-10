@@ -1,3 +1,4 @@
+use super::model::{MAX_FILE_BYTES, MAX_IMAGE_BYTES, valid_file_sizes};
 use crate::error::{Failure as Error, InternalResult as Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -84,21 +85,13 @@ impl Manifest {
         self.files.iter().map(|f| f.bytes).sum()
     }
     pub fn validate(&self) -> Result<()> {
-        if self.files.is_empty()
-            || self.files.len() > 256
-            || self.files.iter().any(|f| {
-                f.name.is_empty()
-                    || f.name.len() > 1024
-                    || f.name.contains('\0')
-                    || f.bytes > 2 * 1024 * 1024 * 1024
-            })
+        if !valid_file_sizes(&self.files)
             || self
                 .files
                 .iter()
-                .try_fold(0u64, |n, f| n.checked_add(f.bytes))
-                .is_none_or(|n| n > 8 * 1024 * 1024 * 1024)
+                .any(|f| f.name.is_empty() || f.name.len() > 1024 || f.name.contains('\0'))
             || (self.kind == ContentKind::Image
-                && (self.files.len() != 1 || self.files[0].bytes > 64 * 1024 * 1024))
+                && (self.files.len() != 1 || self.files[0].bytes > MAX_IMAGE_BYTES))
         {
             Err(Error::Protocol)
         } else {
@@ -205,6 +198,13 @@ impl std::fmt::Debug for Message {
 }
 use crate::peers::valid_device_name;
 impl Message {
+    pub(crate) fn text_id(&self) -> Option<&MessageId> {
+        match self {
+            Self::Text { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         match self {
             Self::Hello { version } if *version != PROTOCOL_VERSION => Err(Error::Protocol),
@@ -240,7 +240,7 @@ impl Message {
                 || bytes.len() > MAX_CHUNK_BYTES
                 || offset
                     .checked_add(bytes.len() as u64)
-                    .is_none_or(|n| n > 2 * 1024 * 1024 * 1024) =>
+                    .is_none_or(|n| n > MAX_FILE_BYTES) =>
             {
                 Err(Error::Protocol)
             }
@@ -333,6 +333,29 @@ async fn read_frame(reader: &mut (impl AsyncRead + Unpin), limit: usize) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_and_image_manifests_enforce_inclusive_size_limits() {
+        let entry = |bytes| FileEntry {
+            name: "file".into(),
+            bytes,
+            sha256: [0; 32],
+        };
+        let mut manifest = Manifest {
+            kind: ContentKind::Files,
+            files: vec![entry(MAX_FILE_BYTES); 4],
+        };
+        assert!(manifest.validate().is_ok());
+        manifest.files.push(entry(1));
+        assert!(matches!(manifest.validate(), Err(Error::Protocol)));
+        manifest.files = vec![entry(u64::MAX)];
+        assert!(matches!(manifest.validate(), Err(Error::Protocol)));
+        manifest.kind = ContentKind::Image;
+        manifest.files = vec![entry(MAX_IMAGE_BYTES)];
+        assert!(manifest.validate().is_ok());
+        manifest.files[0].bytes += 1;
+        assert!(matches!(manifest.validate(), Err(Error::Protocol)));
+    }
+
     #[tokio::test]
     async fn frame_readers_enforce_size_and_handshake_restrictions() {
         let frame_header = ((MAX_FRAME_BYTES + 1) as u32).to_be_bytes();

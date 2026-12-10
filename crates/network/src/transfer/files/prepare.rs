@@ -1,7 +1,8 @@
 //! Snapshot sources once so every target reads the same bytes.
 use super::filesystem::{is_link, open_source, safe_name, staging};
-use super::{CHUNK_BYTES, FileSpec, MAX_BATCH_BYTES, MAX_FILE_BYTES, MAX_FILES, check_cancelled};
+use super::{CHUNK_BYTES, FileEntry, check_cancelled};
 use crate::error::{Failure as Error, InternalResult as Result};
+use crate::transfer::model::{MAX_BATCH_BYTES, MAX_FILE_BYTES, MAX_FILES};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -13,7 +14,7 @@ use tempfile::TempDir;
 pub struct PreparedBatch {
     directory: TempDir,
     _lease: File,
-    pub files: Vec<FileSpec>,
+    pub files: Vec<FileEntry>,
 }
 impl PreparedBatch {
     pub fn open(&self, index: usize) -> Result<File> {
@@ -35,7 +36,7 @@ impl PreparedBatch {
         Ok(Self {
             directory,
             _lease: lease,
-            files: vec![FileSpec {
+            files: vec![FileEntry {
                 name: safe_name(name),
                 bytes: bytes.len() as u64,
                 sha256: Sha256::digest(bytes).into(),
@@ -103,7 +104,7 @@ impl PreparedBatch {
             {
                 return Err(Error::SourceChanged);
             }
-            files.push(FileSpec {
+            files.push(FileEntry {
                 name: safe_name(
                     &paths[index]
                         .file_name()
