@@ -2,10 +2,10 @@ use crate::{
     BackendConfig, Error, ErrorKind, HistoryEntry, HistoryId, HistoryPage, HistoryQuery, Options,
     RecordHistory, RecordOutcome, Result, Retention, SettingsChanges,
     backend::{self, contract::Backend},
-    model::validate_key,
+    model::{validate_batch_size, validate_key},
     runtime::{
         self,
-        request::{Reply, Request},
+        request::{Call, Request},
     },
 };
 use tokio::{
@@ -15,8 +15,8 @@ use tokio::{
 
 /// Owns the service lifetime. Drop signals stop; `shutdown` waits for cleanup.
 pub struct StorageService {
-    stop: watch::Sender<bool>,
-    task: Option<JoinHandle<Result<()>>>,
+    // Dropping the sole receiver signals stop to every handle and the runtime.
+    runtime: Option<(watch::Receiver<()>, JoinHandle<Result<()>>)>,
 }
 impl StorageService {
     /// Requires a running Tokio runtime. Returns only after the backend is ready
@@ -28,31 +28,23 @@ impl StorageService {
     }
     pub(crate) fn spawn(backend: Box<dyn Backend>, options: Options) -> (Self, Storage) {
         let (requests, receiver) = mpsc::channel(options.queue_capacity);
-        let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(runtime::run(backend, receiver, stopped.clone()));
-        (
-            Self {
-                stop,
-                task: Some(task),
-            },
-            Storage { requests, stopped },
-        )
+        let (owner, lifetime) = watch::channel(());
+        let task = tokio::spawn(runtime::run(backend, receiver, owner.clone()));
+        let runtime = Some((lifetime, task));
+        (Self { runtime }, Storage { requests, owner })
     }
     /// Reject new/queued work and wait for any active operation and backend cleanup.
     /// Already-started writes may commit successfully during shutdown.
     pub async fn shutdown(mut self) -> Result<()> {
-        self.stop.send_replace(true);
-        match self.task.take() {
-            Some(task) => task
-                .await
-                .map_err(|e| Error::caused_by(ErrorKind::Internal, "join storage runtime", e))?,
-            None => Ok(()),
-        }
+        let (lifetime, task) = self.runtime.take().expect("shutdown consumes the service");
+        drop(lifetime);
+        task.await
+            .map_err(|e| Error::caused_by(ErrorKind::Internal, "join storage runtime", e))?
     }
 }
 impl Drop for StorageService {
     fn drop(&mut self) {
-        self.stop.send_replace(true);
+        self.runtime = None;
     }
 }
 
@@ -60,7 +52,7 @@ impl Drop for StorageService {
 #[derive(Clone)]
 pub struct Storage {
     requests: mpsc::Sender<Request>,
-    stopped: watch::Receiver<bool>,
+    owner: watch::Sender<()>,
 }
 impl Storage {
     pub fn history(&self) -> History {
@@ -69,16 +61,15 @@ impl Storage {
     pub fn settings(&self) -> Settings {
         Settings(self.clone())
     }
-    async fn request<T>(&self, make: impl FnOnce(Reply<T>) -> Request) -> Result<T> {
-        let mut stopped = self.stopped.clone();
-        if *stopped.borrow() {
+    async fn request<I, T>(&self, input: I, make: impl FnOnce(Call<I, T>) -> Request) -> Result<T> {
+        if self.owner.is_closed() {
             return Err(Error::stopped());
         }
         let (reply, response) = oneshot::channel();
-        let request = make(reply);
+        let request = make(Call { input, reply });
         tokio::select! {
             biased;
-            _ = stopped.changed() => return Err(Error::stopped()),
+            _ = self.owner.closed() => return Err(Error::stopped()),
             sent = self.requests.send(request) => sent.map_err(|_| Error::stopped())?,
         }
         response.await.map_err(|_| Error::stopped())?
@@ -92,30 +83,24 @@ impl History {
     /// Recording and retention commit together; a backdated entry may be pruned.
     pub async fn record(&self, input: RecordHistory) -> Result<RecordOutcome> {
         input.validate()?;
-        self.0
-            .request(|reply| Request::Record { input, reply })
-            .await
+        self.0.request(input, Request::Record).await
     }
     pub async fn query(&self, input: HistoryQuery) -> Result<HistoryPage> {
         input.validate()?;
-        self.0
-            .request(|reply| Request::Query { input, reply })
-            .await
+        self.0.request(input, Request::Query).await
     }
     pub async fn get(&self, id: HistoryId) -> Result<Option<HistoryEntry>> {
-        self.0.request(|reply| Request::Get { id, reply }).await
+        self.0.request(id, Request::Get).await
     }
     pub async fn delete(&self, id: HistoryId) -> Result<bool> {
-        self.0.request(|reply| Request::Delete { id, reply }).await
+        self.0.request(id, Request::Delete).await
     }
     pub async fn prune(&self, retention: Retention) -> Result<u64> {
-        self.0
-            .request(|reply| Request::Prune { retention, reply })
-            .await
+        self.0.request(retention, Request::Prune).await
     }
     /// Logical deletion, not a physical secure-erasure guarantee.
     pub async fn clear(&self) -> Result<u64> {
-        self.0.request(|reply| Request::Clear { reply }).await
+        self.0.request((), Request::Clear).await
     }
 }
 
@@ -128,21 +113,15 @@ impl Settings {
     }
     /// Reads one snapshot; absent values are None, including for repeated keys.
     pub async fn get_many(&self, keys: Vec<String>) -> Result<Vec<Option<String>>> {
-        if keys.len() > 1024 {
-            return Err(Error::invalid("settings batch size"));
-        }
+        validate_batch_size(keys.len())?;
         for key in &keys {
             validate_key(key)?;
         }
-        self.0
-            .request(|reply| Request::ReadSettings { keys, reply })
-            .await
+        self.0.request(keys, Request::ReadSettings).await
     }
     /// Atomically apply all changes. Duplicate/overlapping keys are rejected.
     pub async fn apply(&self, changes: SettingsChanges) -> Result<()> {
         changes.validate()?;
-        self.0
-            .request(|reply| Request::ApplySettings { changes, reply })
-            .await
+        self.0.request(changes, Request::ApplySettings).await
     }
 }

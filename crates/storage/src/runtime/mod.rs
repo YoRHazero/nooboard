@@ -2,34 +2,32 @@ pub(crate) mod request;
 #[cfg(test)]
 mod tests;
 use crate::{Result, backend::contract::Backend};
-use request::Request;
+use request::{Dispatch, Request};
 use tokio::sync::{mpsc, watch};
 
 pub(crate) async fn run(
     backend: Box<dyn Backend>,
     mut requests: mpsc::Receiver<Request>,
-    mut stop: watch::Receiver<bool>,
+    owner: watch::Sender<()>,
 ) -> Result<()> {
-    loop {
-        if *stop.borrow() {
-            break;
-        }
+    while !owner.is_closed() {
         let request = tokio::select! {
             biased;
-            _ = stop.changed() => break,
+            _ = owner.closed() => break,
             request = requests.recv() => match request { Some(request) => request, None => break },
         };
         // Stop has priority over work that has not begun. An active operation is
         // allowed to finish; shutting down must never pretend it was rolled back.
-        if *stop.borrow() {
-            request.reject();
+        if owner.is_closed() {
+            request.dispatch(Dispatch::Reject).await;
             break;
         }
-        request.execute(backend.as_ref()).await;
+        request.dispatch(Dispatch::Run(backend.as_ref())).await;
     }
     requests.close();
+    // A dropped reply becomes Stopped at the facade. Wait for permits already held by senders.
     while let Some(request) = requests.recv().await {
-        request.reject();
+        request.dispatch(Dispatch::Reject).await;
     }
     backend.close().await
 }

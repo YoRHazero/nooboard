@@ -22,20 +22,24 @@ pub struct SettingsChanges {
     pub delete: Vec<String>,
 }
 pub(crate) fn validate_key(key: &str) -> Result<()> {
-    if key.is_empty() {
-        return Err(Error::invalid("setting key"));
+    text(key, 1..=256, "setting key")
+}
+pub(crate) fn validate_setting(key: &str, value: &str) -> Result<()> {
+    validate_key(key)?;
+    text(value, 0..=MAX_TEXT_BYTES, "setting value")
+}
+pub(crate) fn validate_batch_size(size: usize) -> Result<()> {
+    if size > 1024 {
+        return Err(Error::invalid("settings batch size"));
     }
-    text(key, 256, "setting key")
+    Ok(())
 }
 impl SettingsChanges {
     pub(crate) fn validate(&self) -> Result<()> {
-        if self.put.len().saturating_add(self.delete.len()) > 1024 {
-            return Err(Error::invalid("settings batch size"));
-        }
+        validate_batch_size(self.put.len().saturating_add(self.delete.len()))?;
         let mut keys = HashSet::new();
         for setting in &self.put {
-            validate_key(&setting.key)?;
-            text(&setting.value, MAX_TEXT_BYTES, "setting value")?;
+            validate_setting(&setting.key, &setting.value)?;
             if !keys.insert(setting.key.as_str()) {
                 return Err(Error::invalid("duplicate setting key"));
             }

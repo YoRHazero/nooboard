@@ -2,30 +2,32 @@ use super::{
     error::{Failure, SqliteResult},
     history::{digest, source_columns},
 };
-use crate::{HistoryId, HistorySource, NewHistoryEntry, Setting, SettingsChanges};
+use crate::{HistoryId, HistorySource, NewHistoryEntry, model::validate_setting};
 use rusqlite::{Connection, TransactionBehavior, params};
 
-pub(super) const VERSION: i64 = 2;
-pub(super) fn migrate(connection: &mut Connection) -> SqliteResult<()> {
-    // Re-read under a write lock: simultaneous first opens cannot both migrate.
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+const VERSION: i64 = 2;
+
+pub(super) fn schema_version(connection: &Connection) -> SqliteResult<i64> {
+    let version = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version > VERSION {
         return Err(Failure::SchemaTooNew);
     }
-    if version == VERSION {
-        tx.commit()?;
-        return Ok(());
-    }
-    if version != 0 && version != 1 {
-        return Err(Failure::Corrupt("invalid schema version"));
-    }
-    if version == 1 {
-        tx.execute_batch(
+    Ok(version)
+}
+
+pub(super) fn migrate(connection: &mut Connection) -> SqliteResult<()> {
+    // Re-read under a write lock: simultaneous first opens cannot both migrate.
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version = schema_version(&tx)?;
+    match version {
+        VERSION => return tx.commit().map_err(Failure::from),
+        0 => {}
+        1 => tx.execute_batch(
             "ALTER TABLE history RENAME TO legacy_history;
             ALTER TABLE settings RENAME TO legacy_settings;
             DROP INDEX IF EXISTS history_recent;",
-        )?;
+        )?,
+        _ => return Err(Failure::Corrupt("invalid schema version")),
     }
     tx.execute_batch(include_str!("migrations/0002_text_storage.sql"))?;
     if version == 1 {
@@ -65,19 +67,12 @@ pub(super) fn migrate(connection: &mut Connection) -> SqliteResult<()> {
                     .as_bytes()
                     .map_err(|_| Failure::Corrupt("legacy setting is not text or bytes"))?;
                 let value = std::str::from_utf8(bytes)
-                    .map_err(|_| Failure::Corrupt("legacy setting is not UTF-8"))?
-                    .to_owned();
-                let changes = SettingsChanges {
-                    put: vec![Setting { key, value }],
-                    delete: vec![],
-                };
-                changes
-                    .validate()
+                    .map_err(|_| Failure::Corrupt("legacy setting is not UTF-8"))?;
+                validate_setting(&key, value)
                     .map_err(|_| Failure::Corrupt("invalid legacy setting"))?;
-                let setting = &changes.put[0];
                 tx.execute(
                     "INSERT INTO settings(key,value) VALUES(?1,?2)",
-                    params![setting.key, setting.value],
+                    params![key, value],
                 )?;
             }
         }

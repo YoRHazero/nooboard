@@ -227,7 +227,8 @@ async fn future_schema_and_invalid_options_fail_without_returning_a_handle() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("store.db");
     let raw = Connection::open(&path).unwrap();
-    raw.execute_batch("PRAGMA user_version=999;").unwrap();
+    raw.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA user_version=999;")
+        .unwrap();
     let result = StorageService::start(
         BackendConfig::Sqlite(SqliteOptions::file(&path)),
         Options::default(),
@@ -238,6 +239,11 @@ async fn future_schema_and_invalid_options_fail_without_returning_a_handle() {
         raw.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
         999
+    );
+    assert_eq!(
+        raw.pragma_query_value::<String, _>(None, "journal_mode", |row| row.get(0))
+            .unwrap(),
+        "delete"
     );
     let unused = root.path().join("must-not-create.db");
     let result = StorageService::start(
@@ -286,4 +292,52 @@ async fn settings_reads_do_not_mix_versions_from_concurrent_transactions() {
     writer.await.unwrap();
     a_owner.shutdown().await.unwrap();
     b_owner.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn legacy_setting_errors_preserve_decode_order_and_rollback() {
+    use rusqlite::types::Value;
+    for (key, value, reason) in [
+        ("", Value::Integer(1), "legacy setting is not text or bytes"),
+        ("", Value::Blob(vec![0xff]), "legacy setting is not UTF-8"),
+        ("", Value::Text("valid".into()), "invalid legacy setting"),
+        (
+            "valid",
+            Value::Text("bad\0value".into()),
+            "invalid legacy setting",
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("legacy.db");
+        legacy(&path, b"previous");
+        let raw = Connection::open(&path).unwrap();
+        raw.execute(
+            "UPDATE settings SET key=?1,value=?2",
+            rusqlite::params![key, value],
+        )
+        .unwrap();
+        let error = StorageService::start(
+            BackendConfig::Sqlite(SqliteOptions::file(&path)),
+            Options::default(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(error.kind(), ErrorKind::Corrupt);
+        assert_eq!(error.operation(), "open database");
+        assert_eq!(
+            std::error::Error::source(&error).unwrap().to_string(),
+            reason
+        );
+        assert_eq!(
+            raw.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            raw.query_row::<Value, _, _>("SELECT value FROM settings", [], |r| r.get(0))
+                .unwrap(),
+            value
+        );
+    }
 }

@@ -1,113 +1,88 @@
 use crate::{
-    Error, HistoryEntry, HistoryId, HistoryPage, HistoryQuery, RecordHistory, RecordOutcome,
-    Result, Retention, SettingsChanges, backend::contract::Backend,
+    HistoryEntry, HistoryId, HistoryPage, HistoryQuery, RecordHistory, RecordOutcome, Result,
+    Retention, SettingsChanges,
+    backend::contract::{Backend, BackendFuture},
 };
 use tokio::sync::oneshot;
 
-pub(crate) type Reply<T> = oneshot::Sender<Result<T>>;
-pub(crate) enum Request {
-    Record {
-        input: RecordHistory,
-        reply: Reply<RecordOutcome>,
-    },
-    Query {
-        input: HistoryQuery,
-        reply: Reply<HistoryPage>,
-    },
-    Get {
-        id: HistoryId,
-        reply: Reply<Option<HistoryEntry>>,
-    },
-    Delete {
-        id: HistoryId,
-        reply: Reply<bool>,
-    },
-    Prune {
-        retention: Retention,
-        reply: Reply<u64>,
-    },
-    Clear {
-        reply: Reply<u64>,
-    },
-    ReadSettings {
-        keys: Vec<String>,
-        reply: Reply<Vec<Option<String>>>,
-    },
-    ApplySettings {
-        changes: SettingsChanges,
-        reply: Reply<()>,
-    },
+pub(crate) enum Dispatch<'a> {
+    Run(&'a dyn Backend),
+    Reject,
 }
-impl Request {
-    pub async fn execute(self, backend: &dyn Backend) {
-        // Once an operation begins, always await it, even if its caller cancels.
-        // Dropping a future is not a transaction rollback.
-        match self {
-            Self::Record { input, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.record_history(input).await);
-                }
+pub(crate) struct Call<I, T> {
+    pub input: I,
+    pub reply: oneshot::Sender<Result<T>>,
+}
+impl<I, T> Call<I, T> {
+    async fn dispatch<'a>(
+        self,
+        mode: Dispatch<'a>,
+        run: impl FnOnce(&'a dyn Backend, I) -> BackendFuture<'a, T>,
+    ) {
+        match mode {
+            Dispatch::Run(db) if !self.reply.is_closed() => {
+                let _ = self.reply.send(run(db, self.input).await);
             }
-            Self::Query { input, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.query_history(input).await);
-                }
-            }
-            Self::Get { id, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.get_history(id).await);
-                }
-            }
-            Self::Delete { id, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.delete_history(id).await);
-                }
-            }
-            Self::Prune { retention, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.prune_history(retention).await);
-                }
-            }
-            Self::Clear { reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.clear_history().await);
-                }
-            }
-            Self::ReadSettings { keys, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.read_settings(keys).await);
-                }
-            }
-            Self::ApplySettings { changes, reply } => {
-                if !reply.is_closed() {
-                    let _ = reply.send(backend.apply_settings(changes).await);
-                }
-            }
+            // Normal rejection wakes the waiter before releasing its input.
+            _ => drop(self.reply),
         }
     }
-    pub fn reject(self) {
+}
+pub(crate) enum Request {
+    Record(Call<RecordHistory, RecordOutcome>),
+    Query(Call<HistoryQuery, HistoryPage>),
+    Get(Call<HistoryId, Option<HistoryEntry>>),
+    Delete(Call<HistoryId, bool>),
+    Prune(Call<Retention, u64>),
+    Clear(Call<(), u64>),
+    ReadSettings(Call<Vec<String>, Vec<Option<String>>>),
+    ApplySettings(Call<SettingsChanges, ()>),
+}
+impl Request {
+    pub async fn dispatch(self, mode: Dispatch<'_>) {
         match self {
-            Self::Record { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::Query { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::Get { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::Delete { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::Prune { reply, .. } | Self::Clear { reply } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::ReadSettings { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
-            Self::ApplySettings { reply, .. } => {
-                let _ = reply.send(Err(Error::stopped()));
-            }
+            Self::Record(call) => call.dispatch(mode, Backend::record_history).await,
+            Self::Query(call) => call.dispatch(mode, Backend::query_history).await,
+            Self::Get(call) => call.dispatch(mode, Backend::get_history).await,
+            Self::Delete(call) => call.dispatch(mode, Backend::delete_history).await,
+            Self::Prune(call) => call.dispatch(mode, Backend::prune_history).await,
+            Self::Clear(call) => call.dispatch(mode, |db, ()| db.clear_history()).await,
+            Self::ReadSettings(call) => call.dispatch(mode, Backend::read_settings).await,
+            Self::ApplySettings(call) => call.dispatch(mode, Backend::apply_settings).await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oneshot::error::TryRecvError;
+
+    struct Input {
+        response: oneshot::Receiver<Result<()>>,
+        expected_at_drop: TryRecvError,
+    }
+    impl Drop for Input {
+        fn drop(&mut self) {
+            assert_eq!(self.response.try_recv().unwrap_err(), self.expected_at_drop);
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_rejection_and_undispatched_drop_preserve_release_order() {
+        let call = |expected_at_drop| {
+            let (reply, response) = oneshot::channel();
+            Call {
+                input: Input {
+                    response,
+                    expected_at_drop,
+                },
+                reply,
+            }
+        };
+        drop(call(TryRecvError::Empty));
+        call(TryRecvError::Closed)
+            .dispatch(Dispatch::Reject, |_, _| panic!("rejected work ran"))
+            .await;
     }
 }

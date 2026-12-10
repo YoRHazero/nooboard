@@ -50,13 +50,6 @@ pub(super) fn record(
     input: RecordHistory,
 ) -> SqliteResult<RecordOutcome> {
     let hash = digest(&input.entry.text);
-    record_with_digest(connection, input, hash)
-}
-fn record_with_digest(
-    connection: &mut Connection,
-    input: RecordHistory,
-    hash: [u8; 32],
-) -> SqliteResult<RecordOutcome> {
     // Serialize lookup+insert across independent services sharing this database.
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let previous: Option<i64> = tx

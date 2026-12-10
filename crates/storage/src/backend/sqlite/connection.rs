@@ -1,7 +1,4 @@
-use super::{
-    error::{Failure, SqliteResult},
-    migration,
-};
+use super::{error::SqliteResult, migration};
 use crate::{SqliteLocation, SqliteOptions};
 use rusqlite::{Connection, OpenFlags};
 
@@ -40,10 +37,8 @@ pub(super) fn open(options: SqliteOptions) -> SqliteResult<Connection> {
         }
     };
     connection.busy_timeout(options.busy_timeout)?;
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version > migration::VERSION {
-        return Err(Failure::SchemaTooNew);
-    }
+    // Reject a newer database before changing its journal mode.
+    migration::schema_version(&connection)?;
     connection.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;",
     )?;

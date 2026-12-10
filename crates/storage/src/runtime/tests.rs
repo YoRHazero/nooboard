@@ -19,6 +19,7 @@ struct Control {
     gate: Semaphore,
     calls: AtomicUsize,
     closed: AtomicBool,
+    fail_close: AtomicBool,
     value: Mutex<Option<String>>,
 }
 impl Control {
@@ -28,6 +29,7 @@ impl Control {
             gate: Semaphore::new(0),
             calls: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
+            fail_close: AtomicBool::new(false),
             value: Mutex::new(None),
         })
     }
@@ -61,8 +63,8 @@ impl Backend for Fake {
         })
     }
     fn apply_settings(&self, changes: SettingsChanges) -> BackendFuture<'_, ()> {
+        self.0.calls.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
-            self.0.calls.fetch_add(1, Ordering::SeqCst);
             self.0.started.notify_one();
             self.0.gate.acquire().await.unwrap().forget();
             *self.0.value.lock().unwrap() = changes.put.first().map(|s| s.value.clone());
@@ -72,6 +74,10 @@ impl Backend for Fake {
     fn close(&self) -> BackendFuture<'_, ()> {
         Box::pin(async {
             self.0.closed.store(true, Ordering::SeqCst);
+            if self.0.fail_close.load(Ordering::SeqCst) {
+                self.0.gate.acquire().await.unwrap().forget();
+                return Err(Error::new(ErrorKind::Unavailable, "test close"));
+            }
             Ok(())
         })
     }
@@ -122,7 +128,13 @@ async fn shutdown_bypasses_saturation_but_finishes_the_active_commit() {
     pending(backpressured.as_mut()).await;
     assert_eq!(control.calls.load(Ordering::SeqCst), 1);
 
-    let mut shutdown = Box::pin(service.shutdown());
+    fn assert_traits(_: &(impl Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe)) {}
+    #[allow(drop_bounds)]
+    fn assert_explicit_drop(_: &impl Drop) {}
+    assert_explicit_drop(&service);
+    let shutdown = service.shutdown();
+    assert_traits(&shutdown);
+    let mut shutdown = Box::pin(shutdown);
     pending(shutdown.as_mut()).await;
     assert_eq!(
         settings.get("key").await.unwrap_err().kind(),
@@ -155,4 +167,48 @@ async fn cancelled_queued_write_is_skipped_and_cancelled_active_write_finishes()
     assert_eq!(settings.get("key").await.unwrap().as_deref(), Some("kept"));
     assert_eq!(control.calls.load(Ordering::SeqCst), 1);
     service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_replies_are_stopped_before_close_finishes_or_reports_an_error() {
+    let control = Control::new();
+    control.fail_close.store(true, Ordering::SeqCst);
+    let (service, storage) = start(&control);
+    let settings = storage.settings();
+    let mut active = Box::pin(settings.apply(change("active")));
+    pending(active.as_mut()).await;
+    control.started.notified().await;
+    let mut queued = Box::pin(settings.apply(change("pending")));
+    pending(queued.as_mut()).await;
+    let mut shutdown = Box::pin(service.shutdown());
+    pending(shutdown.as_mut()).await;
+
+    control.gate.add_permits(1);
+    active.await.unwrap();
+    let error = queued.await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Stopped);
+    assert_eq!(error.operation(), "storage service");
+    assert!(std::error::Error::source(&error).is_none());
+    until(|| control.closed.load(Ordering::SeqCst)).await;
+    pending(shutdown.as_mut()).await;
+    control.gate.add_permits(1);
+    assert_eq!(shutdown.await.unwrap_err().operation(), "test close");
+    assert_eq!(control.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn shutdown_drains_outstanding_channel_permits_before_closing_backend() {
+    use tokio::sync::{mpsc, watch};
+    let control = Control::new();
+    let (sender, receiver) = mpsc::channel(1);
+    let (owner, lifetime) = watch::channel(());
+    let permit = sender.try_reserve().unwrap();
+    let mut actor = Box::pin(super::run(Box::new(Fake(control.clone())), receiver, owner));
+    drop(lifetime);
+    pending(actor.as_mut()).await;
+    assert!(sender.is_closed());
+    assert!(!control.closed.load(Ordering::SeqCst));
+    drop(permit);
+    actor.await.unwrap();
+    assert!(control.closed.load(Ordering::SeqCst));
 }

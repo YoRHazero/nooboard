@@ -24,16 +24,8 @@ pub enum HistorySource {
     Local,
     Remote(String),
 }
-impl HistorySource {
-    pub(crate) fn validate(&self) -> Result<()> {
-        if let Self::Remote(id) = self {
-            if id.is_empty() {
-                return Err(Error::invalid("history source"));
-            }
-            text(id, 1024, "history source")?;
-        }
-        Ok(())
-    }
+fn validate_remote_id(id: &str) -> Result<()> {
+    text(id, 1..=1024, "history source")
 }
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewHistoryEntry {
@@ -44,8 +36,10 @@ pub struct NewHistoryEntry {
 }
 impl NewHistoryEntry {
     pub(crate) fn validate(&self) -> Result<()> {
-        text(&self.text, MAX_TEXT_BYTES, "history text")?;
-        self.source.validate()?;
+        text(&self.text, 0..=MAX_TEXT_BYTES, "history text")?;
+        if let HistorySource::Remote(id) = &self.source {
+            validate_remote_id(id)?;
+        }
         if self.copied_at_ms < 0 {
             return Err(Error::invalid("history timestamp"));
         }
@@ -123,12 +117,12 @@ impl Default for HistoryQuery {
 }
 impl HistoryQuery {
     pub(crate) fn validate(&self) -> Result<()> {
-        text(&self.contains, MAX_TEXT_BYTES, "history search")?;
+        text(&self.contains, 0..=MAX_TEXT_BYTES, "history search")?;
         if !(1..=1000).contains(&self.limit) || self.offset > (i64::MAX as u64 - 1001) {
             return Err(Error::invalid("history pagination"));
         }
         if let SourceFilter::Device(id) = &self.source {
-            HistorySource::Remote(id.clone()).validate()?;
+            validate_remote_id(id)?;
         }
         Ok(())
     }

@@ -4,7 +4,7 @@
 
 文字历史与文本配置的持久化服务。上游持有可克隆的 `Storage` 句柄，通过有界请求队列与内部 runtime 通信；连接、SQL、事务和数据库迁移由后端私有实现。
 
-文件传输及系统凭据不属于本库：nooboard 设备传输和身份由 [network](../network/README.md) 管理，SSH/SFTP 及其密码由 [ssh](../ssh/README.md) 管理。core 通过服务所有者和请求句柄访问 storage。
+[Core](../core/README.md) 持有 Storage 服务所有者和请求句柄，并负责配置文档的读写。[Network](../network/README.md) 管理设备传输，[Terminal](../terminal/README.md) 管理 SSH/SFTP 会话，[Identity](../identity/README.md) 持有应用身份私钥并提供本地秘密的加解密。
 
 ## 职责
 
