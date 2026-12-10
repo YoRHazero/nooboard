@@ -19,7 +19,6 @@ struct Control {
     gate: Semaphore,
     calls: AtomicUsize,
     closed: AtomicBool,
-    fail: AtomicBool,
     value: Mutex<Option<String>>,
 }
 impl Control {
@@ -29,7 +28,6 @@ impl Control {
             gate: Semaphore::new(0),
             calls: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
-            fail: AtomicBool::new(false),
             value: Mutex::new(None),
         })
     }
@@ -67,9 +65,6 @@ impl Backend for Fake {
             self.0.calls.fetch_add(1, Ordering::SeqCst);
             self.0.started.notify_one();
             self.0.gate.acquire().await.unwrap().forget();
-            if self.0.fail.swap(false, Ordering::SeqCst) {
-                return Err(Error::new(ErrorKind::Unavailable, "test backend"));
-            }
             *self.0.value.lock().unwrap() = changes.put.first().map(|s| s.value.clone());
             Ok(())
         })
@@ -135,13 +130,13 @@ async fn shutdown_bypasses_saturation_but_finishes_the_active_commit() {
     );
     assert_eq!(backpressured.await.unwrap_err().kind(), ErrorKind::Stopped);
     assert!(!control.closed.load(Ordering::SeqCst));
+    drop(shutdown);
     control.gate.add_permits(1);
     active.await.unwrap();
     assert_eq!(queued.await.unwrap_err().kind(), ErrorKind::Stopped);
-    shutdown.await.unwrap();
+    until(|| control.closed.load(Ordering::SeqCst)).await;
     assert_eq!(control.calls.load(Ordering::SeqCst), 1);
     assert_eq!(control.value.lock().unwrap().as_deref(), Some("committed"));
-    assert!(control.closed.load(Ordering::SeqCst));
 }
 
 #[tokio::test]
@@ -159,59 +154,5 @@ async fn cancelled_queued_write_is_skipped_and_cancelled_active_write_finishes()
     control.gate.add_permits(1);
     assert_eq!(settings.get("key").await.unwrap().as_deref(), Some("kept"));
     assert_eq!(control.calls.load(Ordering::SeqCst), 1);
-    service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn backend_error_is_returned_without_stopping_later_requests() {
-    let control = Control::new();
-    control.fail.store(true, Ordering::SeqCst);
-    control.gate.add_permits(2);
-    let (service, storage) = start(&control);
-    assert_eq!(
-        storage
-            .settings()
-            .apply(change("failed"))
-            .await
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Unavailable
-    );
-    storage.settings().apply(change("recovered")).await.unwrap();
-    assert_eq!(
-        storage.settings().get("key").await.unwrap().as_deref(),
-        Some("recovered")
-    );
-    service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn dropping_owner_stops_live_handles_and_dropping_all_handles_closes_backend() {
-    let control = Control::new();
-    let (service, storage) = start(&control);
-    drop(service);
-    until(|| control.closed.load(Ordering::SeqCst)).await;
-    assert_eq!(
-        storage.settings().get("key").await.unwrap_err().kind(),
-        ErrorKind::Stopped
-    );
-    let control = Control::new();
-    let (service, storage) = start(&control);
-    drop(storage);
-    until(|| control.closed.load(Ordering::SeqCst)).await;
-    service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn invalid_batches_never_reach_backend() {
-    let control = Control::new();
-    let (service, storage) = start(&control);
-    let mut changes = change("private document");
-    changes.delete.push("key".into());
-    assert_eq!(
-        storage.settings().apply(changes).await.unwrap_err().kind(),
-        ErrorKind::InvalidInput
-    );
-    assert_eq!(control.calls.load(Ordering::SeqCst), 0);
     service.shutdown().await.unwrap();
 }

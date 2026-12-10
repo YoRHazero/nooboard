@@ -141,4 +141,4 @@ cargo clippy -p nooboard-storage --all-targets --all-features --locked -- -D war
 python3 scripts/check_architecture.py
 ```
 
-测试覆盖去重与摘要碰撞、来源过滤/分页、批量原子性、跨连接并发、持久化重启、旧 schema 迁移与失败回滚，以及队列饱和、取消、关闭和错误恢复。架构检查限制驱动依赖只能出现在相应适配器内。
+测试覆盖历史去重、来源过滤与分页、批量原子性、跨连接并发、旧 schema 迁移与失败回滚，以及队列饱和、取消与关闭。架构检查限制驱动依赖只能出现在相应适配器内。

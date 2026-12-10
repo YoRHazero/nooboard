@@ -77,4 +77,4 @@ cargo test -p nooboard-identity --all-targets --no-default-features --locked
 cargo clippy -p nooboard-identity --all-targets --all-features --locked -- -D warnings
 ```
 
-独立测试覆盖旧格式恢复、签名验证、证书重新签发后的稳定 ID、加解密与用途绑定、篡改拒绝、错误凭据不覆盖、单线程 runtime 同步签名和关闭。Core 的真实回环配对/TLS/传输测试验证正式注入路径。系统凭据弹窗、Linux Secret Service 会话和其他平台仍需原生验收。
+独立测试覆盖旧格式恢复、签名验证、证书重新签发后的稳定 ID、加解密与用途绑定、篡改拒绝、错误凭据不覆盖、同步签名超时的队列占用，以及关闭后的请求校验。Core 的真实回环配对/TLS/传输测试验证正式注入路径。系统凭据弹窗、Linux Secret Service 会话和其他平台仍需原生验收。

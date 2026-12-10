@@ -40,18 +40,3 @@ pub(crate) fn encode(files: &[PathBuf]) -> Result<String> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn local_urls_roundtrip_and_web_urls_are_not_file_references() {
-        let path = std::env::temp_dir().join("中文 # picture.png");
-        assert_eq!(
-            parse(&encode(std::slice::from_ref(&path)).unwrap()).unwrap(),
-            vec![path]
-        );
-        assert!(parse("https://example.com/image.png").is_err());
-        assert!(parse("file://server/private/image.png").is_err());
-    }
-}

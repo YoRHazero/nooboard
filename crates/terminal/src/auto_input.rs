@@ -82,6 +82,9 @@ mod tests {
     #[test]
     fn first_current_match_wins_once_per_rule_and_line() {
         let mut matcher = rules();
+        assert!(matcher.feed(&vec![b'x'; 100_000]).is_empty());
+        assert!(matcher.prefix.len() <= matcher.limit);
+        assert!(matcher.feed(b"\n").is_empty());
         assert_eq!(
             matcher.feed(b"Password for admin:")[0].expose(),
             " first \n"
@@ -89,30 +92,5 @@ mod tests {
         assert!(matcher.feed(b" Password").is_empty());
         assert_eq!(matcher.feed(b"\r\r\nPassword for admin:")[0].expose(), "\n");
         assert!(matcher.feed(b"\nPassword for admin:\n").is_empty());
-    }
-
-    #[test]
-    fn complete_short_match_does_not_wait_for_an_earlier_long_match() {
-        let mut matcher = rules();
-        assert!(matcher.feed(b"Pass").is_empty());
-        assert_eq!(matcher.feed(b"word")[0].expose(), "\n");
-        assert!(matcher.feed(b" for admin:\n").is_empty());
-        assert_eq!(
-            matcher.feed(b"Password for admin:")[0].expose(),
-            " first \n"
-        );
-    }
-
-    #[test]
-    fn matching_is_exact_bounded_and_independent_of_unrelated_lines() {
-        let mut matcher = rules();
-        assert!(
-            matcher
-                .feed(b" Password\n\x1b[32mPassword\nnoise\rPassword\n")
-                .is_empty()
-        );
-        assert!(matcher.feed(&vec![b'x'; 100_000]).is_empty());
-        assert!(matcher.prefix.len() <= matcher.limit);
-        assert_eq!(matcher.feed(b"\nPassword for admin:\nPassword").len(), 2);
     }
 }

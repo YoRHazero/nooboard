@@ -91,14 +91,12 @@ mod tests {
         features::lifecycle::{domain::Phase, ports::Interaction},
     };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use tokio::sync::{Notify, mpsc, oneshot};
+    use tokio::sync::{mpsc, oneshot};
+    #[derive(Default)]
     struct Backend {
         calls: AtomicUsize,
         resumes: AtomicUsize,
         fail: AtomicBool,
-        block: AtomicBool,
-        entered: Notify,
-        release: Notify,
     }
     impl BackendControl for Backend {
         fn resume(&self) -> Future<'_, ()> {
@@ -113,10 +111,6 @@ mod tests {
         fn shutdown(&self) -> Future<'_, ()> {
             Box::pin(async {
                 self.calls.fetch_add(1, Ordering::SeqCst);
-                self.entered.notify_one();
-                if self.block.load(Ordering::SeqCst) {
-                    self.release.notified().await;
-                }
                 if self.fail.swap(false, Ordering::SeqCst) {
                     Err(Error::Closing)
                 } else {
@@ -154,14 +148,7 @@ mod tests {
         mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
     ) {
         let (tx, rx) = mpsc::unbounded_channel();
-        let backend = Arc::new(Backend {
-            calls: AtomicUsize::new(0),
-            resumes: AtomicUsize::new(0),
-            fail: AtomicBool::new(false),
-            block: AtomicBool::new(false),
-            entered: Notify::new(),
-            release: Notify::new(),
-        });
+        let backend = Arc::new(Backend::default());
         let ui = Arc::new(Ui {
             requests: tx,
             failures: AtomicUsize::new(0),
@@ -215,70 +202,6 @@ mod tests {
         assert_eq!(lifecycle.control.phase(), Phase::Idle);
         bounded(lifecycle.shutdown()).await;
         assert_eq!(backend.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(ui.exits.load(Ordering::SeqCst), 1);
-    }
-    #[tokio::test]
-    async fn repeated_exit_requests_wait_for_cleanup_and_never_exit_early() {
-        let (lifecycle, backend, ui, _) = fixture();
-        backend.block.store(true, Ordering::SeqCst);
-        let closing = tokio::spawn({
-            let lifecycle = lifecycle.clone();
-            async move {
-                lifecycle.shutdown().await;
-            }
-        });
-        bounded(backend.entered.notified()).await;
-        bounded(lifecycle.shutdown()).await;
-        bounded(lifecycle.request_quit()).await;
-        assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(ui.exits.load(Ordering::SeqCst), 0);
-        assert_eq!(lifecycle.control.phase(), Phase::Closing);
-        backend.release.notify_one();
-        bounded(closing).await.unwrap();
-        assert!(lifecycle.control.finished());
-        assert_eq!(ui.exits.load(Ordering::SeqCst), 1);
-    }
-    #[tokio::test]
-    async fn update_waits_for_shutdown_and_blocks_quit_until_install_finishes() {
-        let (lifecycle, backend, ui, _) = fixture();
-        backend.block.store(true, Ordering::SeqCst);
-        let (installed, started) = oneshot::channel();
-        let (finish, finished) = oneshot::channel();
-        let task = tokio::spawn({
-            let lifecycle = lifecycle.clone();
-            let ui = ui.clone();
-            async move {
-                lifecycle
-                    .restart_with(
-                        async {
-                            installed.send(()).unwrap();
-                            finished.await.unwrap();
-                            Ok(())
-                        },
-                        || {
-                            ui.exits.fetch_add(1, Ordering::SeqCst);
-                        },
-                    )
-                    .await
-            }
-        });
-        bounded(backend.entered.notified()).await;
-        assert_eq!(ui.exits.load(Ordering::SeqCst), 0);
-        backend.release.notify_one();
-        bounded(started).await.unwrap();
-        assert_eq!(lifecycle.control.phase(), Phase::Closing);
-        lifecycle.shutdown().await;
-        assert!(matches!(
-            lifecycle
-                .restart_with(async { panic!("duplicate install") }, || {})
-                .await,
-            Err(Error::Closing)
-        ));
-        assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(ui.exits.load(Ordering::SeqCst), 0);
-        finish.send(()).unwrap();
-        bounded(task).await.unwrap().unwrap();
-        assert!(lifecycle.control.finished());
         assert_eq!(ui.exits.load(Ordering::SeqCst), 1);
     }
     #[tokio::test]

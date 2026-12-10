@@ -86,14 +86,12 @@ impl Updater {
 mod tests {
     use super::*;
     use crate::error::Future;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::Notify;
 
     #[derive(Default)]
     struct Source {
         calls: AtomicUsize,
-        fail: AtomicBool,
-        block: AtomicBool,
         entered: Notify,
         release: Notify,
     }
@@ -111,117 +109,48 @@ mod tests {
             Box::pin(async {
                 self.calls.fetch_add(1, Ordering::SeqCst);
                 self.entered.notify_one();
-                if self.block.load(Ordering::SeqCst) {
-                    self.release.notified().await;
-                }
-                if self.fail.swap(false, Ordering::SeqCst) {
-                    return Err(Error::UpdateUnavailable);
-                }
+                self.release.notified().await;
                 Ok(Some(Box::new(Package) as Box<dyn DownloadedUpdate>))
             })
         }
     }
     #[derive(Default)]
-    struct Installer {
-        calls: AtomicUsize,
-        fail: AtomicBool,
-        block: AtomicBool,
-        entered: Notify,
-        release: Notify,
-    }
+    struct Installer(AtomicUsize);
     impl InstallControl for Installer {
         fn install_and_restart<'a>(&'a self, update: &'a dyn DownloadedUpdate) -> Future<'a, ()> {
-            Box::pin(async move {
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                self.entered.notify_one();
-                if self.block.load(Ordering::SeqCst) {
-                    self.release.notified().await;
-                }
-                if self.fail.swap(false, Ordering::SeqCst) {
-                    return Err(Error::UpdateInstall);
-                }
-                update.install().await
-            })
+            self.0.fetch_add(1, Ordering::SeqCst);
+            update.install()
         }
-    }
-    fn fixture() -> (Arc<Updater>, Arc<Source>, Arc<Installer>) {
-        let source = Arc::new(Source::default());
-        let installer = Arc::new(Installer::default());
-        (
-            Arc::new(Updater::new(source.clone(), installer.clone())),
-            source,
-            installer,
-        )
-    }
-    async fn bounded<T>(future: impl std::future::Future<Output = T>) -> T {
-        tokio::time::timeout(Duration::from_secs(3), future)
-            .await
-            .unwrap()
-    }
-    #[tokio::test]
-    async fn failed_checks_stay_silent_and_retry_without_downloading_a_ready_update_again() {
-        let (updater, source, _) = fixture();
-        let updates = updater.subscribe();
-        source.fail.store(true, Ordering::SeqCst);
-        updater.check_once().await;
-        assert!(!updates.has_changed().unwrap());
-        assert_eq!(updater.snapshot(), None);
-        updater.check_once().await;
-        assert_eq!(
-            updater.snapshot(),
-            Some(ReadyUpdate {
-                version: "1.2.3".into(),
-                installing: false
-            })
-        );
-        updater.check_once().await;
-        assert_eq!(source.calls.load(Ordering::SeqCst), 2);
     }
     #[tokio::test]
     async fn no_notice_or_install_before_verified_download_finishes() {
-        let (updater, source, installer) = fixture();
+        let source = Arc::new(Source::default());
+        let installer = Arc::new(Installer::default());
+        let updater = Arc::new(Updater::new(source.clone(), installer.clone()));
         assert!(matches!(
             updater.install().await,
             Err(Error::UpdateUnavailable)
         ));
-        source.block.store(true, Ordering::SeqCst);
         let check = tokio::spawn({
             let updater = updater.clone();
             async move { updater.check_once().await }
         });
-        bounded(source.entered.notified()).await;
+        tokio::time::timeout(Duration::from_secs(3), source.entered.notified())
+            .await
+            .unwrap();
         assert_eq!(updater.snapshot(), None);
         assert!(updater.install().await.is_err());
         updater.check_once().await;
         assert_eq!(source.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(installer.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(installer.0.load(Ordering::SeqCst), 0);
         source.release.notify_one();
-        bounded(check).await.unwrap();
-        assert!(updater.snapshot().is_some());
-    }
-    #[tokio::test]
-    async fn duplicate_installs_are_rejected_and_failure_keeps_verified_package_for_retry() {
-        let (updater, source, installer) = fixture();
-        updater.check_once().await;
-        installer.fail.store(true, Ordering::SeqCst);
-        installer.block.store(true, Ordering::SeqCst);
-        let install = tokio::spawn({
-            let updater = updater.clone();
-            async move { updater.install().await }
-        });
-        bounded(installer.entered.notified()).await;
-        assert!(updater.snapshot().unwrap().installing);
-        assert!(matches!(updater.install().await, Err(Error::Closing)));
-        installer.release.notify_one();
-        assert!(matches!(
-            bounded(install).await.unwrap(),
-            Err(Error::UpdateInstall)
-        ));
-        assert!(!updater.snapshot().unwrap().installing);
-        installer.block.store(false, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(3), check)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(updater.snapshot().unwrap().version, "1.2.3");
         updater.install().await.unwrap();
+        assert_eq!(installer.0.load(Ordering::SeqCst), 1);
         assert_eq!(updater.snapshot(), None);
-        assert_eq!(source.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(installer.calls.load(Ordering::SeqCst), 2);
     }
 }

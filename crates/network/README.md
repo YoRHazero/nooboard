@@ -197,7 +197,7 @@ cargo clippy -p nooboard-network --all-targets --all-features --locked -- -D war
 python3 scripts/check_architecture.py
 ```
 
-普通测试通过公共 API 使用临时身份、临时文件和回环 TCP，覆盖 TLS 信任、配对重试和保存确认、多目标隔离、文本/PNG/文件传输、取消与迟到回执、撤销信任、队列压力，以及句柄仍存活时的关闭、所有者 Drop 和事件接收端释放。本 crate 已无系统凭据访问代码，身份持久化测试位于独立 identity crate。
+普通测试通过公共 API 使用临时身份、临时文件和回环 TCP，覆盖 TLS 信任、配对重试和保存确认、多目标隔离、文本送达与应用回执、文件发布后的关闭，以及在线撤销信任。本 crate 已无系统凭据访问代码，身份持久化测试位于独立 identity crate。
 
 mDNS 需要支持组播回环的环境，单独执行：
 

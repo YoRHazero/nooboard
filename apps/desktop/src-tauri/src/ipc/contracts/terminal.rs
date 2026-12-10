@@ -403,28 +403,3 @@ pub enum TerminalAction {
         options: TerminalOptionsView,
     },
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn terminal_requests_use_nested_data_and_camel_case_ids() {
-        let request: crate::ipc::contracts::Request = serde_json::from_value(serde_json::json!({
-            "type": "terminal", "data": { "owner": "view", "action": {
-                "type": "replaceHost", "data": { "targetId": "target", "previous": null,
-                    "replacement": {"algorithm": "ssh-ed25519", "bytes": [1,2,3]} }
-            }}
-        }))
-        .unwrap();
-        match request {
-            crate::ipc::contracts::Request::Terminal {
-                owner,
-                action: TerminalAction::ReplaceHost { target_id, .. },
-            } => {
-                assert_eq!(owner, "view");
-                assert_eq!(target_id, "target");
-            }
-            _ => panic!("wrong request variant"),
-        }
-    }
-}

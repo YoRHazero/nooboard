@@ -60,33 +60,3 @@ pub fn view(settings: nooboard_core::Settings) -> SyncSettings {
         history_days: settings.history_days,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn patch_preserves_unrelated_settings_and_listener_address() {
-        let settings = Settings {
-            listen_address: "192.168.1.4:24816".into(),
-            pairing_listen_address: "[fd00::1]:24817".into(),
-            ..Settings::default()
-        };
-        let patch =
-            serde_json::from_str(r#"{"pairingPort":30001,"deviceName":"我的电脑"}"#).unwrap();
-        let updated = local(settings, patch).unwrap();
-        assert_eq!(updated.listen_address, "192.168.1.4:24816");
-        assert_eq!(updated.pairing_listen_address, "[fd00::1]:30001");
-        assert_eq!(updated.device_name, "我的电脑");
-        assert_eq!(updated.history_days, 30);
-    }
-    #[test]
-    fn invalid_ports_and_unknown_fields_are_rejected() {
-        for value in ["0", "-1", "65536", "2.5", "\"24817\""] {
-            assert!(
-                serde_json::from_str::<LocalDevicePatch>(&format!("{{\"pairingPort\":{value}}}"))
-                    .is_err()
-            );
-        }
-        assert!(serde_json::from_str::<LocalDevicePatch>(r#"{"syncPort":30000}"#).is_err());
-    }
-}

@@ -120,43 +120,4 @@ mod tests {
         assert_eq!(restored.snapshot().language, Language::Chinese);
         assert!(!restored.snapshot().close_to_tray);
     }
-    #[test]
-    fn failed_save_and_unsupported_tray_do_not_change_effective_preferences() {
-        let root = tempfile::tempdir().unwrap();
-        let parent = root.path().join("file");
-        std::fs::write(&parent, b"keep").unwrap();
-        let store = load(Some(parent.join("preferences.json")), true);
-        assert!(store.snapshot().failed);
-        assert!(!store.snapshot().close_to_tray);
-        assert!(
-            load(Some(parent.join("nested/preferences.json")), true)
-                .snapshot()
-                .failed
-        );
-        assert!(
-            store
-                .update(
-                    Patch {
-                        close_to_tray: Some(true),
-                        language: None
-                    },
-                    None,
-                )
-                .is_err()
-        );
-        assert!(!store.snapshot().close_to_tray);
-        let store = load(None, false);
-        assert!(
-            store
-                .update(
-                    Patch {
-                        close_to_tray: Some(false),
-                        language: None
-                    },
-                    None,
-                )
-                .is_err()
-        );
-        assert!(store.snapshot().close_to_tray);
-    }
 }

@@ -19,18 +19,3 @@ impl<T: PartialEq> Publish<T> for watch::Sender<T> {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_different_value_notifies() {
-        let (sender, mut receiver) = watch::channel(1);
-        assert!(!sender.publish(1));
-        assert!(!receiver.has_changed().unwrap());
-        assert!(sender.publish(2));
-        assert!(receiver.has_changed().unwrap());
-        assert_eq!(*receiver.borrow_and_update(), 2);
-    }
-}

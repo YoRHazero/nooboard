@@ -202,14 +202,6 @@ impl Connection {
     pub fn into_split(self) -> (ConnectionSender, ConnectionReceiver) {
         (self.sender, self.receiver)
     }
-    #[cfg(test)]
-    pub async fn receive(&mut self) -> Result<Message> {
-        self.receiver.receive().await
-    }
-    #[cfg(test)]
-    pub async fn send(&mut self, message: &Message) -> Result<()> {
-        self.sender.send(message).await
-    }
 }
 pub struct ConnectionSender {
     writer: WriteHalf<TlsStream<TcpStream>>,

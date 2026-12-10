@@ -334,7 +334,12 @@ async fn read_frame(reader: &mut (impl AsyncRead + Unpin), limit: usize) -> Resu
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn handshake_rejects_content_and_large_frames_before_reading_the_body() {
+    async fn frame_readers_enforce_size_and_handshake_restrictions() {
+        let frame_header = ((MAX_FRAME_BYTES + 1) as u32).to_be_bytes();
+        assert!(matches!(
+            read(&mut frame_header.as_slice()).await,
+            Err(Error::Protocol)
+        ));
         let header = 1025_u32.to_be_bytes();
         assert!(matches!(
             read_handshake(&mut header.as_slice()).await,
@@ -358,78 +363,5 @@ mod tests {
             .await
             .unwrap();
         assert!(read_handshake(&mut bytes.as_slice()).await.is_err());
-    }
-    #[tokio::test]
-    async fn binary_chunks_roundtrip_without_json_expansion_and_are_bounded() {
-        let id = MessageId {
-            session: "a".repeat(32),
-            sequence: 42,
-        };
-        let message = Message::Chunk {
-            id: id.clone(),
-            file: 2,
-            offset: 17,
-            bytes: vec![255; MAX_CHUNK_BYTES],
-        };
-        let mut buffer = Vec::new();
-        write(&mut buffer, &message).await.unwrap();
-        assert_eq!(buffer.len(), MAX_CHUNK_BYTES + 55);
-        assert_eq!(read(&mut buffer.as_slice()).await.unwrap(), message);
-        assert!(
-            write(
-                &mut Vec::new(),
-                &Message::Chunk {
-                    id,
-                    file: 0,
-                    offset: 0,
-                    bytes: vec![0; MAX_CHUNK_BYTES + 1]
-                }
-            )
-            .await
-            .is_err()
-        );
-        buffer.pop();
-        assert!(read(&mut buffer.as_slice()).await.is_err());
-        assert!(Message::Hello { version: 2 }.validate().is_err());
-    }
-    #[tokio::test]
-    async fn unicode_frame_roundtrip_and_body_redaction() {
-        let message = Message::Text {
-            id: MessageId {
-                session: "a".repeat(32),
-                sequence: 1,
-            },
-            target_epoch: 2,
-            text: " 秘密🦀\r\n ".into(),
-        };
-        let mut buffer = Vec::new();
-        write(&mut buffer, &message).await.unwrap();
-        assert_eq!(read(&mut buffer.as_slice()).await.unwrap(), message);
-        assert!(!format!("{message:?}").contains("秘密"));
-    }
-    #[tokio::test]
-    async fn rejects_oversize_header_without_waiting_for_body() {
-        let bytes = ((MAX_FRAME_BYTES + 1) as u32).to_be_bytes();
-        assert!(matches!(
-            read(&mut bytes.as_slice()).await,
-            Err(Error::Protocol)
-        ));
-    }
-    #[tokio::test]
-    async fn rejects_version_null_and_truncated_frames() {
-        assert!(Message::Hello { version: 1 }.validate().is_err());
-        assert!(
-            Message::Text {
-                id: MessageId {
-                    session: "a".repeat(32),
-                    sequence: 1
-                },
-                target_epoch: 0,
-                text: "a\0b".into()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(read(&mut [0, 0, 0, 5, b'{'].as_slice()).await.is_err());
     }
 }

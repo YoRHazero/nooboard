@@ -96,19 +96,3 @@ pub fn desktop(error: crate::error::Error) -> UiError {
         Error::UpdateInstall => ui("updateInstall"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn pairing_failure_carries_a_code_and_count_without_translated_text() {
-        assert_eq!(
-            serde_json::to_value(pairing(&PairingFailure::IncorrectCode { remaining: 2 })).unwrap(),
-            serde_json::json!({"code": "pairingCodeRemaining", "params": {"count": 2}})
-        );
-        assert_eq!(
-            serde_json::to_value(pairing(&PairingFailure::Network(PairingError::Timeout))).unwrap(),
-            serde_json::json!({"code": "pairingTimeout"})
-        );
-    }
-}

@@ -61,7 +61,7 @@ cargo clippy -p nooboard-clipboard --all-targets --all-features --locked -- -D w
 python3 scripts/check_architecture.py
 ```
 
-公共运行时用私有测试后端验证取消、关闭、队列饱和、版本回绕和错误恢复。原生测试通过公共接口验证变化通知、来源、Unicode、较大文本、图片和文件引用。
+公共运行时用私有测试后端验证临时故障后的快照与状态恢复，以及队列饱和时的关闭和资源释放。原生测试通过公共接口验证变化通知、来源、Unicode、较大文本、图片和文件引用。
 
 macOS 原生测试使用独立命名 pasteboard：
 

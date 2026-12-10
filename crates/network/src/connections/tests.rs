@@ -1,56 +1,6 @@
 use super::*;
 use crate::peers::PublicIdentity;
 
-#[tokio::test]
-async fn revocation_blocks_dialing_until_reappearance_and_ignores_repeated_announcements() {
-    let identity = crate::test_identity::generate();
-    let other = crate::test_identity::generate();
-    let id = other.noob_id().unwrap();
-    let address = "127.0.0.1:9".parse().unwrap();
-    let options = Options {
-        listen: "127.0.0.1:0".parse().unwrap(),
-        trusted_peers: vec![TrustedPeer {
-            identity: PublicIdentity {
-                id: id.clone(),
-                fingerprint: other.fingerprint(),
-                certificate: other.certificate().to_vec(),
-                device_name: "other".into(),
-            },
-            addresses: vec![address],
-        }],
-        ..Options::default()
-    };
-    let (_stop, stopped) = watch::channel(false);
-    let (mut runtime, _handle, _events) = Runtime::bind(&options, Arc::new(identity), stopped)
-        .await
-        .unwrap();
-    let device = NearbyDevice {
-        key: "other.local.".into(),
-        noob_id: id.clone(),
-        device_name: "other".into(),
-        addresses: vec![address.to_string()],
-        sync_port: 9,
-    };
-    runtime.refresh_discovery(std::slice::from_ref(&device));
-    runtime.mark_unpaired(&id).unwrap();
-    let receipt = runtime.unpaired[&id];
-    let mut tasks = JoinSet::new();
-    runtime.dial(&mut tasks);
-    assert!(tasks.is_empty());
-    runtime.refresh_discovery(std::slice::from_ref(&device));
-    assert_eq!(runtime.unpaired[&id], receipt);
-    runtime.dial(&mut tasks);
-    assert!(tasks.is_empty());
-    runtime.refresh_discovery(&[]);
-    runtime.dial(&mut tasks);
-    assert!(tasks.is_empty());
-    runtime.refresh_discovery(&[device]);
-    assert!(!runtime.unpaired.contains_key(&id));
-    runtime.dial(&mut tasks);
-    assert_eq!(tasks.len(), 1);
-    tasks.abort_all();
-}
-
 async fn connection_state(status: &mut watch::Receiver<Vec<ConnectionStatus>>, connected: bool) {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {

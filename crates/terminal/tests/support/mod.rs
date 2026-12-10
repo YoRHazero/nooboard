@@ -9,7 +9,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -20,18 +20,14 @@ use tokio::{
 };
 #[derive(Default)]
 pub struct Settings {
-    pub command_prompt: Option<Vec<u8>>,
-    pub deny_sftp: bool,
     pub slow_writes: bool,
     pub atomic_replace: bool,
     pub drop_commit_reply: bool,
 }
 pub struct Data {
-    pub command_inputs: Mutex<Vec<Vec<u8>>>,
     pub passwords: AtomicUsize,
     pub transports: AtomicUsize,
     pub subsystems: AtomicUsize,
-    pub connections: Mutex<Vec<server::Handle>>,
     pub root: PathBuf,
     pub settings: Settings,
 }
@@ -66,11 +62,9 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let data = Arc::new(Data {
-            command_inputs: Mutex::new(vec![]),
             passwords: AtomicUsize::new(0),
             transports: AtomicUsize::new(0),
             subsystems: AtomicUsize::new(0),
-            connections: Mutex::new(vec![]),
             root: directory.path().to_owned(),
             settings,
         });
@@ -108,18 +102,6 @@ impl Server {
             }),
         }
     }
-    pub async fn disconnect(&self) {
-        let handles = self.data.connections.lock().unwrap().clone();
-        for handle in handles {
-            let _ = handle
-                .disconnect(
-                    russh::Disconnect::ByApplication,
-                    "test disconnect".into(),
-                    "".into(),
-                )
-                .await;
-        }
-    }
 }
 pub struct Trust {
     pub expected: SshPublicKey,
@@ -149,7 +131,6 @@ pub struct AuthProvider {
     pub prepared: AtomicUsize,
     pub succeeded: AtomicUsize,
     pub trust_checked: Arc<AtomicUsize>,
-    pub password: String,
 }
 impl AuthProvider {
     pub fn new(checked: Arc<AtomicUsize>) -> Arc<Self> {
@@ -157,7 +138,6 @@ impl AuthProvider {
             prepared: AtomicUsize::new(0),
             succeeded: AtomicUsize::new(0),
             trust_checked: checked,
-            password: "test-password".into(),
         })
     }
 }
@@ -171,7 +151,7 @@ impl SshAuthProvider for AuthProvider {
             assert!(self.trust_checked.load(Ordering::SeqCst) > 0);
             self.prepared.fetch_add(1, Ordering::SeqCst);
             Ok(SshAuthMaterial::Password(SecretString::new(
-                self.password.clone(),
+                "test-password",
             )))
         })
     }
@@ -283,24 +263,12 @@ impl server::Handler for Handler {
             Auth::reject()
         })
     }
-    async fn auth_publickey(
-        &mut self,
-        user: &str,
-        _: &russh::keys::PublicKey,
-    ) -> std::result::Result<Auth, Self::Error> {
-        Ok(if user == "tester" {
-            Auth::Accept
-        } else {
-            Auth::reject()
-        })
-    }
     async fn channel_open_session(
         &mut self,
         channel: Channel<server::Msg>,
         reply: server::ChannelOpenHandle,
-        session: &mut Session,
+        _: &mut Session,
     ) -> std::result::Result<(), Self::Error> {
-        self.data.connections.lock().unwrap().push(session.handle());
         self.channels.insert(channel.id(), channel);
         reply.accept().await;
         Ok(())
@@ -328,44 +296,6 @@ impl server::Handler for Handler {
         session.data(id, b"test shell\r\n".to_vec())?;
         Ok(())
     }
-    async fn exec_request(
-        &mut self,
-        id: ChannelId,
-        command: &[u8],
-        session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        session.channel_success(id)?;
-        if command == b"finish" {
-            session.data(id, b"done\r\n".to_vec())?;
-            session.exit_status_request(id, 0)?;
-            session.eof(id)?;
-            session.close(id)?;
-        } else if let Some(prompt) = &self.data.settings.command_prompt {
-            session.data(id, prompt.clone())?;
-        } else {
-            session.data(id, b"::nooboard:v1:ready::\r\n".to_vec())?;
-        }
-        Ok(())
-    }
-    async fn data(
-        &mut self,
-        id: ChannelId,
-        bytes: &[u8],
-        session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        if self.channels.contains_key(&id) {
-            session.data(id, bytes.to_vec())?;
-            if let Some(prompt) = &self.data.settings.command_prompt {
-                self.data
-                    .command_inputs
-                    .lock()
-                    .unwrap()
-                    .push(bytes.to_vec());
-                session.data(id, prompt.clone())?;
-            }
-        }
-        Ok(())
-    }
     async fn channel_close(
         &mut self,
         id: ChannelId,
@@ -381,7 +311,7 @@ impl server::Handler for Handler {
         name: &str,
         session: &mut Session,
     ) -> std::result::Result<(), Self::Error> {
-        if name != "sftp" || self.data.settings.deny_sftp {
+        if name != "sftp" {
             session.channel_failure(id)?;
             return Ok(());
         }

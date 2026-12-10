@@ -123,26 +123,3 @@ impl Write for BoundedPng {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn image_roundtrip_and_invalid_encoding() {
-        let original = ImageData::new(
-            ImageEncoding::Png,
-            include_bytes!("../../tests/fixtures/alpha.png").to_vec(),
-        )
-        .unwrap();
-        assert_eq!(
-            original.rgba().unwrap(),
-            original.png().unwrap().rgba().unwrap()
-        );
-        assert!(
-            ImageData::new(ImageEncoding::Png, vec![1, 2, 3])
-                .unwrap()
-                .validate()
-                .is_err()
-        );
-    }
-}

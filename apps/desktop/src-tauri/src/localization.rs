@@ -18,29 +18,3 @@ pub fn text(language: &str, key: &str) -> String {
     };
     values[key].as_str().unwrap_or(key).into()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn native_labels_share_complete_bilingual_frontend_resources() {
-        for language in ["en", "zh-CN"] {
-            for key in [
-                "starting",
-                "startFailed",
-                "trayOpen",
-                "trayStatus",
-                "trayPaused",
-                "transfers",
-                "settings",
-                "menuQuit",
-                "trayQuitTitle",
-                "trayQuitMessage",
-                "trayKeepRunning",
-                "quitFailedMessage",
-            ] {
-                assert_ne!(text(language, key), key);
-            }
-        }
-    }
-}

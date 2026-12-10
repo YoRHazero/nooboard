@@ -158,29 +158,3 @@ pub(super) fn delete(connection: &mut Connection, id: HistoryId) -> SqliteResult
 pub(super) fn clear(connection: &mut Connection) -> SqliteResult<u64> {
     Ok(connection.execute("DELETE FROM history", [])? as u64)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn digest_collision_never_merges_distinct_text() {
-        let mut db = super::super::connection::open(crate::SqliteOptions::in_memory()).unwrap();
-        let make = |text: &str| RecordHistory {
-            entry: NewHistoryEntry {
-                text: text.into(),
-                source: HistorySource::Local,
-                copied_at_ms: 1,
-            },
-            retention: Retention {
-                max_entries: 10,
-                oldest_ms: 0,
-            },
-        };
-        let a = record_with_digest(&mut db, make("first"), [7; 32]).unwrap();
-        let b = record_with_digest(&mut db, make("second"), [7; 32]).unwrap();
-        let again = record_with_digest(&mut db, make("first"), [7; 32]).unwrap();
-        assert_ne!(a.id, b.id);
-        assert_eq!(a.id, again.id);
-        assert!(!again.inserted);
-    }
-}

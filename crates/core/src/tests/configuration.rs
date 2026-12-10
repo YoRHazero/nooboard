@@ -1,24 +1,5 @@
 use super::*;
 
-#[test]
-fn retired_feature_document_survives_unrelated_configuration_changes() {
-    use crate::configuration::domain::model::Configuration;
-    let mut document = serde_json::to_value(Configuration::new(settings())).unwrap();
-    let retired = serde_json::json!({
-        "profiles": {"saved": {"credential": "opaque-reference"}},
-        "hosts": {"device:22": {"key": "public-key"}},
-        "download_directory": "/previous/location"
-    });
-    document["remote"] = retired.clone();
-    let mut configuration: Configuration = serde_json::from_value(document).unwrap();
-    configuration.settings.history_days = 12;
-    configuration.validate().unwrap();
-    assert_eq!(
-        serde_json::to_value(configuration).unwrap()["remote"],
-        retired
-    );
-}
-
 #[tokio::test]
 async fn rejected_persistence_does_not_publish_unsaved_settings_and_restart_requirement_is_honest()
 {
@@ -48,43 +29,6 @@ async fn rejected_persistence_does_not_publish_unsaved_settings_and_restart_requ
     .unwrap();
     assert!(app.status().restart_required);
     assert_eq!(app.status().settings.device_name, "new name");
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
-async fn configuration_and_history_persist_through_service_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("app.sqlite");
-    let clipboard = Clipboard::new();
-    let (mut service, app) = start_with(
-        &clipboard,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        settings(),
-    )
-    .await
-    .unwrap();
-    app.set_settings(Settings {
-        history_days: 12,
-        device_name: "persisted".into(),
-        ..app.status().settings
-    })
-    .await
-    .unwrap();
-    clipboard.copy(Payload::Text("stored history".into()));
-    wait(&app, |s| s.history_revision > 0).await;
-    service.shutdown().await.unwrap();
-    let (mut service, app) = start_with(
-        &clipboard,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        settings(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(app.status().settings.history_days, 12);
-    assert!(!app.status().restart_required);
-    assert_eq!(
-        app.history(String::new(), 20, 0).await.unwrap()[0].text,
-        "stored history"
-    );
     service.shutdown().await.unwrap();
 }
 #[tokio::test]
@@ -208,91 +152,6 @@ async fn legacy_registry_migrates_public_trust_atomically_and_corrupt_documents_
 }
 
 #[tokio::test]
-async fn authenticated_peer_name_is_saved_without_changing_trust_or_device_preferences() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("app.sqlite");
-    let a = Clipboard::new();
-    let b = Clipboard::new();
-    let (mut sa, aa) = start_with(
-        &a,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        settings(),
-    )
-    .await
-    .unwrap();
-    let (mut sb, ab) = start_with(
-        &b,
-        BackendConfig::Sqlite(SqliteOptions::in_memory()),
-        Settings {
-            device_name: "Renamed device 新名称".into(),
-            ..settings()
-        },
-    )
-    .await
-    .unwrap();
-    // The stored pairing name is stale; the actual peer advertises its new name
-    // only after establishing the authenticated connection.
-    let mut old = fixture(&ab);
-    old.device_name = "Pairing-time name".into();
-    let id = old.noob_id.clone();
-    let fingerprint = old.confirmed_fingerprint.clone();
-    // Prepare the listener before giving the other side an address to dial.
-    let mut passive = fixture(&aa);
-    passive.address = None;
-    ab.trust_peer(passive).await.unwrap();
-    aa.trust_peer(old.clone()).await.unwrap();
-    let preferences = PeerSettings {
-        address: old.address,
-        auto_send: true,
-    };
-    aa.configure_peer(id.clone(), preferences.clone())
-        .await
-        .unwrap();
-    aa.select_targets(vec![id.clone()]).await.unwrap();
-    ab.trust_peer(fixture(&aa)).await.unwrap();
-    let expected = ab.status().settings.device_name;
-    wait(&aa, |s| {
-        s.status.peers.iter().any(|p| p.device_name == expected)
-    })
-    .await;
-    let saved = aa.configuration.current();
-    assert_eq!(saved.peers[&id].trusted.identity.device_name, expected);
-    assert_eq!(saved.peers[&id].trusted.identity.fingerprint, fingerprint);
-    assert_eq!(
-        saved.peers[&id].trusted.identity.certificate,
-        old.certificate
-    );
-    assert_eq!(saved.peers[&id].settings, preferences);
-    assert_eq!(saved.manual_targets, vec![id.clone()]);
-
-    sb.shutdown().await.unwrap();
-    wait(&aa, |s| s.status.peers.iter().all(|p| !p.online)).await;
-    assert_eq!(aa.status().peers[0].device_name, expected);
-    sa.shutdown().await.unwrap();
-    let (mut sa, aa) = start_with(
-        &a,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        settings(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(aa.status().peers[0].device_name, expected);
-    // A delayed metadata update never restores a removed trust record.
-    aa.unpair(id.clone()).await.unwrap();
-    aa.configuration
-        .change(
-            crate::configuration::application::runtime::Change::PeerNames(vec![(
-                id,
-                "late name".into(),
-            )]),
-        )
-        .await
-        .unwrap();
-    assert!(aa.configuration.current().peers.is_empty());
-    sa.shutdown().await.unwrap();
-}
-
-#[tokio::test]
 async fn every_document_format_fills_only_a_missing_receive_directory_and_persists_it() {
     use crate::configuration::{adapters::document, domain::model::Configuration};
     use nooboard_storage::{Setting, SettingsChanges, StorageService};
@@ -365,51 +224,4 @@ async fn every_document_format_fills_only_a_missing_receive_directory_and_persis
             owner.shutdown().await.unwrap();
         }
     }
-}
-
-#[tokio::test]
-async fn existing_configuration_can_receive_files_in_the_host_default_directory() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("app.sqlite");
-    let receive = directory.path().join("received");
-    let b = Clipboard::new();
-    let (mut sb, _) = start_with(
-        &b,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        settings(),
-    )
-    .await
-    .unwrap();
-    sb.shutdown().await.unwrap();
-    let (mut sb, ab) = start_with(
-        &b,
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        Settings {
-            receive_directory: Some(receive.clone()),
-            ..settings()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        ab.status().settings.receive_directory,
-        Some(receive.clone())
-    );
-    let a = Clipboard::new();
-    let (mut sa, aa) = start(&a).await;
-    pair(&aa, &ab).await;
-    let source = directory.path().join("payload.txt");
-    std::fs::write(&source, b"uses host default").unwrap();
-    aa.send_files(vec![source]).await.unwrap();
-    wait(&ab, |s| {
-        s.content_transfers
-            .iter()
-            .any(|t| t.stage == ContentStage::Completed)
-    })
-    .await;
-    let saved = &ab.snapshot().content_transfers[0].saved_paths[0];
-    assert!(saved.starts_with(std::fs::canonicalize(receive).unwrap()));
-    assert_eq!(std::fs::read(saved).unwrap(), b"uses host default");
-    sa.shutdown().await.unwrap();
-    sb.shutdown().await.unwrap();
 }

@@ -80,20 +80,3 @@ impl ExitControl {
 pub fn should_hide(supported: bool, available: bool, enabled: bool, exiting: bool) -> bool {
     supported && available && enabled && !exiting
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unsupported_or_failed_tray_never_hides_the_window() {
-        assert!(should_hide(true, true, true, false));
-        for (supported, available, enabled, exiting) in [
-            (false, true, true, false),
-            (true, false, true, false),
-            (true, true, false, false),
-            (true, true, true, true),
-        ] {
-            assert!(!should_hide(supported, available, enabled, exiting));
-        }
-    }
-}

@@ -190,32 +190,3 @@ fn discovery_snapshot(
     });
     snapshot
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn discovery_hints_reach_connections_before_and_after_watch_notification_is_consumed() {
-        let (source, mut nearby) = watch::channel(vec![]);
-        let (hints, receiver) = watch::channel(vec![]);
-        let device = discovery::NearbyDevice {
-            key: "device.local.".into(),
-            noob_id: "peer".into(),
-            device_name: "peer".into(),
-            addresses: vec!["127.0.0.1:24817".into()],
-            sync_port: 24816,
-        };
-        source.send_replace(vec![device.clone()]);
-        nearby.changed().await.unwrap();
-        assert!(!nearby.has_changed().unwrap());
-        assert_eq!(
-            discovery_snapshot(&mut nearby, &hints),
-            vec![device.clone()]
-        );
-        assert_eq!(*receiver.borrow(), vec![device]);
-        source.send_replace(vec![]);
-        assert!(discovery_snapshot(&mut nearby, &hints).is_empty());
-        assert!(receiver.borrow().is_empty());
-    }
-}

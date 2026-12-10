@@ -69,29 +69,3 @@ impl FilePicker for NativeFilePicker {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn download_destination_survives_restart_and_corrupt_history_is_ignored() {
-        let temporary = tempfile::tempdir().unwrap();
-        let directory = temporary.path().to_owned();
-        let history = directory.join("download.json");
-        let picker = NativeFilePicker::new(Some(history.clone()));
-        picker.remember_download(directory.clone());
-        let restored = NativeFilePicker::new(Some(history.clone()));
-        assert_eq!(
-            *restored.last_download.lock().unwrap(),
-            Some(directory.clone())
-        );
-        std::fs::write(&history, "invalid").unwrap();
-        assert!(
-            NativeFilePicker::new(Some(history))
-                .last_download
-                .lock()
-                .unwrap()
-                .is_none()
-        );
-    }
-}

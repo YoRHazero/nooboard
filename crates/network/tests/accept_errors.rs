@@ -43,15 +43,16 @@ async fn descriptor_exhaustion_during_accept_does_not_stop_the_service() {
         limit.rlim_cur = limit.rlim_cur.min(256);
         assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
     }
+    // Reserve the client sockets before filling the table. Otherwise an accept can
+    // take the second client's descriptor as soon as the first client connects.
+    let sync_client = tokio::net::TcpSocket::new_v4().unwrap();
+    let pairing_client = tokio::net::TcpSocket::new_v4().unwrap();
     let mut held = Vec::new();
     while let Ok(file) = std::fs::File::open("/dev/null") {
         held.push(file);
     }
-    // Free exactly one descriptor per client. The kernel completes both TCP
-    // handshakes, so each listener's accept() then fails with EMFILE.
-    held.truncate(held.len() - 2);
-    let sync_client = std::net::TcpStream::connect(sync).unwrap();
-    let pairing_client = std::net::TcpStream::connect(pairing).unwrap();
+    let sync_client = sync_client.connect(sync).await.unwrap();
+    let pairing_client = pairing_client.connect(pairing).await.unwrap();
 
     let mut status = a.subscribe();
     let stopped = tokio::time::timeout(Duration::from_millis(2500), async {

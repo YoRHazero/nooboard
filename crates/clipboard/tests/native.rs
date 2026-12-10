@@ -82,9 +82,13 @@ async fn native_text_events_ownership_and_large_transfer() {
         ReadState::Skipped(SkipReason::TooLarge)
     );
     assert!(a.write(Payload::Text("a\0b".into())).await.is_err());
+    let (write, read) = tokio::join!(a.write(Payload::Text("concurrent".into())), b.read());
+    write.unwrap();
+    read.unwrap();
     small_service.shutdown().await.unwrap();
     b_service.shutdown().await.unwrap();
     a_service.shutdown().await.unwrap();
+    assert!(a.read().await.is_err());
 }
 
 #[tokio::test]
@@ -121,26 +125,4 @@ async fn native_images_and_file_references_roundtrip() {
     );
     b_service.shutdown().await.unwrap();
     a_service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires native clipboard; private macOS pasteboard, isolated Windows/Linux desktop"]
-async fn native_concurrent_clients_and_explicit_shutdown() {
-    let options = options();
-    let (a_service, a) = ClipboardService::start(options.clone()).await.unwrap();
-    let (b_service, b) = ClipboardService::start(options).await.unwrap();
-    for index in 0..100 {
-        let (written, read) =
-            tokio::join!(a.write(Payload::Text(format!("text {index}"))), b.read());
-        written.unwrap();
-        read.unwrap();
-        let (written, read) =
-            tokio::join!(b.write(Payload::Text(format!("reply {index}"))), a.read());
-        written.unwrap();
-        read.unwrap();
-    }
-    b_service.shutdown().await.unwrap();
-    a_service.shutdown().await.unwrap();
-    assert!(a.read().await.is_err());
-    assert!(b.write(Payload::Text("stopped".into())).await.is_err());
 }

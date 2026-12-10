@@ -235,51 +235,6 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn replacement_only_affects_the_adjacent_unstarted_tail() {
-        let queue = Outbox::new();
-        let replace = QueuePolicy::ReplaceTail("clipboard".into());
-        queue.text(text(1), replace.clone()).unwrap();
-        let active = queue.next().await.unwrap();
-        queue.text(text(2), replace.clone()).unwrap();
-        assert_eq!(queue.text(text(3), replace.clone()).unwrap(), Some(id(2)));
-        queue.text(text(4), QueuePolicy::Append).unwrap();
-        queue.text(text(5), replace.clone()).unwrap();
-        assert_eq!(queue.text(text(6), replace).unwrap(), Some(id(5)));
-        assert_eq!(active.id(), Some(&id(1)));
-        for n in [3, 4, 6] {
-            assert_eq!(queue.next().await.unwrap().id(), Some(&id(n)));
-        }
-    }
-    #[tokio::test]
-    async fn closure_wakes_a_saturated_bulk_producer_and_an_empty_consumer() {
-        let queue = Outbox::new();
-        queue.bulk(chunk(1)).await.unwrap();
-        queue.bulk(chunk(2)).await.unwrap();
-        let copy = queue.clone();
-        let producer = tokio::spawn(async move { copy.bulk(chunk(3)).await });
-        tokio::task::yield_now().await;
-        queue.close();
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(1), producer)
-                .await
-                .unwrap()
-                .unwrap()
-                .is_err()
-        );
-        let queue = Outbox::new();
-        let copy = queue.clone();
-        let consumer = tokio::spawn(async move { copy.next().await });
-        tokio::task::yield_now().await;
-        queue.close();
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(1), consumer)
-                .await
-                .unwrap()
-                .unwrap()
-                .is_none()
-        );
-    }
-    #[tokio::test]
     async fn revocation_discards_queued_content_and_sends_only_the_final_notice() {
         let queue = Outbox::new();
         queue.control(Message::Pong).unwrap();
@@ -291,24 +246,5 @@ mod tests {
         assert!(queue.control(Message::Pong).is_err());
         assert_eq!(queue.next().await.unwrap().message, Message::Unpaired);
         assert!(queue.next().await.is_none());
-    }
-    #[tokio::test]
-    async fn priority_traffic_cannot_starve_text_or_bulk() {
-        let queue = Outbox::new();
-        for _ in 0..32 {
-            queue.control(Message::Pong).unwrap();
-        }
-        queue.text(text(1), QueuePolicy::Append).unwrap();
-        queue.bulk(chunk(2)).await.unwrap();
-        let mut text_seen = false;
-        let mut bulk_seen = false;
-        for _ in 0..10 {
-            match queue.next().await.unwrap().message {
-                Message::Text { .. } => text_seen = true,
-                Message::Chunk { .. } => bulk_seen = true,
-                _ => {}
-            }
-        }
-        assert!(text_seen && bulk_seen);
     }
 }

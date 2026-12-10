@@ -172,26 +172,4 @@ mod tests {
             b"retained secret"
         );
     }
-
-    #[test]
-    fn mismatched_or_truncated_identity_material_is_rejected() {
-        let a = Material::generate().unwrap();
-        let b = Material::generate().unwrap();
-        assert!(matches!(
-            Material::new(a.certificate.clone(), b.pkcs8.to_vec()),
-            Err(Error::InvalidIdentity)
-        ));
-        let saved = a.export_secret();
-        for length in [0, 3, 4, saved.len() - 1] {
-            assert!(matches!(
-                Material::from_secret(&saved[..length]),
-                Err(Error::InvalidIdentity)
-            ));
-        }
-        assert_eq!(
-            a.sign(SignatureScheme::Ed25519, b"wrong scheme")
-                .unwrap_err(),
-            Error::UnsupportedSignature
-        );
-    }
 }

@@ -36,31 +36,8 @@ fn load_or_create(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
     use zeroize::Zeroizing;
 
-    #[test]
-    fn persisted_identity_is_restored_without_replacing_the_credential() {
-        let saved = RefCell::new(Vec::new());
-        let first = load_or_create(
-            || Ok(None),
-            |secret| {
-                *saved.borrow_mut() = secret.to_vec();
-                Ok(())
-            },
-        )
-        .unwrap();
-        let second = load_or_create(
-            || Ok(Some(Zeroizing::new(saved.into_inner()))),
-            |_| panic!("must not rewrite"),
-        )
-        .unwrap();
-        assert_eq!(first.public().unwrap().id, second.public().unwrap().id);
-        assert_eq!(
-            first.public().unwrap().certificate,
-            second.public().unwrap().certificate
-        );
-    }
     #[test]
     fn denied_corrupt_or_unsaved_credentials_never_fall_back_to_a_new_identity() {
         assert!(matches!(

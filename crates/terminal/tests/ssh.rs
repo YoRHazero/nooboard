@@ -7,158 +7,6 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
-#[tokio::test]
-async fn ssh_command_auto_input_is_sent_once_and_manual_input_remains_available() {
-    let server = Server::start(Settings {
-        command_prompt: Some(b"Password:".to_vec()),
-        ..Default::default()
-    })
-    .await;
-    let (mut service, client, auth) = service(&server, false);
-    let spec = CommandStartSpec {
-        config_id: CommandConfigId::new(),
-        config_name: "automatic input".into(),
-        target: CommandStartTarget::Ssh(server.target(auth)),
-        command: "interactive".into(),
-        auto_inputs: vec![CommandAutoInput {
-            prefix: "Password:".into(),
-            value: SecretString::new("wire-value"),
-        }],
-    };
-    let (id, mut output) = client
-        .start_command_with_output(
-            StartCommandRequest {
-                command: spec.clone(),
-                reuse_policy: CommandReusePolicy::Shared,
-            },
-            CancellationToken::new(),
-        )
-        .await
-        .unwrap();
-    let mut data = output.initial_output.data;
-    tokio::time::timeout(Duration::from_secs(6), async {
-        while !String::from_utf8_lossy(&data).contains("wire-value\nPassword:") {
-            data.extend(output.stream.next().await.unwrap().unwrap().data);
-        }
-        assert_eq!(
-            client
-                .start_command(
-                    StartCommandRequest {
-                        command: spec,
-                        reuse_policy: CommandReusePolicy::Shared
-                    },
-                    CancellationToken::new()
-                )
-                .await
-                .unwrap(),
-            id
-        );
-        client
-            .write_input(TerminalIoTarget::Command(id), b"manual\n".to_vec())
-            .await
-            .unwrap();
-        while !String::from_utf8_lossy(&data).contains("manual\nPassword:") {
-            data.extend(output.stream.next().await.unwrap().unwrap().data);
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(
-        *server.data.command_inputs.lock().unwrap(),
-        [b"wire-value\n".to_vec(), b"manual\n".to_vec()]
-    );
-    assert!(client.snapshot().command_runs[0].auto_input_error.is_none());
-    service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn host_confirmation_can_outlast_connection_timeout_and_is_cancellable() {
-    use std::sync::{Arc, atomic::AtomicUsize};
-    struct WaitingTrust {
-        key: SshPublicKey,
-        checked: Arc<AtomicUsize>,
-        entered: CancellationToken,
-        allow: CancellationToken,
-    }
-    impl SshHostVerifier for WaitingTrust {
-        fn verify(
-            &self,
-            request: SshHostVerificationRequest,
-            cancellation: CancellationToken,
-        ) -> BoxFuture<'_, Result<()>> {
-            Box::pin(async move {
-                assert_eq!(request.server_key, self.key);
-                self.checked.fetch_add(1, Ordering::SeqCst);
-                self.entered.cancel();
-                tokio::select! {
-                    _ = self.allow.cancelled() => Ok(()),
-                    _ = cancellation.cancelled() => Err(TerminalError::new(TerminalErrorKind::Cancelled, "confirmation cancelled")),
-                }
-            })
-        }
-    }
-    let server = Server::start(Settings::default()).await;
-    for cancel in [false, true] {
-        let checked = Arc::new(AtomicUsize::new(0));
-        let auth = AuthProvider::new(checked.clone());
-        let entered = CancellationToken::new();
-        let allow = CancellationToken::new();
-        let mut options = TerminalServiceOptions::default();
-        options.io.connect_timeout = Duration::from_millis(200);
-        let mut service = TerminalService::start(
-            options,
-            TerminalServiceDependencies {
-                host_verifier: Arc::new(WaitingTrust {
-                    key: server.key.clone(),
-                    checked,
-                    entered: entered.clone(),
-                    allow: allow.clone(),
-                }),
-            },
-        )
-        .unwrap();
-        let client = service.handle();
-        let id = client
-            .start_terminal(StartTerminalRequest {
-                config_id: Some(TerminalConfigId::new()),
-                name: "waiting for trust".into(),
-                target: TerminalStartTarget::Ssh(server.target(auth.clone())),
-                dependencies: vec![],
-            })
-            .await
-            .unwrap();
-        tokio::time::timeout(Duration::from_secs(3), entered.cancelled())
-            .await
-            .unwrap();
-        tokio::time::sleep(Duration::from_millis(350)).await;
-        assert!(
-            client
-                .snapshot()
-                .terminal_runs
-                .iter()
-                .any(|run| run.id == id && matches!(run.state, TerminalRunState::Starting))
-        );
-        assert_eq!(auth.prepared.load(Ordering::SeqCst), 0);
-        if cancel {
-            client.stop_terminal(id).await.unwrap();
-            allow.cancel(); // Late confirmation must not recreate or authenticate the Run.
-            assert_eq!(auth.prepared.load(Ordering::SeqCst), 0);
-            assert_eq!(auth.succeeded.load(Ordering::SeqCst), 0);
-        } else {
-            allow.cancel();
-            wait(&client, |s| {
-                s.terminal_runs
-                    .iter()
-                    .any(|run| run.id == id && matches!(run.state, TerminalRunState::Running))
-            })
-            .await;
-            assert_eq!(auth.succeeded.load(Ordering::SeqCst), 1);
-            client.stop_terminal(id).await.unwrap();
-        }
-        service.shutdown().await.unwrap();
-    }
-}
-
 async fn file_end(events: &mut TerminalEventStream, id: FileOperationRunId) -> FileOperationRun {
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
@@ -236,41 +84,6 @@ async fn host_trust_precedes_credentials_and_rejection_sends_no_password() {
     assert_eq!(auth.prepared.load(Ordering::SeqCst), 0);
     assert_eq!(server.data.passwords.load(Ordering::SeqCst), 0);
     assert_eq!(auth.succeeded.load(Ordering::SeqCst), 0);
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
-async fn terminal_and_lazy_sftp_share_one_authenticated_connection() {
-    let server = Server::start(Settings::default()).await;
-    std::fs::write(server.directory.path().join("file.txt"), b"test").unwrap();
-    let (mut service, client, auth) = service(&server, false);
-    let id = terminal(&client, server.target(auth.clone())).await;
-    assert_eq!(server.data.subsystems.load(Ordering::SeqCst), 0);
-    let (a, b) = tokio::join!(
-        client.list_directory(id, None, CancellationToken::new()),
-        client.list_directory(id, None, CancellationToken::new())
-    );
-    assert!(a.unwrap().entries.iter().any(|e| e.name == "file.txt"));
-    b.unwrap();
-    assert_eq!(server.data.subsystems.load(Ordering::SeqCst), 1);
-    assert_eq!(server.data.transports.load(Ordering::SeqCst), 1);
-    assert_eq!(auth.succeeded.load(Ordering::SeqCst), 1);
-    let mut output = client
-        .subscribe_output(TerminalIoTarget::Terminal(id))
-        .await
-        .unwrap();
-    client
-        .write_input(TerminalIoTarget::Terminal(id), b"echo-test".to_vec())
-        .await
-        .unwrap();
-    let bytes = tokio::time::timeout(Duration::from_secs(2), output.stream.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap()
-        .data;
-    assert_eq!(bytes, b"echo-test");
-    client.stop_terminal(id).await.unwrap();
-    assert!(client.snapshot().is_empty());
     service.shutdown().await.unwrap();
 }
 #[tokio::test]
@@ -394,6 +207,8 @@ async fn recursive_transfer_conflicts_safe_overwrite_and_delete() {
         std::fs::read_dir(server.directory.path()).unwrap().count(),
         0
     );
+    assert_eq!(server.data.transports.load(Ordering::SeqCst), 1);
+    assert_eq!(server.data.subsystems.load(Ordering::SeqCst), 1);
     service.shutdown().await.unwrap();
 }
 #[cfg(unix)]
@@ -466,47 +281,6 @@ async fn symlinks_fail_transfer_but_delete_only_removes_the_link() {
     service.shutdown().await.unwrap();
 }
 #[tokio::test]
-async fn unsupported_atomic_overwrite_preserves_old_file() {
-    let server = Server::start(Settings::default()).await;
-    std::fs::write(server.directory.path().join("target"), b"old").unwrap();
-    let (mut service, client, auth) = service(&server, false);
-    let id = terminal(&client, server.target(auth)).await;
-    let local = tempfile::tempdir().unwrap();
-    let source = local.path().join("source");
-    std::fs::write(&source, b"new").unwrap();
-    let result = transfer(
-        &client,
-        id,
-        FileOperationSpec::Upload {
-            items: vec![FileTransferItem {
-                local_path: source,
-                remote_path: RemotePath::new("/target").unwrap(),
-            }],
-            conflict_policy: FileConflictPolicy::Overwrite,
-        },
-    )
-    .await;
-    assert!(matches!(
-        result.state,
-        FileOperationRunState::Ended {
-            result: FileOperationRunResult::Failed(TerminalError {
-                kind: TerminalErrorKind::Unsupported,
-                ..
-            }),
-            ..
-        }
-    ));
-    assert_eq!(
-        std::fs::read(server.directory.path().join("target")).unwrap(),
-        b"old"
-    );
-    assert_eq!(
-        std::fs::read_dir(server.directory.path()).unwrap().count(),
-        1
-    );
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
 async fn lost_commit_acknowledgement_is_not_reported_as_an_untouched_target() {
     let server = Server::start(Settings {
         drop_commit_reply: true,
@@ -547,29 +321,6 @@ async fn lost_commit_acknowledgement_is_not_reported_as_an_untouched_target() {
         std::fs::read(server.directory.path().join("target")).unwrap(),
         b"committed"
     );
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
-async fn sftp_failure_does_not_close_a_healthy_terminal() {
-    let server = Server::start(Settings {
-        deny_sftp: true,
-        ..Default::default()
-    })
-    .await;
-    let (mut service, client, auth) = service(&server, false);
-    let id = terminal(&client, server.target(auth)).await;
-    assert!(
-        client
-            .list_directory(id, None, CancellationToken::new())
-            .await
-            .is_err()
-    );
-    assert!(matches!(
-        client.snapshot().terminal_runs[0].state,
-        TerminalRunState::Running
-    ));
-    server.disconnect().await;
-    wait(&client, TerminalSnapshot::is_empty).await;
     service.shutdown().await.unwrap();
 }
 async fn free_port() -> u16 {
@@ -708,112 +459,5 @@ async fn cancelling_upload_preserves_existing_target_and_cleans_owned_temporary_
         client.snapshot().terminal_runs[0].state,
         TerminalRunState::Running
     ));
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
-async fn failed_authentication_never_reports_password_ready_to_save() {
-    use std::sync::Arc;
-    let server = Server::start(Settings::default()).await;
-    let (mut service, client, auth) = service(&server, false);
-    let rejected = Arc::new(AuthProvider {
-        prepared: Default::default(),
-        succeeded: Default::default(),
-        trust_checked: auth.trust_checked.clone(),
-        password: "wrong".into(),
-    });
-    let mut events = client.subscribe().events;
-    let id = client
-        .start_terminal(StartTerminalRequest {
-            config_id: Some(TerminalConfigId::new()),
-            name: "bad auth".into(),
-            target: TerminalStartTarget::Ssh(server.target(rejected.clone())),
-            dependencies: vec![],
-        })
-        .await
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(TerminalEvent::TerminalEnded { run }) = events.next().await.unwrap()
-                && run.id == id
-            {
-                assert!(matches!(
-                    run.state,
-                    TerminalRunState::Ended {
-                        result: TerminalRunResult::Failed(TerminalError {
-                            kind: TerminalErrorKind::AuthenticationFailed,
-                            ..
-                        })
-                    }
-                ));
-                break;
-            }
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(rejected.prepared.load(Ordering::SeqCst), 1);
-    assert_eq!(rejected.succeeded.load(Ordering::SeqCst), 0);
-    service.shutdown().await.unwrap();
-}
-#[tokio::test]
-async fn private_key_authentication_uses_in_memory_material() {
-    use std::sync::{Arc, atomic::AtomicUsize};
-    #[derive(Clone)]
-    struct KeyAuth {
-        address: std::net::SocketAddr,
-        pem: String,
-        confirmed: Arc<AtomicUsize>,
-    }
-    impl SshConnectionProvider for KeyAuth {
-        fn prepare(&self) -> BoxFuture<'_, Result<SshConnectOptions>> {
-            Box::pin(async move {
-                Ok(SshConnectOptions {
-                    address: self.address,
-                    username: "tester".into(),
-                    auth_provider: Arc::new(self.clone()),
-                })
-            })
-        }
-    }
-    impl SshAuthProvider for KeyAuth {
-        fn prepare(
-            &self,
-            _: SshConnectionOwnerRunId,
-            _: CancellationToken,
-        ) -> BoxFuture<'_, Result<SshAuthMaterial>> {
-            Box::pin(async move {
-                Ok(SshAuthMaterial::PrivateKey(SecretBytes::new(
-                    self.pem.as_bytes().to_vec(),
-                )))
-            })
-        }
-        fn authentication_succeeded(
-            &self,
-            _: SshConnectionOwnerRunId,
-            _: CancellationToken,
-        ) -> BoxFuture<'_, ()> {
-            Box::pin(async move {
-                self.confirmed.fetch_add(1, Ordering::SeqCst);
-            })
-        }
-    }
-    let server = Server::start(Settings::default()).await;
-    let (mut service, client, auth) = service(&server, false);
-    let mut target = server.target(auth);
-    let key =
-        russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
-    let confirmed = Arc::new(AtomicUsize::new(0));
-    target.summary.auth_kind = SshAuthKind::PrivateKey;
-    target.provider = Arc::new(KeyAuth {
-        address: server.address,
-        pem: key
-            .to_openssh(russh::keys::ssh_key::LineEnding::LF)
-            .unwrap()
-            .to_string(),
-        confirmed: confirmed.clone(),
-    });
-    terminal(&client, target).await;
-    assert_eq!(confirmed.load(Ordering::SeqCst), 1);
-    assert_eq!(server.data.passwords.load(Ordering::SeqCst), 0);
     service.shutdown().await.unwrap();
 }

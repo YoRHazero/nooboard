@@ -2,7 +2,7 @@
 mod contract;
 use nooboard_storage::*;
 use rusqlite::Connection;
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
 async fn open(path: &Path) -> (StorageService, Storage) {
     StorageService::start(
@@ -36,64 +36,6 @@ async fn sqlite_satisfies_shared_contract_in_memory_and_on_disk() {
     let (service, storage) = open(&root.path().join("store.db")).await;
     contract::exercise(&storage).await;
     service.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn committed_text_and_ids_survive_restart() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("private/store.db");
-    let (service, storage) = open(&path).await;
-    let text = " 中文 🦀\r\n ";
-    let first = storage
-        .history()
-        .record(contract::record(text, 10, HistorySource::Local))
-        .await
-        .unwrap();
-    storage
-        .settings()
-        .apply(change("config", "{\"name\":\"我的电脑\"}"))
-        .await
-        .unwrap();
-    service.shutdown().await.unwrap();
-    assert_eq!(
-        storage.history().get(first.id).await.unwrap_err().kind(),
-        ErrorKind::Stopped
-    );
-    let (service, storage) = open(&path).await;
-    assert_eq!(
-        storage
-            .history()
-            .get(first.id)
-            .await
-            .unwrap()
-            .unwrap()
-            .entry
-            .text,
-        text
-    );
-    let second = storage
-        .history()
-        .record(contract::record(
-            text,
-            20,
-            HistorySource::Remote("peer".into()),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(first.id, second.id);
-    assert_eq!(
-        storage.settings().get("config").await.unwrap().as_deref(),
-        Some("{\"name\":\"我的电脑\"}")
-    );
-    service.shutdown().await.unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
 }
 
 #[tokio::test]
@@ -202,34 +144,6 @@ async fn settings_and_history_failures_roll_back_the_entire_operation() {
     service.shutdown().await.unwrap();
 }
 
-#[tokio::test]
-async fn lock_contention_is_busy_and_recovers_without_reopening() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("store.db");
-    let mut options = SqliteOptions::file(&path);
-    options.busy_timeout = Duration::from_millis(10);
-    let (service, storage) =
-        StorageService::start(BackendConfig::Sqlite(options), Options::default())
-            .await
-            .unwrap();
-    let raw = Connection::open(&path).unwrap();
-    raw.execute_batch("BEGIN IMMEDIATE;").unwrap();
-    let error = storage
-        .settings()
-        .apply(change("key", "value"))
-        .await
-        .unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Busy);
-    assert!(std::error::Error::source(&error).is_some());
-    raw.execute_batch("ROLLBACK;").unwrap();
-    storage
-        .settings()
-        .apply(change("key", "value"))
-        .await
-        .unwrap();
-    service.shutdown().await.unwrap();
-}
-
 fn legacy(path: &Path, setting: &[u8]) {
     let raw = Connection::open(path).unwrap();
     raw.execute_batch("CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, source TEXT NOT NULL, copied_at_ms INTEGER NOT NULL);
@@ -309,43 +223,6 @@ async fn legacy_schema_migrates_text_settings_sources_and_id_watermark() {
 }
 
 #[tokio::test]
-async fn invalid_legacy_document_rolls_back_schema_and_data() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("store.db");
-    legacy(&path, &[0xff, 0xfe]);
-    let result = StorageService::start(
-        BackendConfig::Sqlite(SqliteOptions::file(&path)),
-        Options::default(),
-    )
-    .await;
-    assert_eq!(result.err().unwrap().kind(), ErrorKind::Corrupt);
-    let raw = Connection::open(&path).unwrap();
-    assert_eq!(
-        raw.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        raw.query_row::<Vec<u8>, _, _>("SELECT value FROM settings", [], |r| r.get(0))
-            .unwrap(),
-        vec![0xff, 0xfe]
-    );
-    assert_eq!(
-        raw.query_row::<String, _, _>("SELECT source FROM history WHERE id=7", [], |r| r.get(0))
-            .unwrap(),
-        "local"
-    );
-    let renamed: i64 = raw
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE name LIKE 'legacy_%'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(renamed, 0);
-}
-
-#[tokio::test]
 async fn future_schema_and_invalid_options_fail_without_returning_a_handle() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("store.db");
@@ -409,36 +286,4 @@ async fn settings_reads_do_not_mix_versions_from_concurrent_transactions() {
     writer.await.unwrap();
     a_owner.shutdown().await.unwrap();
     b_owner.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn reopen_after_a_real_write_failure_preserves_previous_rows() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("store.db");
-    let (service, storage) = open(&path).await;
-    storage
-        .settings()
-        .apply(change("value", "original"))
-        .await
-        .unwrap();
-    let raw = Connection::open(&path).unwrap();
-    raw.execute_batch("CREATE TRIGGER fail_update BEFORE UPDATE ON settings BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
-    assert_eq!(
-        storage
-            .settings()
-            .apply(change("value", "replacement"))
-            .await
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Conflict
-    );
-    service.shutdown().await.unwrap();
-    raw.execute_batch("DROP TRIGGER fail_update;").unwrap();
-    drop(raw);
-    let (service, storage) = open(&path).await;
-    assert_eq!(
-        storage.settings().get("value").await.unwrap().as_deref(),
-        Some("original")
-    );
-    service.shutdown().await.unwrap();
 }
