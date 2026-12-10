@@ -1,6 +1,6 @@
 //! Core integration: ephemeral identities, in-memory clipboard and loopback SSH only.
 use super::{Clipboard, bounded, start};
-use crate::{Error, terminal::*};
+use crate::{Error, features::terminal::domain::config::StartKind, terminal::*};
 use std::sync::atomic::Ordering;
 #[allow(dead_code)]
 #[path = "../../../terminal/tests/support/mod.rs"]
@@ -159,7 +159,14 @@ async fn command_auto_inputs_preserve_order_encrypt_values_and_bind_copies() {
     else {
         panic!()
     };
-    let copied = repo.load().await.unwrap().commands[&copy].clone();
+    let catalog = repo.load().await.unwrap();
+    let (plan, references) = catalog
+        .freeze(StartKind::Command(copy, CommandReusePolicy::Shared))
+        .unwrap();
+    assert_eq!(references, [TerminalConfigReference::Command(copy)]);
+    assert_eq!(plan.catalog.commands.len(), 1);
+    let copied = &plan.catalog.commands[&copy];
+    assert_eq!(copied, &catalog.commands[&copy]);
     let secrets = SecretsAdapter(identity.clone());
     for (key, encrypted) in &copied.auto_inputs {
         assert_ne!(encrypted, &updated.auto_inputs[key]);
@@ -322,7 +329,11 @@ async fn rejected_password_and_cancelled_prompts_do_not_persist_credentials() {
     let host = prompt(&workspace).await;
     workspace.cancel_prompt(host.id).await.unwrap();
     empty(&workspace).await;
-    assert!(workspace.confirm_host(host.id, true).await.is_err());
+    workspace.cancel_prompt(host.id).await.unwrap();
+    assert!(matches!(
+        workspace.confirm_host(host.id, true).await,
+        Err(Error::NotFound)
+    ));
     assert!(workspace.snapshot().ssh_targets[0].trusted_key.is_none());
     workspace.start_terminal(config).await.unwrap();
     workspace
@@ -428,8 +439,20 @@ async fn imported_private_keys_are_unlocked_encrypted_bound_to_id_and_copied_wit
     else {
         panic!()
     };
+    let terminal = ssh_terminal(workspace, id).await;
     let repo = Repository(storage.clone());
     let catalog = repo.load().await.unwrap();
+    let (plan, references) = catalog.freeze(StartKind::Terminal(terminal)).unwrap();
+    assert_eq!(
+        references,
+        [
+            TerminalConfigReference::Terminal(terminal),
+            TerminalConfigReference::SshTarget(id)
+        ]
+    );
+    assert_eq!(plan.catalog.ssh_targets.len(), 1);
+    assert_eq!(plan.catalog.ssh(id).unwrap(), catalog.ssh(id).unwrap());
+    assert!(plan.catalog.trusted_hosts.is_empty());
     let key = |id| match &catalog.ssh_targets[&id].auth {
         SshAuthConfig::PrivateKey { private_key } => private_key.clone(),
         _ => panic!(),

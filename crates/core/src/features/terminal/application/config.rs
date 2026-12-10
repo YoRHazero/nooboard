@@ -284,10 +284,7 @@ impl Runtime {
         password: EncryptedSecret,
         cancel: CancellationToken,
     ) -> Result<()> {
-        self.admit()?;
-        if cancel.is_cancelled() {
-            return Err(cancelled());
-        }
+        self.admit_interaction(&cancel)?;
         let mut next = self.catalog.clone();
         let target = next.ssh_targets.get_mut(&id).ok_or(Error::NotFound)?;
         if target.auth_revision != revision

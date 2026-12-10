@@ -12,7 +12,7 @@ impl ConfigurationRepository for ConfigurationAdapter {
     fn load(&self, defaults: Settings) -> PortFuture<'_, Configuration> {
         Box::pin(super::document::load(&self.0, defaults))
     }
-    fn save(&self, configuration: Configuration) -> PortFuture<'_, ()> {
-        Box::pin(async move { super::document::save(&self.0, &configuration).await })
+    fn save<'a>(&'a self, configuration: &'a Configuration) -> PortFuture<'a, ()> {
+        Box::pin(super::document::save(&self.0, configuration))
     }
 }

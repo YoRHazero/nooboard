@@ -31,12 +31,13 @@ impl Runtime {
             return Err(Error::NoTargets);
         }
         config.targets(&targets)?;
-        let (kind, names, bytes) = match &payload {
-            Payload::Text(t) => (None, vec![], t.len()),
+        let (kind, names, bytes, summary) = match &payload {
+            Payload::Text(t) => (None, vec![], t.len(), Some(activity_summary(t))),
             Payload::Image(image) => (
                 Some(crate::ContentKind::Image),
                 vec!["image.png".into()],
                 image.bytes().len(),
+                None,
             ),
             Payload::Files(paths) => (
                 Some(crate::ContentKind::Files),
@@ -50,11 +51,8 @@ impl Runtime {
                     })
                     .collect(),
                 0,
+                None,
             ),
-        };
-        let summary = match &payload {
-            Payload::Text(t) => t.clone(),
-            _ => names.join(", "),
         };
         let content = self.content.outgoing(payload).await?;
         // Recheck policy after potentially expensive image conversion.
@@ -64,7 +62,7 @@ impl Runtime {
         let id = self
             .network
             .send(crate::contracts::network::SendRequest {
-                targets: targets.clone(),
+                targets,
                 content,
                 queue: if automatic {
                     crate::contracts::network::QueuePolicy::ReplaceTail("automatic-text".into())
@@ -73,7 +71,7 @@ impl Runtime {
                 },
             })
             .await?;
-        self.operations.push_front(Operation {
+        self.view.operations.push_front(Operation {
             incoming_peer: None,
             id: id.clone(),
             automatic,
@@ -83,10 +81,10 @@ impl Runtime {
             at_ms: crate::clock::now_ms(),
         });
         self.prune();
-        if kind.is_none() {
+        if let Some(summary) = summary {
             self.activity(
                 crate::ActivityKind::Sent,
-                &summary,
+                summary,
                 None,
                 Some(id.clone()),
                 None,

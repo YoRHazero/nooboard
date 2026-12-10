@@ -34,7 +34,7 @@ impl Runtime {
                 let accept = config.settings.accepting()
                     && config.peers.contains_key(&peer)
                     && (kind == crate::ContentKind::Image || directory.is_some());
-                self.operations.push_front(Operation {
+                self.view.operations.push_front(Operation {
                     incoming_peer: Some(peer.clone()),
                     id: transfer_id,
                     automatic: false,
@@ -82,9 +82,14 @@ impl Runtime {
                         return Err(e);
                     }
                 };
-                let result = self.apply(payload.clone(), Some(peer.clone())).await;
-                if result.is_err() && !matches!(payload, Payload::Text(_)) {
-                    self.application_failures
+                let text = match &payload {
+                    Payload::Text(text) => Some(text.clone()),
+                    _ => None,
+                };
+                let result = self.apply(payload, Some(peer.clone())).await;
+                if result.is_err() && text.is_none() {
+                    self.view
+                        .application_failures
                         .insert((transfer_id.clone(), peer.clone()));
                 }
                 let outcome = if result.is_ok() {
@@ -94,30 +99,23 @@ impl Runtime {
                 };
                 // Reporting the actual application outcome must not depend on history persistence.
                 let receipt = self.network.complete_incoming(id, outcome).await;
-                if result.is_ok() {
-                    let text = match &payload {
-                        Payload::Text(t) => {
-                            if let Err(e) =
-                                self.history
-                                    .record(t.clone(), Some(peer.clone()), &config.settings)
-                            {
-                                self.fault(&e);
-                            }
-                            t.clone()
-                        }
-                        _ => "Received content".into(),
-                    };
-                    if matches!(payload, Payload::Text(_)) {
-                        self.activity(
-                            crate::ActivityKind::Received,
-                            &text,
-                            Some(peer.clone()),
-                            Some(transfer_id.clone()),
-                            None,
-                        );
-                    }
-                }
                 result?;
+                if let Some(text) = text {
+                    let summary = activity_summary(&text);
+                    if let Err(error) =
+                        self.history
+                            .record(text, Some(peer.clone()), &config.settings)
+                    {
+                        self.fault(&error);
+                    }
+                    self.activity(
+                        crate::ActivityKind::Received,
+                        summary,
+                        Some(peer),
+                        Some(transfer_id),
+                        None,
+                    );
+                }
                 receipt?;
             }
             _ => return Err(Error::Internal),

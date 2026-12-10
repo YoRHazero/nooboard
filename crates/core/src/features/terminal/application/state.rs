@@ -11,11 +11,8 @@ pub(crate) struct Reservation {
     ticket: uuid::Uuid,
 }
 impl References {
-    pub fn reserve(&self, run: Option<RunId>, keys: &[TerminalConfigReference]) -> Reservation {
+    pub fn reserve(&self, run: Option<RunId>, keys: Vec<TerminalConfigReference>) -> Reservation {
         let ticket = uuid::Uuid::new_v4();
-        let mut keys = keys.to_vec();
-        keys.sort();
-        keys.dedup();
         self.0.lock().unwrap().insert(ticket, (run, keys));
         Reservation {
             refs: self.clone(),

@@ -7,7 +7,6 @@ use crate::{
     Error, HistoryEntry, Result,
     configuration::ports::settings::ConfigurationPort,
     message::{Reply, request},
-    publish::Publish,
 };
 use tokio::sync::{mpsc, watch};
 pub(crate) enum Request {
@@ -79,20 +78,12 @@ pub(crate) fn channel(stopped: watch::Receiver<bool>) -> (Handle, Runtime) {
             state: receiver,
             stopped,
         },
-        Runtime {
-            inbox,
-            state,
-            revision: 0,
-            error: None,
-        },
+        Runtime { inbox, state },
     )
 }
 pub(crate) struct Runtime {
     inbox: mpsc::Receiver<Request>,
     state: watch::Sender<HistoryState>,
-    /// Advances whenever stored history changes, so queries can be invalidated.
-    revision: u64,
-    error: Option<String>,
 }
 impl Runtime {
     pub async fn run(
@@ -109,35 +100,27 @@ impl Runtime {
              value=self.inbox.recv()=>match value{Some(value)=>self.handle(value,storage.as_ref()).await,None=>break},
              _=tick.tick()=>{match storage.prune(policy::retention(&configuration.current().settings,crate::clock::now_ms())).await{Ok(n)=>{if n>0{self.changed();}},Err(e)=>self.fault(e.to_string())}}
             }
-            self.publish();
         }
         self.inbox.close();
         while let Some(value) = self.inbox.recv().await {
             self.handle(value, storage.as_ref()).await;
-            self.publish();
         }
         Ok(())
     }
-    fn changed(&mut self) {
-        self.revision += 1;
+    fn changed(&self) {
+        self.state.send_modify(|state| state.revision += 1);
     }
-    fn fault(&mut self, error: String) {
-        self.error = Some(error);
-    }
-    /// The only projection of this runtime's state to observers.
-    fn publish(&self) {
-        self.state.publish(HistoryState {
-            revision: self.revision,
-            error: self.error.clone(),
+    fn fault(&self, error: String) {
+        self.state.send_if_modified(|state| {
+            if state.error.as_ref() == Some(&error) {
+                return false;
+            }
+            state.error = Some(error);
+            true
         });
     }
-    /// A request's effects are published before its reply, so callers observe them on return.
-    fn reply<T>(&mut self, reply: Reply<T>, result: Result<T>) {
-        self.publish();
-        let _ = reply.send(result);
-    }
     async fn handle(
-        &mut self,
+        &self,
         value: Request,
         storage: &dyn crate::features::history::ports::storage::HistoryStore,
     ) {
@@ -168,7 +151,7 @@ impl Runtime {
                     })
                     .await
                     .map(|p| p.entries.into_iter().map(Into::into).collect());
-                self.reply(reply, result);
+                let _ = reply.send(result);
             }
             Request::Get { id, reply } => {
                 let result = async {
@@ -179,7 +162,7 @@ impl Runtime {
                         .into())
                 }
                 .await;
-                self.reply(reply, result);
+                let _ = reply.send(result);
             }
             Request::Delete { id, reply } => {
                 let result = async {
@@ -190,11 +173,11 @@ impl Runtime {
                     Ok(())
                 }
                 .await;
-                self.reply(reply, result);
+                let _ = reply.send(result);
             }
             Request::Clear { reply } => {
                 let result = storage.clear().await.map(|_| self.changed());
-                self.reply(reply, result);
+                let _ = reply.send(result);
             }
         }
     }

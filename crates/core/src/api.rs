@@ -107,7 +107,7 @@ impl App {
         self.terminal.clone()
     }
     async fn configuration_visible(&self) -> Result<()> {
-        let revision = self.configuration.current().revision;
+        let revision = self.configuration.state.borrow().revision;
         let mut snapshots = self.snapshots.clone();
         loop {
             if snapshots.borrow_and_update().status.configuration_revision >= revision {
@@ -117,13 +117,13 @@ impl App {
         }
     }
     pub fn is_running(&self) -> bool {
-        !*self.stopped.borrow() && self.snapshot().status.state == AppState::Running
+        !*self.stopped.borrow() && self.snapshots.borrow().status.state == AppState::Running
     }
     pub fn snapshot(&self) -> AppSnapshot {
         self.snapshots.borrow().clone()
     }
     pub fn status(&self) -> Status {
-        self.snapshot().status
+        self.snapshots.borrow().status.clone()
     }
     pub fn subscribe(&self) -> watch::Receiver<AppSnapshot> {
         self.snapshots.clone()

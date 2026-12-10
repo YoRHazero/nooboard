@@ -1,7 +1,5 @@
-//! The single publication rule for feature state watches: a notification means the value changed.
-//!
-//! Each feature runtime owns its state and projects it in one `publish()`; that projection
-//! goes through this trait. The application supervisor only forwards, so it needs no comparison.
+//! Publish changed projections for features that keep a working view.
+//! Configuration and history update their watches directly at commit or mutation.
 use tokio::sync::watch;
 
 /// A view that numbers its own changes.

@@ -9,8 +9,8 @@ impl Runtime {
         reply: PromptReply,
     ) {
         let id = TerminalPromptId(uuid::Uuid::new_v4());
-        let done = CancellationToken::new();
-        let finished = done.clone();
+        let finished = CancellationToken::new();
+        let done = finished.clone().drop_guard();
         let cancelled = cancellation.clone();
         self.prompts.spawn(async move {
             tokio::select! {_=finished.cancelled()=>None,_=cancelled.cancelled()=>Some(id)}
@@ -24,9 +24,9 @@ impl Runtime {
                     owner,
                     kind,
                 },
-                reply: Some(reply),
+                reply,
                 cancellation,
-                done,
+                _done: done,
             },
         );
     }
@@ -37,13 +37,7 @@ impl Runtime {
         cancellation: CancellationToken,
         reply: Reply<()>,
     ) {
-        if let Err(error) = self.admit().and_then(|()| {
-            if cancellation.is_cancelled() {
-                Err(cancelled())
-            } else {
-                Ok(())
-            }
-        }) {
+        if let Err(error) = self.admit_interaction(&cancellation) {
             let _ = reply.send(Err(error));
             return;
         }
@@ -85,10 +79,7 @@ impl Runtime {
         let key = server_key.clone();
         let cancel = pending.cancellation.clone();
         let result = async {
-            self.admit()?;
-            if cancel.is_cancelled() {
-                return Err(cancelled());
-            }
+            self.admit_interaction(&cancel)?;
             if !accept {
                 return Err(TerminalError::new(
                     TerminalErrorKind::HostKeyRejected,
@@ -115,8 +106,8 @@ impl Runtime {
         let action = result.as_ref().map(|_| ()).map_err(|e| {
             TerminalError::new(TerminalErrorKind::HostKeyRejected, e.to_string()).into()
         });
-        if let Some(mut pending) = self.pending.remove(&id)
-            && let Some(PromptReply::Host(reply)) = pending.reply.take()
+        if let Some(pending) = self.pending.remove(&id)
+            && let PromptReply::Host(reply) = pending.reply
         {
             let _ = reply.send(result);
         }
@@ -137,8 +128,8 @@ impl Runtime {
             self.cancel(id);
             return Err(cancelled());
         }
-        let mut pending = self.pending.remove(&id).unwrap();
-        if let Some(PromptReply::Password(reply)) = pending.reply.take() {
+        let pending = self.pending.remove(&id).unwrap();
+        if let PromptReply::Password(reply) = pending.reply {
             reply
                 .send(Ok(PasswordAnswer { password, remember }))
                 .map_err(|_| cancelled())?;
@@ -146,23 +137,26 @@ impl Runtime {
         Ok(())
     }
     pub(super) fn cancel(&mut self, id: TerminalPromptId) {
-        if let Some(mut pending) = self.pending.remove(&id) {
-            pending.cancellation.cancel();
-            match pending.reply.take() {
-                Some(PromptReply::Host(reply)) => {
-                    let _ = reply.send(Err(cancelled()));
-                }
-                Some(PromptReply::Password(reply)) => {
-                    let _ = reply.send(Err(cancelled()));
-                }
-                None => {}
-            }
+        if let Some(pending) = self.pending.remove(&id) {
+            pending.cancel();
         }
     }
     pub(super) fn cancel_all(&mut self) {
-        let ids = self.pending.keys().copied().collect::<Vec<_>>();
-        for id in ids {
-            self.cancel(id);
+        while let Some((_, pending)) = self.pending.pop_first() {
+            pending.cancel();
+        }
+    }
+}
+impl Pending {
+    fn cancel(self) {
+        self.cancellation.cancel();
+        match self.reply {
+            PromptReply::Host(reply) => {
+                let _ = reply.send(Err(cancelled()));
+            }
+            PromptReply::Password(reply) => {
+                let _ = reply.send(Err(cancelled()));
+            }
         }
     }
 }

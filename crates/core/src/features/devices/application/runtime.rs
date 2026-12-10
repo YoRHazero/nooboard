@@ -1,5 +1,6 @@
 use super::{pairing, state::DeviceState};
 use crate::contracts::network::{NetworkEvent, PairingId};
+use crate::features::devices::domain::model::pairing_ended;
 use crate::{
     Error, LocalNetwork, OnboardingSnapshot, PairingSession, PairingStage, PeerSettings, Result,
     configuration::{domain::change::Change, ports::settings::ConfigurationPort},
@@ -63,7 +64,6 @@ pub(crate) struct Runtime {
     /// Set while discovery is wanted but unavailable; see `discover`.
     discovery_error: Option<String>,
     fault: Option<String>,
-    effective_revision: u64,
 }
 pub(crate) struct Channels {
     pub requests: mpsc::Sender<Request>,
@@ -105,7 +105,6 @@ pub(crate) fn create(
             local: LocalNetwork::default(),
             discovery_error: None,
             fault: None,
-            effective_revision: 0,
         },
     )
 }
@@ -157,7 +156,7 @@ impl Runtime {
         }
         // Pairing is still alive here; cancel unfinished user interactions before network shutdown.
         for p in self.network.status().pairings {
-            if !matches!(p.stage, PairingStage::Completed | PairingStage::Failed) {
+            if !pairing_ended(p.stage) {
                 let _ = self.network.cancel_pairing(p.id).await;
             }
         }
@@ -168,6 +167,13 @@ impl Runtime {
     fn fault(&mut self, e: &Error) {
         self.fault = Some(e.to_string());
         self.publish();
+    }
+    fn select_pairing(&mut self, id: PairingId, expected: Option<String>) {
+        self.selected = Some(id);
+        self.selected_terminal = false;
+        self.expected = expected;
+        self.failure = None;
+        self.expires_at_ms = crate::clock::now_ms() + 120_000;
     }
     fn selected(&self, id: &str) -> Result<PairingId> {
         self.network
@@ -187,10 +193,7 @@ impl Runtime {
                 .into_iter()
                 .find(|p| &p.id == id)
         }) {
-            self.selected_terminal = matches!(
-                pairing.stage,
-                PairingStage::Completed | PairingStage::Failed
-            );
+            self.selected_terminal = pairing_ended(pairing.stage);
         }
     }
     fn active(&self) -> bool {
@@ -200,9 +203,7 @@ impl Runtime {
                 .pairings
                 .iter()
                 .find(|p| &p.id == id)
-                .map_or(!self.selected_terminal, |p| {
-                    !matches!(p.stage, PairingStage::Completed | PairingStage::Failed)
-                })
+                .map_or(!self.selected_terminal, |p| !pairing_ended(p.stage))
         })
     }
     async fn reconcile(&mut self) -> Result<()> {
@@ -229,7 +230,6 @@ impl Runtime {
         }
         self.discover(config.settings.discoverable, false).await?;
         self.applied_revision = Some(config.revision);
-        self.effective_revision = config.revision;
         self.fault = None;
         Ok(())
     }
@@ -335,7 +335,7 @@ impl Runtime {
             },
             local: self.local.clone(),
             fault: self.fault.clone(),
-            effective_revision: self.effective_revision,
+            effective_revision: self.applied_revision.unwrap_or_default(),
         });
     }
     async fn event(&mut self, event: NetworkEvent) -> Result<()> {
@@ -344,11 +344,7 @@ impl Runtime {
                 if self.active() {
                     self.network.cancel_pairing(id).await?;
                 } else {
-                    self.selected = Some(id);
-                    self.selected_terminal = false;
-                    self.expected = None;
-                    self.failure = None;
-                    self.expires_at_ms = crate::clock::now_ms() + 120_000;
+                    self.select_pairing(id, None);
                 }
             }
             NetworkEvent::PairingVerified { id, peer } => {
@@ -404,11 +400,7 @@ impl Runtime {
                         .network
                         .start_pairing(self.network.resolve(&address).await?)
                         .await?;
-                    self.selected = Some(id);
-                    self.selected_terminal = false;
-                    self.expected = expected;
-                    self.failure = None;
-                    self.expires_at_ms = crate::clock::now_ms() + 120_000;
+                    self.select_pairing(id, expected);
                     Ok(())
                 }
                 .await;
@@ -435,10 +427,13 @@ impl Runtime {
             Request::Dismiss { id, reply } => {
                 let result = async {
                     let id = self.selected(&id)?;
-                    if self.network.status().pairings.iter().any(|p| {
-                        p.id == id
-                            && !matches!(p.stage, PairingStage::Completed | PairingStage::Failed)
-                    }) {
+                    if self
+                        .network
+                        .status()
+                        .pairings
+                        .iter()
+                        .any(|p| p.id == id && !pairing_ended(p.stage))
+                    {
                         self.network.cancel_pairing(id.clone()).await?;
                     }
                     if self.selected.as_ref() == Some(&id) {

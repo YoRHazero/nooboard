@@ -17,7 +17,7 @@ use crate::{
     message::Reply,
     publish::Publish,
 };
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 type PreviewResult = (u64, crate::Result<(Vec<u8>, u32, u32)>);
@@ -61,20 +61,12 @@ pub(crate) struct Runtime {
     network: std::sync::Arc<dyn crate::features::clipboard::ports::network::NetworkPort>,
     config: std::sync::Arc<dyn ConfigurationPort>,
     history: std::sync::Arc<dyn HistoryPort>,
-    observed: u64,
     previews: tokio::task::JoinSet<PreviewResult>,
     activity_stages: std::collections::BTreeMap<String, crate::contracts::network::TransferStage>,
     accepting: bool,
     ready: std::collections::BTreeMap<String, AutomaticBaseline>,
     pending_preview: Option<(u64, crate::contracts::clipboard::ImageData)>,
-    current: crate::CurrentClipboard,
-    operations: VecDeque<Operation>,
-    activities: VecDeque<crate::ActivityRecord>,
-    fault: Option<String>,
-    application_failures: BTreeSet<(MessageId, String)>,
-    /// Numbers activity records; internal, not part of the published view.
-    sequence: u64,
-    effective_revision: u64,
+    view: SyncState,
 }
 pub(crate) fn create(
     clipboard: Arc<dyn ClipboardPort>,
@@ -86,23 +78,17 @@ pub(crate) fn create(
 ) -> (Channels, Runtime) {
     let (requests, inbox) = mpsc::channel(32);
     let (events, receiver) = mpsc::channel(16);
-    let pending_preview = match &initial.content {
-        crate::contracts::clipboard::ReadState::Ready(
-            crate::contracts::clipboard::Payload::Image(image),
-        ) => Some((initial.revision, image.clone())),
-        _ => None,
-    };
-    let observed = initial.revision;
+    let pending_preview = preview_input(&initial);
     let accepting = config.current().settings.accepting();
-    let current = crate::CurrentClipboard::from_native(initial, None);
-    let (state, snapshot) = watch::channel(SyncState {
-        current: current.clone(),
+    let view = SyncState {
+        current: crate::CurrentClipboard::from_native(initial, None),
         operations: VecDeque::new(),
         activities: VecDeque::new(),
         fault: None,
-        application_failures: BTreeSet::new(),
+        application_failures: Default::default(),
         effective_revision: 0,
-    });
+    };
+    let (state, snapshot) = watch::channel(view.clone());
     (
         Channels {
             requests,
@@ -118,23 +104,35 @@ pub(crate) fn create(
             network,
             config,
             history,
-            observed,
             accepting,
             activity_stages: Default::default(),
             ready: Default::default(),
             previews: Default::default(),
             pending_preview,
-            current,
-            operations: VecDeque::new(),
-            activities: VecDeque::new(),
-            fault: None,
-            application_failures: BTreeSet::new(),
-            sequence: 0,
-            effective_revision: 0,
+            view,
         },
     )
 }
+fn activity_summary(text: &str) -> String {
+    text.chars().take(160).collect()
+}
+fn preview_input(snapshot: &Snapshot) -> Option<(u64, crate::contracts::clipboard::ImageData)> {
+    use crate::contracts::clipboard::{Payload, ReadState};
+    match &snapshot.content {
+        ReadState::Ready(Payload::Image(image)) => Some((snapshot.revision, image.clone())),
+        _ => None,
+    }
+}
 impl Runtime {
+    fn set_current(&mut self, snapshot: Snapshot, source: Option<String>) {
+        let preview = preview_input(&snapshot);
+        self.view.current = crate::CurrentClipboard::from_native(snapshot, source);
+        if let Some(preview) = preview {
+            self.pending_preview = Some(preview);
+            self.start_preview();
+        }
+    }
+
     pub async fn run(mut self, mut stop: watch::Receiver<bool>) -> Result<()> {
         let mut changes = self.clipboard.subscribe();
         let mut health = self.clipboard.subscribe_status();
@@ -189,10 +187,10 @@ impl Runtime {
                 result = self.previews.join_next(), if !self.previews.is_empty() => {
                     if let Some(Ok((revision, Ok((bytes, width, height))))) = result {
                         use base64::Engine;
-                        if self.current.revision == revision {
-                            self.current.preview = Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)));
-                            self.current.image_width = Some(width);
-                            self.current.image_height = Some(height);
+                        if self.view.current.revision == revision {
+                            self.view.current.preview = Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)));
+                            self.view.current.image_width = Some(width);
+                            self.view.current.image_height = Some(height);
                         }
                     }
                     self.start_preview();
@@ -243,7 +241,7 @@ impl Runtime {
     fn prune(&mut self) {
         let network = self.network.status();
         let mut ended = 0;
-        self.operations.retain(|op| {
+        self.view.operations.retain(|op| {
             if network
                 .transfers
                 .iter()
@@ -255,26 +253,19 @@ impl Runtime {
                 ended <= 64
             }
         });
-        let operations = &self.operations;
-        self.application_failures.retain(|(id, peer)| {
+        let operations = &self.view.operations;
+        self.view.application_failures.retain(|(id, peer)| {
             operations
                 .iter()
                 .any(|op| &op.id == id && op.incoming_peer.as_ref() == Some(peer))
         });
     }
     fn fault(&mut self, e: &Error) {
-        self.fault = Some(e.to_string());
+        self.view.fault = Some(e.to_string());
     }
     /// The only projection of this runtime's state to observers.
     fn publish(&self) {
-        self.state.publish(SyncState {
-            current: self.current.clone(),
-            operations: self.operations.clone(),
-            activities: self.activities.clone(),
-            fault: self.fault.clone(),
-            application_failures: self.application_failures.clone(),
-            effective_revision: self.effective_revision,
-        });
+        self.state.publish(self.view.clone());
     }
     /// A command's effects are published before its reply, so callers observe them on return.
     fn reply<T>(&mut self, reply: Reply<T>, result: Result<T>) {
@@ -292,6 +283,7 @@ impl Runtime {
         }
         if config.settings.paused || config.settings.mode == crate::Mode::Manual {
             let ids = self
+                .view
                 .operations
                 .iter()
                 .filter(|op| config.settings.paused || op.automatic)
@@ -300,15 +292,15 @@ impl Runtime {
             for id in ids {
                 let _ = self.network.cancel_transfer(id).await;
             }
-        }
-        // A per-device opt-out only cancels that device's automatic destinations.
-        if !config.settings.paused && config.settings.mode == crate::Mode::Automatic {
+        } else {
+            // A per-device opt-out only cancels that device's automatic destinations.
             let rows = self.network.status().transfers;
             for row in rows
                 .iter()
                 .filter(|row| !row.incoming && !row.stage.is_terminal())
             {
                 let automatic = self
+                    .view
                     .operations
                     .iter()
                     .any(|op| op.matches(row) && op.automatic);
@@ -325,7 +317,7 @@ impl Runtime {
                 }
             }
         }
-        self.effective_revision = config.revision;
+        self.view.effective_revision = config.revision;
         Ok(())
     }
     async fn command(&mut self, request: Request) {
@@ -401,7 +393,7 @@ impl Runtime {
     fn activity(
         &mut self,
         kind: crate::ActivityKind,
-        text: &str,
+        summary: String,
         source: Option<String>,
         id: Option<MessageId>,
         content: Option<(String, String, crate::ContentStage)>,
@@ -411,11 +403,15 @@ impl Runtime {
             .as_ref()
             .and_then(|id| config.peers.get(id))
             .map(|p| p.trusted.identity.device_name.clone());
-        self.sequence += 1;
-        self.activities.push_front(crate::ActivityRecord {
-            sequence: self.sequence,
+        let sequence = self
+            .view
+            .activities
+            .front()
+            .map_or(1, |last| last.sequence + 1);
+        self.view.activities.push_front(crate::ActivityRecord {
+            sequence,
             kind,
-            summary: text.chars().take(160).collect(),
+            summary,
             at_ms: crate::clock::now_ms(),
             source,
             device_name,
@@ -424,7 +420,7 @@ impl Runtime {
             content_node: content.as_ref().map(|(_, node, _)| node.clone()),
             content_stage: content.map(|(_, _, stage)| stage),
         });
-        self.activities.truncate(30);
+        self.view.activities.truncate(30);
     }
     fn content_activities(&mut self) {
         let network = self.network.status();
@@ -436,23 +432,24 @@ impl Runtime {
         });
         for row in &network.transfers {
             let operation = self
+                .view
                 .operations
                 .iter()
-                .find(|op| op.matches(row) && op.kind.is_some())
-                .cloned();
+                .find(|op| op.matches(row) && op.kind.is_some());
             let Some(operation) = operation else {
                 continue;
             };
             let key = crate::features::clipboard::domain::model::transfer_key(row);
             let previous = self.activity_stages.insert(key.clone(), row.stage);
             if previous.is_none() || (row.stage.is_terminal() && previous != Some(row.stage)) {
+                let summary = operation.names.join(", ");
                 self.activity(
                     if row.incoming {
                         crate::ActivityKind::Received
                     } else {
                         crate::ActivityKind::Sent
                     },
-                    &operation.names.join(", "),
+                    activity_summary(&summary),
                     Some(row.peer.clone()),
                     Some(row.id.clone()),
                     Some((

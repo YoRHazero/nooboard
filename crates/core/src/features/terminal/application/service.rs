@@ -13,9 +13,9 @@ pub(crate) struct TerminalFeatureService {
 }
 impl TerminalFeatureService {
     pub async fn shutdown(&mut self) -> Result<()> {
-        if self.task.is_none() {
+        let Some(task) = self.task.as_mut() else {
             return Ok(());
-        }
+        };
         // A failed coordinator must not prevent native cleanup.
         let _ = self.workspace.coordinator.call(Request::Closing).await;
         if let Err(error) = self.owner.shutdown().await {
@@ -28,10 +28,7 @@ impl TerminalFeatureService {
             return Err(error);
         }
         let _ = self.workspace.coordinator.0.send(Request::Finish).await;
-        let result = match self.task.as_mut() {
-            Some(task) => task.await.map_err(|_| Error::Internal),
-            None => Ok(()),
-        };
+        let result = task.await.map_err(|_| Error::Internal);
         self.task.take();
         result
     }

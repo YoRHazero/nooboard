@@ -34,8 +34,11 @@ pub struct PairingSession {
 }
 impl PairingSession {
     pub fn active(&self) -> bool {
-        !matches!(self.stage, PairingStage::Completed | PairingStage::Failed)
+        !pairing_ended(self.stage)
     }
+}
+pub(crate) fn pairing_ended(stage: PairingStage) -> bool {
+    matches!(stage, PairingStage::Completed | PairingStage::Failed)
 }
 #[derive(Clone, Serialize, Default, PartialEq, Eq)]
 pub struct OnboardingSnapshot {

@@ -34,15 +34,10 @@ enum PromptReply {
     Password(Reply<PasswordAnswer>),
 }
 struct Pending {
+    _done: tokio_util::sync::DropGuard,
     view: TerminalPrompt,
-    reply: Option<PromptReply>,
+    reply: PromptReply,
     cancellation: CancellationToken,
-    done: CancellationToken,
-}
-impl Drop for Pending {
-    fn drop(&mut self) {
-        self.done.cancel();
-    }
 }
 pub(crate) struct Runtime {
     catalog: Catalog,
@@ -136,6 +131,14 @@ impl Runtime {
             Ok(())
         }
     }
+    fn admit_interaction(&self, cancellation: &CancellationToken) -> Result<()> {
+        self.admit()?;
+        if cancellation.is_cancelled() {
+            Err(cancelled())
+        } else {
+            Ok(())
+        }
+    }
     /// The only projection of this runtime's state to observers. Its revision
     /// advances only with a change, so read-only requests publish nothing.
     fn publish(&self) {
@@ -148,7 +151,7 @@ impl Runtime {
     }
     async fn commit(&mut self, next: Catalog) -> Result<()> {
         next.validate()?;
-        self.repository.save(next.clone()).await?;
+        self.repository.save(&next).await?;
         self.catalog = next;
         Ok(())
     }
@@ -191,13 +194,7 @@ impl Runtime {
                 self.verify(request, fingerprint, cancel, reply)
             }
             Request::Password(target, owner, username, cancel, reply) => {
-                if let Err(error) = self.admit().and_then(|()| {
-                    if cancel.is_cancelled() {
-                        Err(cancelled())
-                    } else {
-                        Ok(())
-                    }
-                }) {
+                if let Err(error) = self.admit_interaction(&cancel) {
                     let _ = reply.send(Err(error));
                     return;
                 }

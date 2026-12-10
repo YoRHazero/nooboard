@@ -16,15 +16,14 @@ impl TerminalRepository for Repository {
             Ok(catalog)
         })
     }
-    fn save(&self, catalog: Catalog) -> PortFuture<'_, ()> {
+    fn save<'a>(&'a self, catalog: &'a Catalog) -> PortFuture<'a, ()> {
         Box::pin(async move {
-            catalog.validate()?;
             self.0
                 .settings()
                 .apply(nooboard_storage::SettingsChanges {
                     put: vec![nooboard_storage::Setting {
                         key: KEY.into(),
-                        value: serde_json::to_string(&catalog).map_err(|_| Error::Configuration)?,
+                        value: serde_json::to_string(catalog).map_err(|_| Error::Configuration)?,
                     }],
                     delete: vec![],
                 })

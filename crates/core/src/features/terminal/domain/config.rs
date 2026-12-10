@@ -81,14 +81,19 @@ pub(crate) struct Catalog {
 }
 impl Default for Catalog {
     fn default() -> Self {
+        Self::empty(1, TerminalServiceOptions::default())
+    }
+}
+impl Catalog {
+    fn empty(version: u32, options: TerminalServiceOptions) -> Self {
         Self {
-            version: 1,
+            version,
             ssh_targets: BTreeMap::new(),
             commands: BTreeMap::new(),
             terminals: BTreeMap::new(),
             tunnels: BTreeMap::new(),
             trusted_hosts: BTreeMap::new(),
-            options: TerminalServiceOptions::default(),
+            options,
         }
     }
 }
@@ -252,26 +257,26 @@ impl Catalog {
     }
 }
 /// Frozen complete input; address resolution and host trust remain live capabilities.
-#[derive(Clone)]
 pub(crate) struct StartPlan {
     pub root: StartKind,
     pub catalog: Catalog,
 }
-#[derive(Clone)]
 pub(crate) enum StartKind {
     LocalTerminal(String),
     Terminal(TerminalConfigId),
     Command(CommandConfigId, CommandReusePolicy),
     Tunnel(TunnelConfigId),
 }
-impl StartPlan {
-    pub fn references(&self) -> Result<Vec<TerminalConfigReference>> {
+impl Catalog {
+    pub fn freeze(&self, root: StartKind) -> Result<(StartPlan, Vec<TerminalConfigReference>)> {
+        let mut frozen = Self::empty(self.version, self.options.clone());
         let mut references = Vec::new();
         let mut commands = Vec::new();
-        match self.root {
+        match root {
             StartKind::LocalTerminal(ref display_name) => name(display_name)?,
             StartKind::Terminal(id) => {
-                let c = self.catalog.terminals.get(&id).ok_or(Error::NotFound)?;
+                let c = self.terminals.get(&id).ok_or(Error::NotFound)?;
+                frozen.terminals.insert(id, c.clone());
                 references.push(TerminalConfigReference::Terminal(id));
                 if let TerminalTarget::Ssh(id) = c.target {
                     references.push(TerminalConfigReference::SshTarget(id));
@@ -280,7 +285,8 @@ impl StartPlan {
             }
             StartKind::Command(id, _) => commands.push(id),
             StartKind::Tunnel(id) => {
-                let c = self.catalog.tunnels.get(&id).ok_or(Error::NotFound)?;
+                let c = self.tunnels.get(&id).ok_or(Error::NotFound)?;
+                frozen.tunnels.insert(id, c.clone());
                 references.extend([
                     TerminalConfigReference::Tunnel(id),
                     TerminalConfigReference::SshTarget(c.target),
@@ -289,7 +295,8 @@ impl StartPlan {
             }
         }
         for id in commands {
-            let c = self.catalog.commands.get(&id).ok_or(Error::NotFound)?;
+            let c = self.commands.get(&id).ok_or(Error::NotFound)?;
+            frozen.commands.entry(id).or_insert_with(|| c.clone());
             references.push(TerminalConfigReference::Command(id));
             if let CommandTarget::Ssh(id) = c.target {
                 references.push(TerminalConfigReference::SshTarget(id));
@@ -297,6 +304,19 @@ impl StartPlan {
         }
         references.sort();
         references.dedup();
-        Ok(references)
+        for reference in &references {
+            if let TerminalConfigReference::SshTarget(id) = reference
+                && let Some(target) = self.ssh_targets.get(id)
+            {
+                frozen.ssh_targets.insert(*id, target.clone());
+            }
+        }
+        Ok((
+            StartPlan {
+                root,
+                catalog: frozen,
+            },
+            references,
+        ))
     }
 }

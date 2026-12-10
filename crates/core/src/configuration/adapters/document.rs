@@ -107,7 +107,6 @@ fn migrate_v2(text: &str) -> Result<Configuration> {
             },
         );
     }
-    config.validate()?;
     Ok(config)
 }
 

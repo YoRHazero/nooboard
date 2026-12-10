@@ -219,6 +219,6 @@ impl SshHostVerifier for HostVerifier {
 pub(crate) struct Leases(pub References);
 impl RunLeaseProvider for Leases {
     fn acquire(&self, run: RunId, references: &[TerminalConfigReference]) -> Box<dyn RunLease> {
-        Box::new(self.0.reserve(Some(run), references))
+        Box::new(self.0.reserve(Some(run), references.to_vec()))
     }
 }

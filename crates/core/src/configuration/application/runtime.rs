@@ -4,7 +4,6 @@ use crate::configuration::ports::storage::ConfigurationRepository;
 use crate::{
     Error, PeerSettings, Result,
     message::{Reply, request},
-    publish::Publish,
 };
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
@@ -32,25 +31,19 @@ impl Handle {
 }
 pub(crate) fn channel(config: Configuration, stopped: watch::Receiver<bool>) -> (Handle, Runtime) {
     let (requests, inbox) = mpsc::channel(32);
-    let (state, receiver) = watch::channel(config.clone());
+    let (state, receiver) = watch::channel(config);
     (
         Handle {
             requests,
             state: receiver,
             stopped,
         },
-        Runtime {
-            inbox,
-            state,
-            document: config,
-        },
+        Runtime { inbox, state },
     )
 }
 pub(crate) struct Runtime {
     inbox: mpsc::Receiver<Request>,
     state: watch::Sender<Configuration>,
-    /// The committed document; the watch is its published copy.
-    document: Configuration,
 }
 impl Runtime {
     pub async fn run(
@@ -75,7 +68,7 @@ impl Runtime {
         Ok(())
     }
     async fn apply(&mut self, change: Change, storage: &dyn ConfigurationRepository) -> Result<()> {
-        let mut next = self.document.clone();
+        let mut next = self.state.borrow().clone();
         match change {
             Change::Settings(settings) => next.settings = settings,
             Change::SavePeer(trusted) => {
@@ -123,21 +116,18 @@ impl Runtime {
             Change::Targets(targets) => next.manual_targets = targets,
         }
         next.validate()?;
-        storage.save(next.clone()).await?;
+        storage.save(&next).await?;
         next.revision += 1;
         next.automatic_revisions
             .retain(|id, _| next.peers.contains_key(id));
+        let previous = self.state.borrow();
         for id in next.peers.keys() {
-            if next.auto_send_enabled(id) && !self.document.auto_send_enabled(id) {
+            if next.auto_send_enabled(id) && !previous.auto_send_enabled(id) {
                 next.automatic_revisions.insert(id.clone(), next.revision);
             }
         }
-        self.document = next;
-        self.publish();
+        drop(previous);
+        self.state.send_replace(next);
         Ok(())
-    }
-    /// The only projection of this runtime's state to observers.
-    fn publish(&self) {
-        self.state.publish(self.document.clone());
     }
 }

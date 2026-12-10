@@ -152,7 +152,7 @@ impl Running {
                 AppState::Running,
             );
             // These notifications are advisory; the snapshot is the recoverable source of truth.
-            let old = snapshots.borrow().clone();
+            let old = snapshots.borrow();
             if next.fault.as_ref().map(|f| &f.message) == old.fault.as_ref().map(|f| &f.message) {
                 next.fault = old.fault.clone();
             }
@@ -164,11 +164,9 @@ impl Running {
             if old.history_revision != next.history_revision {
                 let _ = events.send(Event::HistoryChanged);
             }
+            drop(old);
             snapshots.send_replace(next);
-            if !matches!(
-                network.status().state,
-                nooboard_network::ServiceState::Running
-            ) {
+            if !matches!(n.borrow().state, nooboard_network::ServiceState::Running) {
                 failure = Some(Error::Stopped);
                 break;
             }

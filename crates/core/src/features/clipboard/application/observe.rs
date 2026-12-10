@@ -10,20 +10,25 @@ impl Runtime {
         } else {
             self.config.current()
         };
-        if snapshot.revision <= self.observed {
+        if snapshot.revision <= self.view.current.revision {
             return Ok(());
         }
-        self.observed = snapshot.revision;
-        self.current = crate::CurrentClipboard::from_native(snapshot.clone(), None);
-        if let ReadState::Ready(Payload::Image(image)) = &snapshot.content {
-            self.pending_preview = Some((snapshot.revision, image.clone()));
-            self.start_preview();
-        }
-        if snapshot.origin == Origin::Application {
-            return Ok(());
-        }
-        if let ReadState::Ready(Payload::Text(text)) = snapshot.content {
-            self.activity(crate::ActivityKind::Copied, &text, None, None, None);
+        let revision = snapshot.revision;
+        let text = match &snapshot.content {
+            ReadState::Ready(Payload::Text(text)) if snapshot.origin != Origin::Application => {
+                Some(text.clone())
+            }
+            _ => None,
+        };
+        self.set_current(snapshot, None);
+        if let Some(text) = text {
+            self.activity(
+                crate::ActivityKind::Copied,
+                activity_summary(&text),
+                None,
+                None,
+                None,
+            );
             if let Err(e) = self.history.record(text.clone(), None, &config.settings) {
                 self.fault(&e);
             }
@@ -36,7 +41,7 @@ impl Runtime {
                 .filter(|id| {
                     self.ready
                         .get(id)
-                        .is_some_and(|baseline| snapshot.revision > baseline.clipboard_revision)
+                        .is_some_and(|baseline| revision > baseline.clipboard_revision)
                 })
                 .collect::<Vec<_>>();
                 if !targets.is_empty() {

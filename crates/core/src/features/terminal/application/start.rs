@@ -8,30 +8,9 @@ impl Runtime {
         reply: Reply<(RunId, Option<TerminalOutputSubscription>)>,
     ) {
         let prepared = || {
-            self.admit()?;
-            if cancellation.is_cancelled() {
-                return Err(cancelled());
-            }
-            let mut plan = StartPlan {
-                root: kind,
-                catalog: self.catalog.clone(),
-            };
-            let references = plan.references()?;
-            // Retain only the transitive frozen input; trust is queried live at handshake time.
-            plan.catalog
-                .ssh_targets
-                .retain(|id, _| references.contains(&TerminalConfigReference::SshTarget(*id)));
-            plan.catalog
-                .commands
-                .retain(|id, _| references.contains(&TerminalConfigReference::Command(*id)));
-            plan.catalog
-                .terminals
-                .retain(|id, _| references.contains(&TerminalConfigReference::Terminal(*id)));
-            plan.catalog
-                .tunnels
-                .retain(|id, _| references.contains(&TerminalConfigReference::Tunnel(*id)));
-            plan.catalog.trusted_hosts.clear();
-            Ok((plan, self.references.reserve(None, &references)))
+            self.admit_interaction(&cancellation)?;
+            let (plan, references) = self.catalog.freeze(kind)?;
+            Ok((plan, self.references.reserve(None, references)))
         };
         let (plan, reservation) = match prepared() {
             Ok(value) => value,
