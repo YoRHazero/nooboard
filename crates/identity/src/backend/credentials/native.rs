@@ -2,7 +2,7 @@ use crate::{Error as Failure, IdentityOptions, Result, backend::Material};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-pub(super) fn load(profile: &str, options: &IdentityOptions) -> Result<Material> {
+pub(in crate::backend) fn load(profile: &str, options: &IdentityOptions) -> Result<Material> {
     // Coordinate creation across processes using the same profile. No key material enters the lock.
     #[cfg(not(unix))]
     let directory = std::env::temp_dir().join("nooboard-identity-locks");

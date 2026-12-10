@@ -5,6 +5,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
 };
 use hkdf::Hkdf;
+use ring::rand::{SecureRandom, SystemRandom};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -12,14 +13,14 @@ impl Material {
     fn cipher(&self, context: &SecretContext) -> Result<XChaCha20Poly1305> {
         let derivation =
             Hkdf::<Sha256>::new(Some(b"nooboard.identity.local-secrets.v1"), &self.pkcs8);
-        let mut info = b"nooboard.identity.encryption-key.v1".to_vec();
-        info.extend_from_slice(&(context.purpose.len() as u64).to_be_bytes());
-        info.extend_from_slice(context.purpose.as_bytes());
+        let purpose = context.purpose.as_bytes();
+        let length = (purpose.len() as u64).to_be_bytes();
+        let info: [&[u8]; 3] = [b"nooboard.identity.encryption-key.v1", &length, purpose];
         let mut key = Zeroizing::new([0u8; 32]);
         derivation
-            .expand(&info, key.as_mut())
+            .expand_multi_info(&info, key.as_mut())
             .map_err(|_| Error::Encryption)?;
-        XChaCha20Poly1305::new_from_slice(key.as_ref()).map_err(|_| Error::Encryption)
+        Ok(XChaCha20Poly1305::new((&*key).into()))
     }
     pub(crate) fn seal(
         &self,
@@ -27,18 +28,16 @@ impl Material {
         plaintext: SecretBytes,
     ) -> Result<SealedSecret> {
         let mut nonce = [0u8; 24];
-        rustls::crypto::ring::default_provider()
-            .secure_random
+        SystemRandom::new()
             .fill(&mut nonce)
             .map_err(|_| Error::Encryption)?;
-        let aad = binding(&context);
         let ciphertext = self
             .cipher(&context)?
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
                     msg: plaintext.expose_secret(),
-                    aad: &aad,
+                    aad: &binding(&context),
                 },
             )
             .map_err(|_| Error::Encryption)?;
@@ -48,17 +47,18 @@ impl Material {
             ciphertext,
         })
     }
-    pub(crate) fn open(&self, context: SecretContext, sealed: SealedSecret) -> Result<SecretBytes> {
-        if sealed.version != 1 {
-            return Err(Error::UnsupportedVersion);
-        }
-        let aad = binding(&context);
+    pub(crate) fn open_v1(
+        &self,
+        context: SecretContext,
+        nonce: [u8; 24],
+        ciphertext: Vec<u8>,
+    ) -> Result<SecretBytes> {
         self.cipher(&context)?
             .decrypt(
-                XNonce::from_slice(&sealed.nonce),
+                XNonce::from_slice(&nonce),
                 Payload {
-                    msg: &sealed.ciphertext,
-                    aad: &aad,
+                    msg: &ciphertext,
+                    aad: &binding(&context),
                 },
             )
             .map(SecretBytes::new)

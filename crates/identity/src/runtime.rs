@@ -6,27 +6,17 @@ use std::sync::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+type AsyncReply<T> = oneshot::Sender<Result<T>>;
+
 pub(crate) enum Request {
-    Sign {
-        scheme: SignatureScheme,
-        message: Vec<u8>,
-        reply: oneshot::Sender<Result<Vec<u8>>>,
-    },
-    SignBlocking {
-        scheme: SignatureScheme,
-        message: Vec<u8>,
-        reply: std::sync::mpsc::SyncSender<Result<Vec<u8>>>,
-    },
-    Seal {
-        context: SecretContext,
-        plaintext: SecretBytes,
-        reply: oneshot::Sender<Result<SealedSecret>>,
-    },
-    Open {
-        context: SecretContext,
-        sealed: SealedSecret,
-        reply: oneshot::Sender<Result<SecretBytes>>,
-    },
+    Sign(SignatureScheme, Vec<u8>, AsyncReply<Vec<u8>>),
+    SignBlocking(
+        SignatureScheme,
+        Vec<u8>,
+        std::sync::mpsc::SyncSender<Result<Vec<u8>>>,
+    ),
+    Seal(SecretContext, SecretBytes, AsyncReply<SealedSecret>),
+    OpenV1(SecretContext, [u8; 24], Vec<u8>, AsyncReply<SecretBytes>),
     Wake,
 }
 pub(crate) struct Worker {
@@ -37,19 +27,19 @@ pub(crate) struct Worker {
     pub ready: oneshot::Sender<Result<watch::Receiver<IdentityStatus>>>,
 }
 impl Worker {
-    pub fn run(mut self) -> Result<()> {
+    pub fn run(mut self) {
         let material = match backend::load(self.config, &self.options) {
             Ok(material) => material,
             Err(error) => {
                 let _ = self.ready.send(Err(error));
-                return Err(error);
+                return;
             }
         };
         let public = match material.public() {
             Ok(public) => public,
             Err(error) => {
                 let _ = self.ready.send(Err(error));
-                return Err(error);
+                return;
             }
         };
         let (status, receiver) = watch::channel(IdentityStatus {
@@ -57,7 +47,7 @@ impl Worker {
             identity: public,
         });
         if self.ready.send(Ok(receiver)).is_err() {
-            return Ok(());
+            return;
         }
         struct Finished(watch::Sender<IdentityStatus>);
         impl Drop for Finished {
@@ -79,48 +69,43 @@ impl Worker {
             dispatch(&material, request);
         }
         self.requests.close();
-        // Drop queued plaintext and reply senders before publishing the final state.
+        // Drop visible queued requests before Stopped. A sender holding a permit can still enqueue.
         while self.requests.try_recv().is_ok() {}
         drop(material); // Erase owned key material before announcing final worker completion.
-        Ok(())
     }
 }
 fn dispatch(material: &Material, request: Request) {
     match request {
-        Request::Sign {
-            scheme,
-            message,
-            reply,
-        } => {
-            if !reply.is_closed() {
-                let _ = reply.send(material.sign(scheme, &message));
-            }
+        Request::Sign(scheme, message, reply) => {
+            reply_if_open(reply, || material.sign(scheme, &message))
         }
-        Request::SignBlocking {
-            scheme,
-            message,
-            reply,
-        } => {
+        Request::SignBlocking(scheme, message, reply) => {
             let _ = reply.send(material.sign(scheme, &message));
         }
-        Request::Seal {
-            context,
-            plaintext,
-            reply,
-        } => {
-            if !reply.is_closed() {
-                let _ = reply.send(material.seal(context, plaintext));
-            }
+        Request::Seal(context, plaintext, reply) => {
+            reply_if_open(reply, || material.seal(context, plaintext))
         }
-        Request::Open {
-            context,
-            sealed,
-            reply,
-        } => {
-            if !reply.is_closed() {
-                let _ = reply.send(material.open(context, sealed));
-            }
+        Request::OpenV1(context, nonce, ciphertext, reply) => {
+            reply_if_open(reply, || material.open_v1(context, nonce, ciphertext))
         }
         Request::Wake => {}
+    }
+}
+
+fn reply_if_open<T>(reply: AsyncReply<T>, compute: impl FnOnce() -> Result<T>) {
+    if !reply.is_closed() {
+        let _ = reply.send(compute());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_abandoned_async_request_skips_its_operation() {
+        let (reply, response) = oneshot::channel::<Result<()>>();
+        drop(response);
+        reply_if_open(reply, || panic!("abandoned operation ran"));
     }
 }

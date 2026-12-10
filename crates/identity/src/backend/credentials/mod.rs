@@ -1,20 +1,12 @@
-use crate::{Error as Failure, IdentityOptions, Result, backend::Material};
+use crate::{Result, backend::Material};
 #[cfg(feature = "native-credentials")]
 mod native;
 
-pub(super) fn load(profile: &str, options: &IdentityOptions) -> Result<Material> {
-    if profile.is_empty() || profile.len() > 256 || profile.chars().any(char::is_control) {
-        return Err(Failure::InvalidInput);
-    }
-    #[cfg(feature = "native-credentials")]
-    {
-        native::load(profile, options)
-    }
-    #[cfg(not(feature = "native-credentials"))]
-    {
-        let _ = options;
-        Err(Failure::UnsupportedStorage)
-    }
+#[cfg(feature = "native-credentials")]
+pub(super) use native::load;
+#[cfg(not(feature = "native-credentials"))]
+pub(super) fn load(_: &str, _: &crate::IdentityOptions) -> Result<Material> {
+    Err(crate::Error::UnsupportedStorage)
 }
 
 // Only a genuinely absent credential permits creation. Corruption, denied access and
@@ -28,21 +20,21 @@ fn load_or_create(
         return Material::from_secret(&secret);
     }
     let identity = Material::generate()?;
-    let secret = identity.export_secret();
-    write(&secret)?;
+    write(&identity.export_secret())?;
     Ok(identity)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     use zeroize::Zeroizing;
 
     #[test]
     fn denied_corrupt_or_unsaved_credentials_never_fall_back_to_a_new_identity() {
         assert!(matches!(
-            load_or_create(|| Err(Failure::Credentials), |_| panic!("must not write")),
-            Err(Failure::Credentials)
+            load_or_create(|| Err(Error::Credentials), |_| panic!("must not write")),
+            Err(Error::Credentials)
         ));
         assert!(
             load_or_create(
@@ -52,8 +44,8 @@ mod tests {
             .is_err()
         );
         assert!(matches!(
-            load_or_create(|| Ok(None), |_| Err(Failure::Credentials)),
-            Err(Failure::Credentials)
+            load_or_create(|| Ok(None), |_| Err(Error::Credentials)),
+            Err(Error::Credentials)
         ));
     }
 }

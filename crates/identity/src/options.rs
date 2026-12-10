@@ -30,7 +30,7 @@ impl IdentityOptions {
         Ok(options)
     }
     pub(crate) fn validate(&self) -> Result<()> {
-        if self.queue_capacity > tokio::sync::Semaphore::MAX_PERMITS {
+        if !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&self.queue_capacity) {
             return Err(Error::InvalidInput);
         }
         for duration in [
@@ -44,7 +44,6 @@ impl IdentityOptions {
             }
         }
         for capacity in [
-            self.queue_capacity,
             self.max_secret_bytes,
             self.max_signing_bytes,
             self.max_context_bytes,

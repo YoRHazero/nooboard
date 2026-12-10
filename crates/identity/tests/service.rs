@@ -75,17 +75,79 @@ async fn ciphertext_is_randomized_and_bound_to_identity_purpose_and_associated_d
     owner.shutdown().await.unwrap();
 }
 
-#[cfg(not(feature = "native-credentials"))]
 #[tokio::test]
-async fn disabling_native_credentials_never_silently_generates_an_ephemeral_identity() {
-    let error = IdentityService::start(
-        IdentityConfig::System {
-            profile: "not-opened-by-this-test".into(),
+async fn stopped_requests_preserve_validation_priority() {
+    let (mut owner, identity) = IdentityService::start(
+        IdentityConfig::Ephemeral,
+        IdentityOptions {
+            max_signing_bytes: 1,
+            ..Default::default()
         },
-        Default::default(),
     )
     .await
-    .err()
     .unwrap();
-    assert_eq!(error, Error::UnsupportedStorage);
+    let scheme = identity.public_identity().signature_schemes[0];
+    owner.shutdown().await.unwrap();
+
+    assert_eq!(
+        identity.sign(scheme, vec![0; 2]).await.unwrap_err(),
+        Error::InvalidInput
+    );
+    assert_eq!(
+        identity.sign_blocking(scheme, &[0; 2]).unwrap_err(),
+        Error::Stopped
+    );
+    let mut sealed = SealedSecret {
+        version: 2,
+        nonce: [0; 24],
+        ciphertext: Vec::new(),
+    };
+    let invalid_context = SecretContext {
+        purpose: String::new(),
+        associated_data: Vec::new(),
+    };
+    assert_eq!(
+        identity
+            .open(invalid_context, sealed.clone())
+            .await
+            .unwrap_err(),
+        Error::InvalidInput
+    );
+    assert_eq!(
+        identity
+            .open(context("v1"), sealed.clone())
+            .await
+            .unwrap_err(),
+        Error::UnsupportedVersion
+    );
+    sealed.version = 1;
+    assert_eq!(
+        identity
+            .open(context("v1"), sealed.clone())
+            .await
+            .unwrap_err(),
+        Error::InvalidInput
+    );
+    sealed.ciphertext.resize(16, 0);
+    assert_eq!(
+        identity.open(context("v1"), sealed).await.unwrap_err(),
+        Error::Stopped
+    );
+}
+
+#[tokio::test]
+async fn system_profile_is_validated_before_storage_selection() {
+    for profile in [String::new(), "a\nb".to_owned(), "a".repeat(257)] {
+        let result =
+            IdentityService::start(IdentityConfig::System { profile }, Default::default()).await;
+        assert_eq!(result.err().unwrap(), Error::InvalidInput);
+    }
+    #[cfg(not(feature = "native-credentials"))]
+    {
+        let config = IdentityConfig::System {
+            profile: "valid-profile".into(),
+        };
+        let result = IdentityService::start(config, Default::default()).await;
+        assert_eq!(result.err().unwrap(), Error::UnsupportedStorage);
+    }
 }

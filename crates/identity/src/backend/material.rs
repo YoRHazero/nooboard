@@ -36,13 +36,10 @@ impl Material {
     }
     fn new(certificate: Vec<u8>, pkcs8: Vec<u8>) -> Result<Self> {
         let pkcs8 = Zeroizing::new(pkcs8);
-        let provider = rustls::crypto::ring::default_provider();
-        let certified = CertifiedKey::from_der(
-            vec![CertificateDer::from(certificate.clone())],
-            PrivatePkcs8KeyDer::from(pkcs8.to_vec()).into(),
-            &provider,
-        )
-        .map_err(|_| Error::InvalidIdentity)?;
+        let der = PrivatePkcs8KeyDer::from(pkcs8.as_slice()).into();
+        let key = rustls::crypto::ring::sign::any_supported_type(&der)
+            .map_err(|_| Error::InvalidIdentity)?;
+        let certified = CertifiedKey::new(vec![CertificateDer::from(certificate.clone())], key);
         certified.keys_match().map_err(|_| Error::InvalidIdentity)?;
         Ok(Self {
             certificate,
@@ -92,15 +89,15 @@ impl Material {
     }
     #[cfg(any(feature = "native-credentials", test))]
     pub(crate) fn from_secret(secret: &[u8]) -> Result<Self> {
-        if secret.len() < 5 || secret.len() > 8192 {
+        let (length, body) = secret
+            .split_first_chunk::<4>()
+            .ok_or(Error::InvalidIdentity)?;
+        let size = u32::from_be_bytes(*length) as usize;
+        if secret.len() > 8192 || !(1..body.len()).contains(&size) {
             return Err(Error::InvalidIdentity);
         }
-        let size = u32::from_be_bytes(secret[..4].try_into().map_err(|_| Error::InvalidIdentity)?)
-            as usize;
-        if size == 0 || size >= secret.len() - 4 {
-            return Err(Error::InvalidIdentity);
-        }
-        Self::new(secret[4..4 + size].to_vec(), secret[4 + size..].to_vec())
+        let (certificate, pkcs8) = body.split_at(size);
+        Self::new(certificate.to_vec(), pkcs8.to_vec())
     }
 }
 
@@ -151,7 +148,7 @@ mod tests {
         assert_eq!(restored.public().unwrap(), public);
         assert_eq!(
             restored
-                .open(binding.clone(), sealed.clone())
+                .open_v1(binding.clone(), sealed.nonce, sealed.ciphertext.clone())
                 .unwrap()
                 .expose_secret(),
             b"retained secret"
@@ -168,8 +165,38 @@ mod tests {
         .unwrap();
         assert_eq!(material.public().unwrap().id, public.id);
         assert_eq!(
-            material.open(binding, sealed).unwrap().expose_secret(),
+            material
+                .open_v1(binding, sealed.nonce, sealed.ciphertext)
+                .unwrap()
+                .expose_secret(),
             b"retained secret"
         );
+    }
+
+    #[test]
+    fn opens_a_fixed_v1_envelope_with_its_original_pkcs8_bytes() {
+        // Synthetic P-384 PKCS#8. The vector uses RFC 5869 and the persisted v1 field encoding.
+        let pkcs8 = hex::decode(concat!(
+            "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201",
+            "01043010d88b288f2ed2abdb105f588d4106679798261d01ecbcd52bfd98482c",
+            "fcfa415bf6ea8029512ae6a23117512e0fad74a164036200043830445e71f6b9",
+            "144af6ab41e4aa824b32a7274cfd8e26af6a53d4f3a44b1b876d65eebb9624a4",
+            "d95a6217465b4761f7b4e05bd6b80f9bda28510a7ca2df1231f12a12025c8c9a",
+            "150446fd419be8d2de3e6ad1d6b86ac81d23d92ee9c210a6d1",
+        ))
+        .unwrap();
+        let key = rcgen::KeyPair::try_from(pkcs8.as_slice()).unwrap();
+        let certificate = rcgen::CertificateParams::default()
+            .self_signed(&key)
+            .unwrap();
+        let material = Material::new(certificate.der().to_vec(), pkcs8).unwrap();
+        let context = SecretContext {
+            purpose: "fixture.v1".into(),
+            associated_data: b"record\0field".to_vec(),
+        };
+        let ciphertext =
+            hex::decode("b55492b66d713b5c54dd86f33c1a5691291ccb421a8e4b0a38e55e54d161").unwrap();
+        let plaintext = material.open_v1(context, [0x42; 24], ciphertext).unwrap();
+        assert_eq!(plaintext.expose_secret(), b"legacy fixture");
     }
 }
