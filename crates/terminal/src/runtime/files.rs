@@ -127,13 +127,27 @@ impl Manager {
         for waiter in file.waiters {
             let _ = waiter.send(Ok(()));
         }
-        self.children_changed(RunId::Terminal(owner));
+        self.advance_stop(RunId::Terminal(owner));
     }
-    fn short(
+    pub(super) fn short<T: Send + 'static, F: Future<Output = Result<T>> + Send + 'static>(
         &mut self,
         owner: TerminalRunId,
-    ) -> Result<(u64, CancellationToken, Arc<backend::ssh::Connection>)> {
-        let connection = self.file_connection(owner)?;
+        reply: Reply<T>,
+        operation: impl FnOnce(
+            Arc<backend::ssh::Connection>,
+            TerminalServiceOptions,
+            CancellationToken,
+        ) -> F
+        + Send
+        + 'static,
+    ) {
+        let connection = match self.file_connection(owner) {
+            Ok(connection) => connection,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
         self.sequence += 1;
         let id = self.sequence;
         let stop = CancellationToken::new();
@@ -144,7 +158,14 @@ impl Manager {
                 stop: stop.clone(),
             },
         );
-        Ok((id, stop, connection))
+        let tx = self.tx.clone();
+        let options = self.options.clone();
+        let task = self.tasks.spawn(async move {
+            let result = operation(connection, options, stop).await;
+            let _ = reply.send(result);
+            let _ = tx.send(DriverEvent::ShortFinished(id));
+        });
+        self.owners.insert(task.id(), TaskOwner::Short(id));
     }
     pub(super) fn list(
         &mut self,
@@ -153,61 +174,17 @@ impl Manager {
         cancel: CancellationToken,
         reply: Reply<RemoteDirectoryListing>,
     ) {
-        let (id, stop, connection) = match self.short(owner) {
-            Ok(values) => values,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
+        self.short(owner, reply, move |connection, options, stop| async move {
+            let operation = backend::files::list(connection, options, path, stop.clone());
+            tokio::pin!(operation);
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    stop.cancel();
+                    operation.await
+                }
+                result = &mut operation => result,
             }
-        };
-        let options = self.options.clone();
-        let tx = self.tx.clone();
-        let task=self.tasks.spawn(async move{
-            let operation=backend::files::list(connection,options,path,stop.clone());tokio::pin!(operation);
-            let result=tokio::select!{biased;_=cancel.cancelled()=>{stop.cancel();operation.await},result=&mut operation=>result};
-            let _=reply.send(result);let _=tx.send(DriverEvent::ShortFinished(id));
         });
-        self.owners.insert(task.id(), TaskOwner::Short(id));
-    }
-    pub(super) fn mkdir(&mut self, owner: TerminalRunId, path: RemotePath, reply: Reply<()>) {
-        let (id, stop, connection) = match self.short(owner) {
-            Ok(values) => values,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
-        let options = self.options.clone();
-        let tx = self.tx.clone();
-        let task = self.tasks.spawn(async move {
-            let result = backend::files::mkdir(connection, options, path, stop).await;
-            let _ = reply.send(result);
-            let _ = tx.send(DriverEvent::ShortFinished(id));
-        });
-        self.owners.insert(task.id(), TaskOwner::Short(id));
-    }
-    pub(super) fn rename(
-        &mut self,
-        owner: TerminalRunId,
-        source: RemotePath,
-        destination: RemotePath,
-        reply: Reply<()>,
-    ) {
-        let (id, stop, connection) = match self.short(owner) {
-            Ok(values) => values,
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
-        let options = self.options.clone();
-        let tx = self.tx.clone();
-        let task = self.tasks.spawn(async move {
-            let result =
-                backend::files::rename(connection, options, source, destination, stop).await;
-            let _ = reply.send(result);
-            let _ = tx.send(DriverEvent::ShortFinished(id));
-        });
-        self.owners.insert(task.id(), TaskOwner::Short(id));
     }
 }

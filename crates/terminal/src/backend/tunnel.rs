@@ -146,44 +146,27 @@ pub(super) async fn run(
     let flow_stop = context.stop.child_token();
     let mut flows = JoinSet::new();
     let result = async {
-        match forward {
-            TunnelForwardConfig::Local { listen, destination } => {
+        match &forward {
+            TunnelForwardConfig::Local { listen, .. } | TunnelForwardConfig::Dynamic { listen } => {
+                let (destination, bind_timeout) = if let TunnelForwardConfig::Local { destination, .. } = &forward {
+                    (Some(destination), "forward listener timed out")
+                } else {
+                    (None, "dynamic listener timed out")
+                };
                 let listener = timeout(
                     context.options.io.connect_timeout,
                     TcpListener::bind((listen.host.as_str(), listen.port)),
-                ).await.map_err(|_| ssh::error("forward listener timed out"))??;
+                ).await.map_err(|_| ssh::error(bind_timeout))??;
                 context.event(DriverEvent::Started { id: context.id, connection: Some(connection.clone()) });
                 loop {
                     tokio::select! {
                         biased;
                         _ = context.stop.cancelled() => break,
-                        _ = connection.ended.cancelled() => return Err(ssh::lost()),
+                        _ = connection.closed() => return Err(ssh::lost()),
                         accepted = listener.accept() => {
                             let (stream, _) = accepted?;
                             flows.spawn(forward_local(
-                                stream, connection.clone(), Some(destination.clone()),
-                                context.options.clone(), flow_stop.clone(),
-                            ));
-                        }
-                        _ = flows.join_next(), if !flows.is_empty() => {},
-                    }
-                }
-            }
-            TunnelForwardConfig::Dynamic { listen } => {
-                let listener = timeout(
-                    context.options.io.connect_timeout,
-                    TcpListener::bind((listen.host.as_str(), listen.port)),
-                ).await.map_err(|_| ssh::error("dynamic listener timed out"))??;
-                context.event(DriverEvent::Started { id: context.id, connection: Some(connection.clone()) });
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = context.stop.cancelled() => break,
-                        _ = connection.ended.cancelled() => return Err(ssh::lost()),
-                        accepted = listener.accept() => {
-                            let (stream, _) = accepted?;
-                            flows.spawn(forward_local(
-                                stream, connection.clone(), None,
+                                stream, connection.clone(), destination.cloned(),
                                 context.options.clone(), flow_stop.clone(),
                             ));
                         }
@@ -201,7 +184,7 @@ pub(super) async fn run(
                     tokio::select! {
                         biased;
                         _ = context.stop.cancelled() => break,
-                        _ = connection.ended.cancelled() => return Err(ssh::lost()),
+                        _ = connection.closed() => return Err(ssh::lost()),
                         incoming = incoming_rx.recv() => {
                             let Some(incoming) = incoming else { return Err(ssh::lost()); };
                             if incoming.port != listen.port as u32 {

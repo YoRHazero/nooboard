@@ -79,9 +79,9 @@ impl Sftp {
     ) -> Result<T> {
         self.raw_call(future).await.map_err(map_error)
     }
-    async fn metadata(&self, path: &RemotePath) -> Result<Option<FileAttributes>> {
+    async fn entry_kind(&self, path: &RemotePath) -> Result<Option<RemoteEntryKind>> {
         match self.raw_call(self.raw.lstat(path.as_str())).await {
-            Ok(attrs) => Ok(Some(attrs.attrs)),
+            Ok(attrs) => Ok(Some(kind(&attrs.attrs))),
             Err(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(None),
             Err(error) => Err(remote_error(map_error(error), path)),
         }
@@ -101,7 +101,7 @@ impl Sftp {
                     Ok(batch) => {
                         for file in batch.files {
                             if file.filename != "." && file.filename != ".." {
-                                path.join(&file.filename)?;
+                                RemotePath::validate_entry_name(&file.filename)?;
                                 entries.push(file);
                             }
                         }
@@ -123,7 +123,7 @@ impl Sftp {
         target: &RemotePath,
         policy: FileConflictPolicy,
     ) -> Result<bool> {
-        let existing = self.metadata(target).await?.map(|a| kind(&a));
+        let existing = self.entry_kind(target).await?;
         if skip_or_fail(existing, false, policy).map_err(|e| remote_error(e, target))? {
             return Ok(false);
         }
@@ -169,7 +169,7 @@ impl Sftp {
                 target,
             )),
             Err(error) => {
-                if self.metadata(target).await?.is_some() && policy == FileConflictPolicy::Skip {
+                if self.entry_kind(target).await?.is_some() && policy == FileConflictPolicy::Skip {
                     return Ok(false);
                 }
                 Err(remote_error(map_error(error), target))
@@ -177,10 +177,10 @@ impl Sftp {
         }
     }
 }
-pub(crate) async fn session(
-    connection: &Arc<ssh::Connection>,
+async fn session<'a>(
+    connection: &'a ssh::Connection,
     options: &TerminalServiceOptions,
-) -> Result<Arc<Sftp>> {
+) -> Result<&'a Sftp> {
     connection
         .sftp
         .get_or_try_init(|| async {
@@ -204,17 +204,16 @@ pub(crate) async fn session(
                     TerminalError::new(TerminalErrorKind::Other, "SFTP initialization timed out")
                 })?
                 .map_err(map_error)?;
-            Ok(Arc::new(Sftp {
+            Ok(Sftp {
                 raw,
                 atomic_replace: version
                     .extensions
                     .get("posix-rename@openssh.com")
                     .is_some_and(|v| v == "1"),
                 timeout: duration,
-            }))
+            })
         })
         .await
-        .cloned()
 }
 pub(crate) async fn list(
     connection: Arc<ssh::Connection>,
@@ -260,7 +259,7 @@ pub(crate) async fn mkdir(
 ) -> Result<()> {
     let sftp = session(&connection, &options).await?;
     check(&stop)?;
-    if sftp.metadata(&path).await?.is_some() {
+    if sftp.entry_kind(&path).await?.is_some() {
         return Err(remote_error(
             TerminalError::new(TerminalErrorKind::Conflict, "path already exists"),
             &path,
@@ -280,7 +279,7 @@ pub(crate) async fn rename(
 ) -> Result<()> {
     let sftp = session(&connection, &options).await?;
     check(&stop)?;
-    if sftp.metadata(&destination).await?.is_some() {
+    if sftp.entry_kind(&destination).await?.is_some() {
         return Err(remote_error(
             TerminalError::new(TerminalErrorKind::Conflict, "destination already exists"),
             &destination,
@@ -374,18 +373,18 @@ pub(crate) struct FileCompletion {
     pub progress: FileOperationProgress,
     pub cleanup_issues: Vec<FileCleanupIssue>,
 }
-struct Runner {
-    sftp: Arc<Sftp>,
+struct Runner<'a> {
+    sftp: &'a Sftp,
     id: FileOperationRunId,
     stop: CancellationToken,
     options: TerminalServiceOptions,
     events: mpsc::UnboundedSender<DriverEvent>,
     progress: FileOperationProgress,
     temporary: Vec<FileOperationPath>,
-    uncertain_temps: Vec<FileCleanupIssue>,
+    uncertain_temp: Option<FileCleanupIssue>,
     last_progress: Option<tokio::time::Instant>,
 }
-impl Runner {
+impl Runner<'_> {
     fn progress(&mut self) {
         if self
             .last_progress
@@ -406,10 +405,7 @@ impl Runner {
     ) -> Result<()> {
         check(&self.stop)?;
         if skip_or_fail(
-            self.sftp
-                .metadata(&item.remote_path)
-                .await?
-                .map(|a| kind(&a)),
+            self.sftp.entry_kind(&item.remote_path).await?,
             false,
             policy,
         )
@@ -448,7 +444,7 @@ impl Runner {
             Ok(opened) => opened.handle,
             Err(error) => {
                 if uncertain(&error) {
-                    self.uncertain_temps.push(FileCleanupIssue {
+                    self.uncertain_temp = Some(FileCleanupIssue {
                         path: FileOperationPath::Remote(temp.clone()),
                         error: TerminalError::new(
                             TerminalErrorKind::Other,
@@ -496,16 +492,21 @@ impl Runner {
         }
         Ok(())
     }
+    async fn skip_local_file(&mut self, path: &Path, policy: FileConflictPolicy) -> Result<bool> {
+        let skip = skip_or_fail(local_kind(path).await?, false, policy)
+            .map_err(|e| local_error(e, path))?;
+        if skip {
+            self.progress.skipped_entries += 1;
+        }
+        Ok(skip)
+    }
     async fn download_file(
         &mut self,
         item: &FileTransferItem,
         policy: FileConflictPolicy,
     ) -> Result<()> {
         check(&self.stop)?;
-        if skip_or_fail(local_kind(&item.local_path).await?, false, policy)
-            .map_err(|error| local_error(error, &item.local_path))?
-        {
-            self.progress.skipped_entries += 1;
+        if self.skip_local_file(&item.local_path, policy).await? {
             return Ok(());
         }
         let parent = item
@@ -565,10 +566,7 @@ impl Runner {
         result.map_err(|e| remote_error(e, &item.remote_path))?;
         close?;
         check(&self.stop)?;
-        if skip_or_fail(local_kind(&item.local_path).await?, false, policy)
-            .map_err(|error| local_error(error, &item.local_path))?
-        {
-            self.progress.skipped_entries += 1;
+        if self.skip_local_file(&item.local_path, policy).await? {
             return Ok(());
         }
         if policy == FileConflictPolicy::Overwrite {
@@ -614,10 +612,7 @@ impl Runner {
             let source_kind = if upload {
                 local_kind(&item.local_path).await?
             } else {
-                self.sftp
-                    .metadata(&item.remote_path)
-                    .await?
-                    .map(|a| kind(&a))
+                self.sftp.entry_kind(&item.remote_path).await?
             };
             match source_kind {
                 Some(RemoteEntryKind::File) => {
@@ -629,10 +624,7 @@ impl Runner {
                 }
                 Some(RemoteEntryKind::Directory) => {
                     let dest = if upload {
-                        self.sftp
-                            .metadata(&item.remote_path)
-                            .await?
-                            .map(|a| kind(&a))
+                        self.sftp.entry_kind(&item.remote_path).await?
                     } else {
                         local_kind(&item.local_path).await?
                     };
@@ -688,22 +680,15 @@ impl Runner {
                         }
                     }
                 }
-                None => {
-                    let e = TerminalError::new(
-                        TerminalErrorKind::PathNotFound,
-                        "source does not exist",
-                    );
-                    return Err(if upload {
-                        local_error(e, &item.local_path)
+                other => {
+                    let e = if other.is_none() {
+                        TerminalError::new(TerminalErrorKind::PathNotFound, "source does not exist")
                     } else {
-                        remote_error(e, &item.remote_path)
-                    });
-                }
-                _ => {
-                    let e = TerminalError::new(
-                        TerminalErrorKind::Unsupported,
-                        "symbolic links and special files cannot be transferred",
-                    );
+                        TerminalError::new(
+                            TerminalErrorKind::Unsupported,
+                            "symbolic links and special files cannot be transferred",
+                        )
+                    };
                     return Err(if upload {
                         local_error(e, &item.local_path)
                     } else {
@@ -725,7 +710,7 @@ impl Runner {
                     .await
                     .map_err(|e| remote_error(e, &path))?;
             } else {
-                let attrs = self.sftp.metadata(&path).await?.ok_or_else(|| {
+                let entry_kind = self.sftp.entry_kind(&path).await?.ok_or_else(|| {
                     remote_error(
                         TerminalError::new(
                             TerminalErrorKind::PathNotFound,
@@ -734,7 +719,7 @@ impl Runner {
                         &path,
                     )
                 })?;
-                if kind(&attrs) == RemoteEntryKind::Directory {
+                if entry_kind == RemoteEntryKind::Directory {
                     let entries = self.sftp.entries(&path, &self.stop).await?;
                     stack.push((path.clone(), true));
                     for entry in entries {
@@ -753,7 +738,7 @@ impl Runner {
         Ok(())
     }
     async fn cleanup(&mut self) -> Vec<FileCleanupIssue> {
-        let mut issues = std::mem::take(&mut self.uncertain_temps);
+        let mut issues: Vec<_> = self.uncertain_temp.take().into_iter().collect();
         for path in std::mem::take(&mut self.temporary) {
             let result = match &path {
                 FileOperationPath::Local(p) => match tokio::fs::remove_file(p).await {
@@ -805,7 +790,7 @@ pub(crate) async fn run(
         events,
         progress: Default::default(),
         temporary: vec![],
-        uncertain_temps: vec![],
+        uncertain_temp: None,
         last_progress: None,
     };
     let result = match spec {

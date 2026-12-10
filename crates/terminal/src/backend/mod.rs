@@ -17,6 +17,13 @@ pub(crate) enum Input {
     Write(Vec<u8>, Reply<()>),
     Resize(TerminalSize, Reply<()>),
 }
+impl Input {
+    pub fn into_reply(self) -> Reply<()> {
+        match self {
+            Self::Write(_, reply) | Self::Resize(_, reply) => reply,
+        }
+    }
+}
 /// What a local or SSH driver runs in its PTY.
 pub(crate) enum Program {
     /// The user's interactive login shell, as a terminal tab runs it.
@@ -88,12 +95,14 @@ pub(crate) struct Context {
 }
 pub(crate) struct OutputSink {
     pub buffer: Arc<OutputBuffer>,
-    filter: Mutex<Option<ReadyFilter>>,
-    ready_sent: std::sync::atomic::AtomicBool,
+    processing: Mutex<OutputProcessing>,
     id: RunId,
     events: mpsc::UnboundedSender<DriverEvent>,
-    auto_inputs: Mutex<crate::auto_input::AutoInputs>,
     auto_input: mpsc::UnboundedSender<SecretString>,
+}
+struct OutputProcessing {
+    filter: Option<ReadyFilter>,
+    auto_inputs: crate::auto_input::AutoInputs,
 }
 impl OutputSink {
     pub fn new(
@@ -105,29 +114,25 @@ impl OutputSink {
     ) -> Arc<Self> {
         Arc::new(Self {
             buffer,
-            filter: Mutex::new(command.then(ReadyFilter::default)),
-            ready_sent: std::sync::atomic::AtomicBool::new(false),
+            processing: Mutex::new(OutputProcessing {
+                filter: command.then(ReadyFilter::default),
+                auto_inputs: Default::default(),
+            }),
             id,
             events,
-            auto_inputs: Mutex::new(Default::default()),
             auto_input,
         })
     }
     pub fn push(&self, data: &[u8]) {
         // Match the original output, including lines hidden by ReadyFilter.
-        let mut auto_inputs = self.auto_inputs.lock().unwrap();
-        for value in auto_inputs.feed(data) {
+        let mut processing = self.processing.lock().unwrap();
+        for value in processing.auto_inputs.feed(data) {
             let _ = self.auto_input.send(value);
         }
-        let mut filter = self.filter.lock().unwrap();
-        if let Some(filter) = filter.as_mut() {
+        if let Some(filter) = &mut processing.filter {
             let (bytes, ready) = filter.feed(data);
             self.buffer.push(&bytes);
-            if ready
-                && !self
-                    .ready_sent
-                    .swap(true, std::sync::atomic::Ordering::AcqRel)
-            {
+            if ready {
                 let _ = self.events.send(DriverEvent::Ready(self.id));
             }
         } else {
@@ -135,13 +140,13 @@ impl OutputSink {
         }
     }
     pub fn finish(&self) {
-        if let Some(filter) = self.filter.lock().unwrap().as_mut() {
+        if let Some(filter) = self.processing.lock().unwrap().filter.as_mut() {
             self.buffer.push(&filter.finish());
         }
         self.buffer.close();
     }
     pub fn set_auto_inputs(&self, rules: Vec<CommandAutoInput>) {
-        *self.auto_inputs.lock().unwrap() = crate::auto_input::AutoInputs::new(rules);
+        self.processing.lock().unwrap().auto_inputs = crate::auto_input::AutoInputs::new(rules);
     }
 }
 impl Context {

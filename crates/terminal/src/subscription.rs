@@ -7,10 +7,9 @@ use tokio::sync::{mpsc, watch};
 
 pub(crate) struct Shared {
     pub(crate) view: Mutex<View>,
-    changed: watch::Sender<Option<TerminalSnapshot>>,
 }
 pub(crate) struct View {
-    pub(crate) snapshot: TerminalSnapshot,
+    snapshots: watch::Sender<Option<TerminalSnapshot>>,
     pub(crate) options: TerminalServiceOptions,
     subscribers: Vec<Subscriber>,
 }
@@ -25,7 +24,6 @@ pub struct TerminalSubscription {
 }
 pub struct TerminalSnapshotStream {
     rx: watch::Receiver<Option<TerminalSnapshot>>,
-    done: bool,
 }
 pub struct TerminalEventStream {
     rx: mpsc::Receiver<TerminalEvent>,
@@ -34,32 +32,29 @@ pub struct TerminalEventStream {
 }
 impl Shared {
     pub(crate) fn new(options: TerminalServiceOptions) -> Arc<Self> {
-        let snapshot = TerminalSnapshot::default();
-        let (changed, _) = watch::channel(Some(snapshot.clone()));
+        let (snapshots, _) = watch::channel(Some(TerminalSnapshot::default()));
         Arc::new(Self {
             view: Mutex::new(View {
-                snapshot,
+                snapshots,
                 options,
                 subscribers: vec![],
             }),
-            changed,
         })
     }
     pub(crate) fn subscribe(&self) -> TerminalSubscription {
         let mut view = self.view.lock().unwrap();
         let (tx, rx) = mpsc::channel(view.options.event_buffer_capacity);
         let lagged = Arc::new(AtomicBool::new(false));
-        if self.changed.borrow().is_some() {
+        if view.snapshots.borrow().is_some() {
             view.subscribers.push(Subscriber {
                 tx,
                 lagged: lagged.clone(),
             });
         }
         TerminalSubscription {
-            initial_snapshot: view.snapshot.clone(),
+            initial_snapshot: view.snapshot(),
             snapshots: TerminalSnapshotStream {
-                rx: self.changed.subscribe(),
-                done: false,
+                rx: view.snapshots.subscribe(),
             },
             events: TerminalEventStream {
                 rx,
@@ -70,8 +65,7 @@ impl Shared {
     }
     pub(crate) fn publish(&self, snapshot: TerminalSnapshot, events: Vec<TerminalEvent>) {
         let mut view = self.view.lock().unwrap();
-        view.snapshot = snapshot.clone();
-        self.changed.send_replace(Some(snapshot));
+        view.snapshots.send_replace(Some(snapshot));
         for event in events {
             view.subscribers
                 .retain(|subscriber| match subscriber.tx.try_send(event.clone()) {
@@ -87,23 +81,21 @@ impl Shared {
     pub(crate) fn close(&self) {
         let mut view = self.view.lock().unwrap();
         view.subscribers.clear();
-        self.changed.send_replace(None);
+        view.snapshots.send_replace(None);
+    }
+}
+impl View {
+    pub(crate) fn snapshot(&self) -> TerminalSnapshot {
+        // The manager closes subscriptions after publishing the empty final snapshot.
+        self.snapshots.borrow().clone().unwrap_or_default()
     }
 }
 impl TerminalSnapshotStream {
     pub async fn next(&mut self) -> Option<TerminalSnapshot> {
-        if self.done {
-            return None;
-        }
         if self.rx.borrow().is_none() || self.rx.changed().await.is_err() {
-            self.done = true;
             return None;
         }
-        let next = self.rx.borrow_and_update().clone();
-        if next.is_none() {
-            self.done = true;
-        }
-        next
+        self.rx.borrow_and_update().clone()
     }
 }
 impl TerminalEventStream {

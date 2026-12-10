@@ -22,8 +22,11 @@ pub struct TerminalServiceDependencies {
 pub struct TerminalService {
     terminal: Terminal,
     owner_stop: CancellationToken,
-    task: Option<JoinHandle<()>>,
-    manager_failure: Option<TerminalShutdownError>,
+    task: ManagerTask,
+}
+enum ManagerTask {
+    Running(JoinHandle<()>),
+    Joined(std::result::Result<(), TerminalShutdownError>),
 }
 #[derive(Clone)]
 pub struct Terminal {
@@ -68,20 +71,21 @@ impl TerminalService {
         Ok(Self {
             terminal: Terminal { requests, shared },
             owner_stop,
-            task: Some(task),
-            manager_failure: None,
+            task: ManagerTask::Running(task),
         })
     }
     pub fn handle(&self) -> Terminal {
         self.terminal.clone()
     }
     pub async fn shutdown(&mut self) -> std::result::Result<(), TerminalShutdownError> {
-        if let Some(error) = &self.manager_failure {
-            return Err(error.clone());
-        }
-        if self.task.is_none() {
-            return Ok(());
-        }
+        let task = match &mut self.task {
+            ManagerTask::Running(task) => task,
+            ManagerTask::Joined(result) => return result.clone(),
+        };
+        let failure = |error| TerminalShutdownError {
+            pending_runs: self.terminal.snapshot().active_ids(),
+            errors: vec![error],
+        };
         let duration = self
             .terminal
             .shared
@@ -92,60 +96,47 @@ impl TerminalService {
             .stop
             .shutdown_timeout;
         let deadline = tokio::time::Instant::now() + duration;
-        let operation = self.terminal.call(|reply| Request::Shutdown(Some(reply)));
-        let failure = match tokio::time::timeout_at(deadline, operation).await {
-            Ok(Ok(())) => None,
-            Ok(Err(error)) if self.terminal.snapshot().is_empty() => {
-                let _ = error;
-                None
+        let operation = self.terminal.call(Request::Shutdown);
+        match tokio::time::timeout_at(deadline, operation).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) if self.terminal.snapshot().is_empty() => {}
+            Ok(Err(error)) => return Err(failure(error)),
+            Err(_) => {
+                return Err(failure(TerminalError::new(
+                    TerminalErrorKind::StopTimedOut,
+                    "terminal service shutdown exceeded its budget",
+                )));
             }
-            Ok(Err(error)) => Some(error),
-            Err(_) => Some(TerminalError::new(
-                TerminalErrorKind::StopTimedOut,
-                "terminal service shutdown exceeded its budget",
-            )),
+        }
+        let result = match tokio::time::timeout_at(deadline, task).await {
+            Ok(joined) => joined.map_err(|error| {
+                failure(TerminalError::new(
+                    TerminalErrorKind::StopFailed,
+                    error.to_string(),
+                ))
+            }),
+            Err(_) => {
+                return Err(failure(TerminalError::new(
+                    TerminalErrorKind::StopTimedOut,
+                    "terminal supervision has not finished",
+                )));
+            }
         };
-        if let Some(error) = failure {
-            return Err(TerminalShutdownError {
-                pending_runs: self.terminal.snapshot().active_ids(),
-                errors: vec![error],
-            });
-        }
-        if let Some(task) = self.task.as_mut() {
-            match tokio::time::timeout_at(deadline, task).await {
-                Ok(Ok(())) => {
-                    self.task.take();
-                }
-                Ok(Err(error)) => {
-                    self.task.take();
-                    let error = TerminalShutdownError {
-                        pending_runs: self.terminal.snapshot().active_ids(),
-                        errors: vec![TerminalError::new(
-                            TerminalErrorKind::StopFailed,
-                            error.to_string(),
-                        )],
-                    };
-                    self.manager_failure = Some(error.clone());
-                    return Err(error);
-                }
-                Err(_) => {
-                    return Err(TerminalShutdownError {
-                        pending_runs: self.terminal.snapshot().active_ids(),
-                        errors: vec![TerminalError::new(
-                            TerminalErrorKind::StopTimedOut,
-                            "terminal supervision has not finished",
-                        )],
-                    });
-                }
-            }
-        }
-        Ok(())
+        self.task = ManagerTask::Joined(result.clone());
+        result
     }
 }
 impl Drop for TerminalService {
     fn drop(&mut self) {
         self.owner_stop.cancel();
     }
+}
+fn attached_output<I>(
+    (id, output): (I, Option<TerminalOutputSubscription>),
+) -> Result<(I, TerminalOutputSubscription)> {
+    let output = output
+        .ok_or_else(|| TerminalError::new(TerminalErrorKind::Other, "output was not attached"))?;
+    Ok((id, output))
 }
 impl Terminal {
     pub fn is_available(&self) -> bool {
@@ -160,7 +151,7 @@ impl Terminal {
         receive.await.map_err(|_| TerminalError::closed())?
     }
     pub fn snapshot(&self) -> TerminalSnapshot {
-        self.shared.view.lock().unwrap().snapshot.clone()
+        self.shared.view.lock().unwrap().snapshot()
     }
     pub fn subscribe(&self) -> TerminalSubscription {
         self.shared.subscribe()
@@ -190,13 +181,9 @@ impl Terminal {
         &self,
         request: StartTerminalRequest,
     ) -> Result<(TerminalRunId, TerminalOutputSubscription)> {
-        let (id, output) = self.call(|r| Request::Terminal(request, true, r)).await?;
-        Ok((
-            id,
-            output.ok_or_else(|| {
-                TerminalError::new(TerminalErrorKind::Other, "output was not attached")
-            })?,
-        ))
+        self.call(|r| Request::Terminal(request, true, r))
+            .await
+            .and_then(attached_output)
     }
     /// Shared acquisition and output attachment are one serialized operation.
     pub async fn start_command_with_output(
@@ -204,15 +191,9 @@ impl Terminal {
         request: StartCommandRequest,
         cancellation: CancellationToken,
     ) -> Result<(CommandRunId, TerminalOutputSubscription)> {
-        let (id, output) = self
-            .call(|r| Request::Command(request, cancellation, true, r))
-            .await?;
-        Ok((
-            id,
-            output.ok_or_else(|| {
-                TerminalError::new(TerminalErrorKind::Other, "output was not attached")
-            })?,
-        ))
+        self.call(|r| Request::Command(request, cancellation, true, r))
+            .await
+            .and_then(attached_output)
     }
     pub async fn stop_terminal(&self, id: TerminalRunId) -> Result<()> {
         self.call(|r| Request::Stop(RunId::Terminal(id), r)).await

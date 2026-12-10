@@ -7,7 +7,7 @@ use tokio::sync::watch;
 
 pub(crate) struct OutputBuffer {
     state: Mutex<State>,
-    changed: watch::Sender<u64>,
+    changed: watch::Sender<()>,
 }
 struct State {
     bytes: VecDeque<u8>,
@@ -21,13 +21,12 @@ pub struct TerminalOutputSubscription {
 }
 pub struct TerminalOutputStream {
     buffer: Arc<OutputBuffer>,
-    changed: watch::Receiver<u64>,
+    changed: watch::Receiver<()>,
     cursor: u64,
-    done: bool,
 }
 impl OutputBuffer {
     pub(crate) fn new(capacity: usize) -> Arc<Self> {
-        let (changed, _) = watch::channel(0);
+        let (changed, _) = watch::channel(());
         Arc::new(Self {
             state: Mutex::new(State {
                 bytes: VecDeque::new(),
@@ -58,18 +57,18 @@ impl OutputBuffer {
             state.bytes.extend(bytes);
             Self::trim(&mut state);
         }
-        self.changed.send_modify(|n| *n = n.wrapping_add(1));
+        self.changed.send_replace(());
     }
     pub(crate) fn resize(&self, capacity: usize) {
         let mut state = self.state.lock().unwrap();
         state.capacity = capacity;
         Self::trim(&mut state);
-        self.changed.send_modify(|n| *n = n.wrapping_add(1));
+        self.changed.send_replace(());
     }
     pub(crate) fn close(&self) {
         let mut state = self.state.lock().unwrap();
         state.closed = true;
-        self.changed.send_modify(|n| *n = n.wrapping_add(1));
+        self.changed.send_replace(());
     }
     pub(crate) fn subscribe(self: &Arc<Self>) -> TerminalOutputSubscription {
         let state = self.state.lock().unwrap();
@@ -84,7 +83,6 @@ impl OutputBuffer {
                 buffer: self.clone(),
                 changed: self.changed.subscribe(),
                 cursor,
-                done: false,
             },
         }
     }
@@ -93,9 +91,6 @@ impl TerminalOutputStream {
     pub async fn next(
         &mut self,
     ) -> std::result::Result<Option<TerminalOutputChunk>, TerminalOutputError> {
-        if self.done {
-            return Ok(None);
-        }
         loop {
             self.changed.borrow_and_update();
             {
@@ -120,12 +115,10 @@ impl TerminalOutputStream {
                     return Ok(Some(chunk));
                 }
                 if state.closed {
-                    self.done = true;
                     return Ok(None);
                 }
             }
             if self.changed.changed().await.is_err() {
-                self.done = true;
                 return Ok(None);
             }
         }
@@ -137,6 +130,7 @@ impl TerminalOutputStream {
 pub(crate) struct ReadyFilter {
     prefix: Vec<u8>,
     line: ReadyLineState,
+    signalled: bool,
 }
 #[derive(Default)]
 enum ReadyLineState {
@@ -167,7 +161,8 @@ impl ReadyFilter {
                     self.prefix.push(byte);
                     if self.prefix == MARKER {
                         self.prefix.clear();
-                        ready = true;
+                        ready |= !self.signalled;
+                        self.signalled = true;
                         // Signal immediately, then hide the rest of this protocol line.
                         // Nested PTYs can turn its newline into CRCRLF.
                         self.line = ReadyLineState::Discard;
@@ -215,6 +210,7 @@ mod tests {
         assert_eq!(filter.feed(b" trailing text\r\r"), (vec![], false));
         assert_eq!(filter.feed(b"\nnext\n"), (b"next\n".to_vec(), false));
         assert!(filter.finish().is_empty());
+        assert_eq!(filter.feed(b"::nooboard:v1:ready::\n"), (vec![], false));
         assert_filtered(b"::nooboard:v1:ready::", b"", true);
         assert_filtered(
             b"before\r\n::nooboard:v1:ready::\r\nafter",

@@ -1,7 +1,6 @@
 use super::*;
 use crate::backend::{DriverSpec, Input, OutputSink};
 
-#[derive(Clone)]
 pub(super) enum Phase {
     Waiting,
     Starting,
@@ -22,6 +21,15 @@ pub(super) enum Kind {
         forward: TunnelForwardConfig,
     },
 }
+pub(super) struct PendingLaunch {
+    pub driver: DriverSpec,
+    pub input: mpsc::Receiver<Input>,
+    pub auto_input: mpsc::UnboundedReceiver<SecretString>,
+}
+pub(super) enum StopOrigin {
+    DriverCleanup,
+    Requested(Option<TerminalError>),
+}
 pub(super) struct Entry {
     pub _config_lease: Option<Box<dyn RunLease>>,
     pub id: RunId,
@@ -31,9 +39,7 @@ pub(super) struct Entry {
     pub kind: Kind,
     pub phase: Phase,
     pub dependencies: Vec<DependencyRunId>,
-    pub driver: Option<DriverSpec>,
-    pub input_rx: Option<mpsc::Receiver<Input>>,
-    pub auto_input_rx: Option<mpsc::UnboundedReceiver<SecretString>>,
+    pub launch: Option<PendingLaunch>,
     pub input: mpsc::Sender<Input>,
     pub output: Option<Arc<OutputSink>>,
     pub size: Arc<Mutex<Option<TerminalSize>>>,
@@ -42,10 +48,7 @@ pub(super) struct Entry {
     pub children_drained: CancellationToken,
     pub connection: Option<Arc<backend::ssh::Connection>>,
     pub transport: Arc<Mutex<Option<Arc<backend::ssh::TransportControl>>>>,
-    pub launched: bool,
-    pub cleaning: bool,
-    pub stop_requested: bool,
-    pub ending_error: Option<TerminalError>,
+    pub stop_origin: Option<StopOrigin>,
     pub method: Option<StopMethod>,
     pub waiters: Vec<Reply<()>>,
     pub finished: Option<Result<()>>,
@@ -149,7 +152,7 @@ impl Entry {
 pub(super) struct Dependency {
     pub wait_order: Option<u64>,
     pub view: DependencyRun,
-    pub spec: DependencyStartSpec,
+    pub command: Arc<CommandStartSpec>,
 }
 pub(super) struct FileEntry {
     pub view: FileOperationRun,

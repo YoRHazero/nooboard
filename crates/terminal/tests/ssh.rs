@@ -20,6 +20,19 @@ async fn file_end(events: &mut TerminalEventStream, id: FileOperationRunId) -> F
     .await
     .unwrap()
 }
+fn single_upload(
+    source: impl Into<std::path::PathBuf>,
+    target: &str,
+    conflict_policy: FileConflictPolicy,
+) -> FileOperationSpec {
+    FileOperationSpec::Upload {
+        items: vec![FileTransferItem {
+            local_path: source.into(),
+            remote_path: RemotePath::new(target).unwrap(),
+        }],
+        conflict_policy,
+    }
+}
 async fn transfer(
     client: &Terminal,
     parent: TerminalRunId,
@@ -225,13 +238,7 @@ async fn symlinks_fail_transfer_but_delete_only_removes_the_link() {
     let upload = transfer(
         &client,
         id,
-        FileOperationSpec::Upload {
-            items: vec![FileTransferItem {
-                local_path: link,
-                remote_path: RemotePath::new("/link").unwrap(),
-            }],
-            conflict_policy: FileConflictPolicy::Skip,
-        },
+        single_upload(link, "/link", FileConflictPolicy::Skip),
     )
     .await;
     assert!(matches!(
@@ -281,6 +288,53 @@ async fn symlinks_fail_transfer_but_delete_only_removes_the_link() {
     service.shutdown().await.unwrap();
 }
 #[tokio::test]
+async fn unconfirmed_temporary_create_reports_its_path_without_removing_it() {
+    let server = Server::start(Settings {
+        delay_create_reply: true,
+        ..Default::default()
+    })
+    .await;
+    let (mut service, client, auth) = service(&server, false);
+    let parent = terminal(&client, server.target(auth)).await;
+    let source = tempfile::NamedTempFile::new().unwrap();
+    let target = server.directory.path().join("existing");
+    std::fs::write(&target, b"old").unwrap();
+    let run = transfer(
+        &client,
+        parent,
+        single_upload(source.path(), "/existing", FileConflictPolicy::Overwrite),
+    )
+    .await;
+    let FileOperationRunState::Ended {
+        result: FileOperationRunResult::Failed(error),
+        cleanup_issues,
+    } = run.state
+    else {
+        panic!("expected unconfirmed temporary creation");
+    };
+    let [issue] = cleanup_issues.as_slice() else {
+        panic!("expected one unconfirmed path");
+    };
+    assert_eq!(error.kind, TerminalErrorKind::Other);
+    assert_eq!(issue.error.kind, TerminalErrorKind::Other);
+    assert_eq!(error.path.as_ref(), Some(&issue.path));
+    let FileOperationPath::Remote(temp) = &issue.path else {
+        panic!("expected a remote temporary file");
+    };
+    let listing = client
+        .list_directory(parent, None, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(
+        listing
+            .entries
+            .iter()
+            .any(|entry| Some(entry.name.as_str()) == temp.as_str().strip_prefix('/'))
+    );
+    assert_eq!(std::fs::read(target).unwrap(), b"old");
+    service.shutdown().await.unwrap();
+}
+#[tokio::test]
 async fn lost_commit_acknowledgement_is_not_reported_as_an_untouched_target() {
     let server = Server::start(Settings {
         drop_commit_reply: true,
@@ -295,13 +349,7 @@ async fn lost_commit_acknowledgement_is_not_reported_as_an_untouched_target() {
     let result = transfer(
         &client,
         id,
-        FileOperationSpec::Upload {
-            items: vec![FileTransferItem {
-                local_path: source,
-                remote_path: RemotePath::new("/target").unwrap(),
-            }],
-            conflict_policy: FileConflictPolicy::Fail,
-        },
+        single_upload(source, "/target", FileConflictPolicy::Fail),
     )
     .await;
     assert!(
@@ -425,13 +473,7 @@ async fn cancelling_upload_preserves_existing_target_and_cleans_owned_temporary_
     let id = client
         .start_file_operation(StartFileOperationRequest {
             terminal_run_id: parent,
-            operation: FileOperationSpec::Upload {
-                items: vec![FileTransferItem {
-                    local_path: source.path().to_owned(),
-                    remote_path: RemotePath::new("/target").unwrap(),
-                }],
-                conflict_policy: FileConflictPolicy::Overwrite,
-            },
+            operation: single_upload(source.path(), "/target", FileConflictPolicy::Overwrite),
         })
         .await
         .unwrap();

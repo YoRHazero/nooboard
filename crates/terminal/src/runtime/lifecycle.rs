@@ -43,7 +43,7 @@ impl Manager {
                 let mut timer = false;
                 if let Some(entry) = self.entries.get_mut(&id) {
                     timer = !entry.stopping();
-                    entry.cleaning = true;
+                    entry.stop_origin.get_or_insert(StopOrigin::DriverCleanup);
                     if timer {
                         entry.phase = Phase::Stopping(None);
                     }
@@ -52,7 +52,7 @@ impl Manager {
                     self.stop_timers(id);
                 }
                 self.stop_children(id);
-                self.children_changed(id);
+                self.advance_stop(id);
             }
             DriverEvent::Forced(id) => {
                 if let Some(entry) = self.entries.get_mut(&id) {
@@ -74,11 +74,12 @@ impl Manager {
                 }
             }
             DriverEvent::FileFinished { id, completion } => self.finish_file(id, completion),
-            DriverEvent::ShortFinished(id) => {
-                if let Some(short) = self.shorts.remove(&id) {
-                    self.children_changed(RunId::Terminal(short.owner));
-                }
-            }
+            DriverEvent::ShortFinished(id) => self.finish_short(id),
+        }
+    }
+    pub(super) fn finish_short(&mut self, id: u64) {
+        if let Some(short) = self.shorts.remove(&id) {
+            self.advance_stop(RunId::Terminal(short.owner));
         }
     }
     pub(super) fn stop_timers(&mut self, id: RunId) {
@@ -116,8 +117,7 @@ impl Manager {
             return;
         }
         entry.phase = Phase::Stopping(None);
-        entry.stop_requested = true;
-        entry.ending_error = cause;
+        entry.stop_origin = Some(StopOrigin::Requested(cause));
         entry.method = Some(StopMethod::Graceful);
         if let Some(reply) = reply {
             entry.waiters.push(reply);
@@ -131,16 +131,16 @@ impl Manager {
                     "prerequisite command was stopped",
                 ),
             );
-            for owner in self.users(command) {
+            for owner in self.users(command).collect::<Vec<_>>() {
                 self.stop(owner, None, Some(cause.clone()));
             }
         }
         self.stop_children(id);
-        self.activate_stop(id);
+        self.advance_stop(id);
     }
-    fn activate_stop(&mut self, id: RunId) {
+    pub(super) fn advance_stop(&mut self, id: RunId) {
         if let RunId::Command(command) = id
-            && !self.users(command).is_empty()
+            && self.users(command).next().is_some()
         {
             return;
         }
@@ -154,12 +154,13 @@ impl Manager {
             return;
         }
         entry.children_drained.cancel();
-        if entry.cleaning && !entry.stop_requested {
-            return;
-        }
-        entry.stop.cancel();
-        if !entry.launched {
-            self.finish(id, Ok(()));
+        if let Some(result) = entry.finished.take() {
+            self.complete(id, result);
+        } else if !matches!(entry.stop_origin, Some(StopOrigin::DriverCleanup)) {
+            entry.stop.cancel();
+            if entry.launch.is_some() {
+                self.complete(id, Ok(()));
+            }
         }
     }
     pub(super) fn stop_failed(&mut self, id: RunId, error: TerminalError) {
@@ -219,9 +220,6 @@ impl Manager {
             if let Some(transport) = entry.transport.lock().unwrap().as_ref() {
                 transport.close();
             }
-            if let Some(connection) = &entry.connection {
-                connection.force_close();
-            }
         }
     }
     fn has_children(&self, id: RunId) -> bool {
@@ -248,49 +246,40 @@ impl Manager {
             short.stop.cancel();
         }
     }
-    pub(super) fn children_changed(&mut self, id: RunId) {
-        if self.has_children(id) {
-            return;
-        }
-        let mut finished = None;
-        if let Some(entry) = self.entries.get_mut(&id)
-            && entry.stopping()
-        {
-            entry.children_drained.cancel();
-            finished = entry.finished.take();
-        }
-        if let Some(result) = finished {
-            self.finish(id, result);
-        } else {
-            self.activate_stop(id);
-        }
-    }
     pub(super) fn finish(&mut self, id: RunId, result: Result<()>) {
         if self.has_children(id) {
             if let Some(entry) = self.entries.get_mut(&id) {
                 entry.finished = Some(result);
                 entry.phase = Phase::Stopping(None);
-                entry.cleaning = true;
+                entry.stop_origin.get_or_insert(StopOrigin::DriverCleanup);
             }
             self.stop_children(id);
             return;
         }
+        self.complete(id, result);
+    }
+    // The worker and its children have settled. Only this transition releases the entry.
+    fn complete(&mut self, id: RunId, result: Result<()>) {
         let Some(mut entry) = self.entries.remove(&id) else {
             return;
         };
-        if let Some(output) = &entry.output {
+        // A launched worker closes output before it sends Finished.
+        if entry.launch.is_some()
+            && let Some(output) = &entry.output
+        {
             output.finish();
         }
-        let result = if let Some(error) = entry.ending_error.take() {
-            Err(error)
-        } else if entry.stop_requested
-            && result
-                .as_ref()
-                .is_err_and(|e| e.kind == TerminalErrorKind::Cancelled)
-        {
-            Ok(())
-        } else {
-            result
+        let stopped = matches!(entry.stop_origin, Some(StopOrigin::Requested(_)));
+        let result = match entry.stop_origin.take() {
+            Some(StopOrigin::Requested(Some(cause))) => Err(cause),
+            Some(StopOrigin::Requested(None))
+                if result
+                    .as_ref()
+                    .is_err_and(|e| e.kind == TerminalErrorKind::Cancelled) =>
+            {
+                Ok(())
+            }
+            _ => result,
         };
         match entry.kind {
             Kind::Terminal(_) => {
@@ -298,7 +287,7 @@ impl Manager {
                 run.state = TerminalRunState::Ended {
                     result: match result.clone() {
                         Err(e) => TerminalRunResult::Failed(e),
-                        Ok(()) if entry.stop_requested => TerminalRunResult::Stopped,
+                        Ok(()) if stopped => TerminalRunResult::Stopped,
                         Ok(()) => TerminalRunResult::Succeeded,
                     },
                 };
@@ -318,11 +307,11 @@ impl Manager {
             Kind::Command { .. } => {
                 let mut run = entry.command();
                 let command = run.id;
-                let success = result.is_ok() && !entry.stop_requested;
+                let success = result.is_ok() && !stopped;
                 run.state = CommandRunState::Ended {
                     result: match result.clone() {
                         Err(e) => CommandRunResult::Failed(e),
-                        Ok(()) if entry.stop_requested => CommandRunResult::Stopped,
+                        Ok(()) if stopped => CommandRunResult::Stopped,
                         Ok(()) => CommandRunResult::Succeeded,
                     },
                 };
@@ -383,7 +372,7 @@ impl Manager {
         }
         for command in released_commands {
             let id = RunId::Command(command);
-            if self.users(command).is_empty() {
+            if self.users(command).next().is_none() {
                 if self.entries.get(&id).is_some_and(|e| {
                     matches!(
                         e.kind,
@@ -395,7 +384,7 @@ impl Manager {
                 }) {
                     self.stop(id, None, None);
                 } else {
-                    self.activate_stop(id);
+                    self.advance_stop(id);
                 }
             }
         }

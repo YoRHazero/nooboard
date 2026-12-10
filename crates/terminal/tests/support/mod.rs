@@ -23,6 +23,7 @@ pub struct Settings {
     pub slow_writes: bool,
     pub atomic_replace: bool,
     pub drop_commit_reply: bool,
+    pub delay_create_reply: bool,
 }
 pub struct Data {
     pub passwords: AtomicUsize,
@@ -535,6 +536,10 @@ impl russh_sftp::server::Handler for Files {
         let file = options.open(self.path(&path)?).map_err(fs_error)?;
         let handle = format!("file-{id}");
         self.open.insert(handle.clone(), file);
+        if flags.contains(OpenFlags::CREATE) && self.data.settings.delay_create_reply {
+            // Finish the create, but let the client's one-second request budget expire.
+            tokio::time::sleep(Duration::from_millis(1250)).await;
+        }
         Ok(Handle { id, handle })
     }
     async fn close(&mut self, id: u32, handle: String) -> S<Status> {

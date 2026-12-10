@@ -26,11 +26,15 @@ impl RemotePath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-    pub(crate) fn join(&self, name: &str) -> Result<Self> {
+    pub(crate) fn validate_entry_name(name: &str) -> Result<()> {
         if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
             return Err(TerminalError::invalid("invalid remote entry name"));
         }
-        Self::new(format!("{}/{}", self.0.trim_end_matches('/'), name))
+        Ok(())
+    }
+    pub(crate) fn join(&self, name: &str) -> Result<Self> {
+        Self::validate_entry_name(name)?;
+        Ok(Self(format!("{}/{}", self.0.trim_end_matches('/'), name)))
     }
     pub(crate) fn temporary_sibling(&self) -> Result<Self> {
         let (parent, name) = self

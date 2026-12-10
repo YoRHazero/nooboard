@@ -138,12 +138,20 @@ async fn shared_dependencies_are_single_instance_and_release_on_last_owner() {
         .subscribe_output(TerminalIoTarget::Command(snapshot.command_runs[0].id))
         .await
         .unwrap();
-    assert!(!String::from_utf8_lossy(&output.initial_output.data).contains("::nooboard"));
+    let mut bytes = output.initial_output.data;
     terminal.stop_terminal(a).await.unwrap();
     assert_eq!(terminal.snapshot().command_runs.len(), 1);
     terminal.stop_terminal(b).await.unwrap();
     state(&terminal, TerminalSnapshot::is_empty).await;
-    assert!(output.stream.next().await.unwrap().is_none());
+    // Stopping the PTY can produce a final chunk before EOF.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(chunk) = output.stream.next().await.unwrap() {
+            bytes.extend(chunk.data);
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("::nooboard"));
     service.shutdown().await.unwrap();
 }
 
@@ -289,4 +297,53 @@ async fn stopping_a_command_that_ignores_every_request_kills_it_when_forced() {
     let run = command_end(&mut events, id).await;
     assert_eq!(run.stop_method, Some(StopMethod::Forced));
     service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn subscriptions_publish_unchanged_snapshots_and_stay_closed_after_shutdown() {
+    let (mut service, terminal) = service();
+    let mut sub = terminal.subscribe();
+    terminal.stop_command(CommandRunId::new()).await.unwrap();
+    assert_eq!(
+        sub.snapshots.next().await,
+        Some(sub.initial_snapshot.clone())
+    );
+    service.shutdown().await.unwrap();
+    for mut stream in [sub, terminal.subscribe()] {
+        for _ in 0..2 {
+            assert_eq!(stream.snapshots.next().await, None);
+            assert_eq!(stream.events.next().await.unwrap(), None);
+        }
+    }
+}
+
+#[tokio::test]
+async fn manager_failure_survives_another_shutdown_attempt() {
+    struct FailingLease;
+    impl RunLeaseProvider for FailingLease {
+        fn acquire(&self, _: RunId, _: &[TerminalConfigReference]) -> Box<dyn RunLease> {
+            panic!("injected manager failure")
+        }
+    }
+    let mut service = TerminalService::start_with_leases(
+        TerminalServiceOptions::default(),
+        TerminalServiceDependencies {
+            host_verifier: Arc::new(Reject),
+        },
+        Arc::new(FailingLease),
+    )
+    .unwrap();
+    let terminal = service.handle();
+    assert_eq!(
+        terminal
+            .start_terminal(root(vec![]))
+            .await
+            .unwrap_err()
+            .kind,
+        TerminalErrorKind::ServiceShuttingDown
+    );
+    let error = service.shutdown().await.unwrap_err();
+    assert!(error.pending_runs.is_empty());
+    assert_eq!(error.errors[0].kind, TerminalErrorKind::StopFailed);
+    assert_eq!(service.shutdown().await.unwrap_err(), error);
 }

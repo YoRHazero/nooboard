@@ -117,10 +117,12 @@ impl Drop for TransportControl {
 pub(crate) struct Connection {
     pub client: client::Handle<Client>,
     socket: Arc<TransportControl>,
-    pub ended: CancellationToken,
-    pub sftp: OnceCell<Arc<super::files::Sftp>>,
+    pub sftp: OnceCell<super::files::Sftp>,
 }
 impl Connection {
+    pub async fn closed(&self) {
+        self.socket.ended.cancelled().await;
+    }
     pub fn force_close(&self) {
         self.socket.close();
     }
@@ -130,7 +132,7 @@ impl Connection {
             _ = timeout(context.options.io.request_timeout, self.client.disconnect(Disconnect::ByApplication, "terminal run ended", "")) => {},
         }
         self.socket.close();
-        self.ended.cancelled().await;
+        self.closed().await;
     }
 }
 pub(crate) fn error(error: impl std::fmt::Display) -> TerminalError {
@@ -208,10 +210,7 @@ pub(crate) async fn connect(
         ended: ended.clone(),
         incoming,
     };
-    let socket = Arc::new(TransportControl {
-        socket,
-        ended: ended.clone(),
-    });
+    let socket = Arc::new(TransportControl { socket, ended });
     *context.transport.lock().unwrap() = Some(socket.clone());
     let handshake = client::connect_stream(Arc::new(client::Config::default()), stream, handler);
     tokio::pin!(handshake);
@@ -295,7 +294,6 @@ pub(crate) async fn connect(
     Ok(Arc::new(Connection {
         client: session,
         socket,
-        ended,
         sftp: OnceCell::new(),
     }))
 }
@@ -363,7 +361,7 @@ pub(super) async fn run(
                     let _ = request(duration, channel.close()).await;
                     break;
                 }
-                _ = connection.ended.cancelled() => return Err(lost()),
+                _ = connection.closed() => return Err(lost()),
                 // A matched prompt must not be starved by a continuous output stream.
                 Some(value) = context.auto_input.recv() => {
                     if let Err(error) = request(duration, channel.data(value.expose().as_bytes())).await {

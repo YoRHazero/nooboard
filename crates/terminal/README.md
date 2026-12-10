@@ -2,7 +2,7 @@
 
 独立的后台 Terminal Service：本地与 SSH 终端、可共享的固定命令、SSH 隧道及终端所属的 SFTP 文件操作。使用 `russh 0.64.1`、`russh-sftp 3.0.1`、`portable-pty 0.9.0`，不启动系统 `ssh`。
 
-本 crate 已实现运行后端与调度，并通过 Core 的 `app.terminal()` 接入应用；新桌面 IPC 和终端页面尚待实现。它不依赖其他 nooboard crate，也不读取应用配置、保存密码或维护主机信任数据库。[Identity Service](../identity/README.md) 已独立，由 Core 使用其加解密能力向 Terminal 提供认证材料。完整行为约定见 [Terminal Service 设计](../../docs/terminal-service-design.md)。
+桌面终端页面通过 IPC 与 Core 的 `app.terminal()` 启动会话、订阅输出和操作远端文件。Core 管理应用配置和主机信任，并使用 Identity 解密认证材料后交给 Terminal。[桌面终端页面](../../apps/desktop/src/pages/TerminalPage.tsx) · [IPC 输出订阅](../../apps/desktop/src-tauri/src/ipc/terminal_io.rs) · [Identity Service](../identity/README.md) · [Terminal Service 设计](../../docs/terminal-service-design.md)
 
 ## 快速运行
 

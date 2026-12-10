@@ -37,7 +37,7 @@ pub(crate) enum Request {
     Resize(TerminalIoTarget, TerminalSize, Reply<()>),
     Output(TerminalIoTarget, Reply<TerminalOutputSubscription>),
     Options(TerminalServiceOptions, Reply<()>),
-    Shutdown(Option<Reply<()>>),
+    Shutdown(Reply<()>),
     File(StartFileOperationRequest, Reply<FileOperationRunId>),
     StopFile(FileOperationRunId, Reply<()>),
     List(
@@ -132,11 +132,7 @@ impl Manager {
                                     match owner {
                                         TaskOwner::Run(id) => self.stop_failed(id, failure),
                                         TaskOwner::File(id) => self.file_stop_failed(id, failure),
-                                        TaskOwner::Short(id) => {
-                                            if let Some(short) = self.shorts.remove(&id) {
-                                                self.children_changed(RunId::Terminal(short.owner));
-                                            }
-                                        }
+                                        TaskOwner::Short(id) => self.finish_short(id),
                                     }
                                 }
                             }
@@ -241,9 +237,11 @@ impl Manager {
                 Phase::Waiting
             },
             dependencies: vec![],
-            driver: Some(driver),
-            input_rx: Some(input_rx),
-            auto_input_rx: Some(auto_input_rx),
+            launch: Some(PendingLaunch {
+                driver,
+                input: input_rx,
+                auto_input: auto_input_rx,
+            }),
             input,
             output,
             size: Arc::new(Mutex::new(None)),
@@ -252,10 +250,7 @@ impl Manager {
             children_drained: CancellationToken::new(),
             connection: None,
             transport: Arc::new(Mutex::new(None)),
-            launched: false,
-            cleaning: false,
-            stop_requested: false,
-            ending_error: None,
+            stop_origin: None,
             method: None,
             waiters: vec![],
             finished: None,
@@ -277,7 +272,7 @@ impl Manager {
                         command_run_id: None,
                         gate_state: DependencyGateState::Pending,
                     },
-                    spec,
+                    command: Arc::new(spec.command),
                 },
             );
             entry.dependencies.push(dep_id);
@@ -288,14 +283,13 @@ impl Manager {
         let Some(entry) = self.entries.get_mut(&id) else {
             return;
         };
-        if entry.launched || entry.stopping() {
+        if entry.stopping() {
             return;
         }
-        let Some(spec) = entry.driver.take() else {
+        let Some(launch) = entry.launch.take() else {
             return;
         };
         entry.phase = Phase::Starting;
-        entry.launched = true;
         let context = backend::Context {
             id,
             options: self.options.clone(),
@@ -306,13 +300,13 @@ impl Manager {
             children_drained: entry.children_drained.clone(),
             transport: entry.transport.clone(),
             size: entry.size.clone(),
-            input: entry.input_rx.take().unwrap(),
-            auto_input: entry.auto_input_rx.take().unwrap(),
+            input: launch.input,
+            auto_input: launch.auto_input,
             output: entry.output.clone(),
         };
         let tx = self.tx.clone();
         let task = self.tasks.spawn(async move {
-            let result = backend::run(spec, context)
+            let result = backend::run(launch.driver, context)
                 .await
                 .map_err(|error| error.with_source_run(id));
             let _ = tx.send(DriverEvent::Finished { id, result });
@@ -370,16 +364,22 @@ impl Manager {
                 });
                 let _ = reply.send(result);
             }
-            Request::Shutdown(reply) => self.begin_shutdown(reply),
+            Request::Shutdown(reply) => self.begin_shutdown(Some(reply)),
             Request::File(request, reply) => {
                 let result = self.start_file(request);
                 let _ = reply.send(result);
             }
             Request::StopFile(id, reply) => self.stop_file(id, Some(reply)),
             Request::List(id, path, cancel, reply) => self.list(id, path, cancel, reply),
-            Request::Mkdir(id, path, reply) => self.mkdir(id, path, reply),
+            Request::Mkdir(id, path, reply) => {
+                self.short(id, reply, move |connection, options, stop| {
+                    backend::files::mkdir(connection, options, path, stop)
+                })
+            }
             Request::Rename(id, source, destination, reply) => {
-                self.rename(id, source, destination, reply)
+                self.short(id, reply, move |connection, options, stop| {
+                    backend::files::rename(connection, options, source, destination, stop)
+                })
             }
         }
     }
@@ -393,9 +393,7 @@ impl Manager {
             return;
         }
         if let Err(error) = entry.input.try_send(Input::Write(data, reply)) {
-            let Input::Write(_, reply) = error.into_inner() else {
-                unreachable!()
-            };
+            let reply = error.into_inner().into_reply();
             let _ = reply.send(Err(TerminalError::new(
                 TerminalErrorKind::InvalidState,
                 "terminal input queue is unavailable or full",
@@ -420,9 +418,7 @@ impl Manager {
         *entry.size.lock().unwrap() = Some(size);
         if matches!(entry.phase, Phase::Running) {
             if let Err(error) = entry.input.try_send(Input::Resize(size, reply)) {
-                let Input::Resize(_, reply) = error.into_inner() else {
-                    unreachable!()
-                };
+                let reply = error.into_inner().into_reply();
                 let _ = reply.send(Err(invalid_state()));
             }
         } else {

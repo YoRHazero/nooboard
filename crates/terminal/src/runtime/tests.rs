@@ -11,29 +11,22 @@ impl SshHostVerifier for NoSsh {
     }
 }
 
-#[tokio::test]
-async fn unconfirmed_stop_keeps_occupancy_and_fails_existing_and_new_shared_waiters() {
+fn manager(leases: Option<Arc<dyn RunLeaseProvider>>) -> Manager {
     let options = TerminalServiceOptions::default();
-    let shared = Shared::new(options.clone());
-    let (_requests, inbox) = mpsc::channel(options.control_queue_capacity);
-    let mut manager = Manager::new(
-        shared,
+    let (_, inbox) = mpsc::channel(options.control_queue_capacity);
+    Manager::new(
+        Shared::new(options.clone()),
         options,
         Arc::new(NoSsh),
         inbox,
         CancellationToken::new(),
-        None,
-    );
-    let command = CommandStartSpec {
-        auto_inputs: vec![],
-        config_id: CommandConfigId::new(),
-        config_name: "unconfirmed process".into(),
-        target: CommandStartTarget::Local,
-        command: "never launched".into(),
-    };
+        leases,
+    )
+}
+
+fn register_command(manager: &mut Manager, command: &CommandStartSpec) -> CommandRunId {
     let id = CommandRunId::new();
     let run = RunId::Command(id);
-    // Inject a backend whose stop cannot be confirmed, without creating an unkillable OS process.
     manager.new_entry(
         run,
         command.config_name.clone(),
@@ -50,6 +43,21 @@ async fn unconfirmed_stop_keeps_occupancy_and_fails_existing_and_new_shared_wait
         },
         vec![],
     );
+    id
+}
+
+#[tokio::test]
+async fn unconfirmed_stop_keeps_occupancy_and_fails_existing_and_new_shared_waiters() {
+    let mut manager = manager(None);
+    let command = CommandStartSpec {
+        auto_inputs: vec![],
+        config_id: CommandConfigId::new(),
+        config_name: "unconfirmed process".into(),
+        target: CommandStartTarget::Local,
+        command: "never launched".into(),
+    };
+    let id = register_command(&mut manager, &command);
+    let run = RunId::Command(id);
     manager.entries.get_mut(&run).unwrap().phase = Phase::Running;
     manager.event(DriverEvent::AutoInputFailed {
         id: run,
@@ -73,11 +81,19 @@ async fn unconfirmed_stop_keeps_occupancy_and_fails_existing_and_new_shared_wait
     );
     assert!(manager.pending.is_empty());
     let (reply, receive) = tokio::sync::oneshot::channel();
-    manager.start_command(request, CancellationToken::new(), false, reply);
+    manager.start_command(request.clone(), CancellationToken::new(), false, reply);
     assert_eq!(
         receive.await.unwrap().err().unwrap().kind,
         TerminalErrorKind::StopTimedOut
     );
+    // A usable instance wins even if another instance of the same config failed to stop.
+    let other = register_command(&mut manager, &request.command);
+    let (reply, receive) = tokio::sync::oneshot::channel();
+    manager.start_command(request, CancellationToken::new(), true, reply);
+    let (acquired, output) = receive.await.unwrap().unwrap();
+    assert_eq!(acquired, other);
+    assert!(output.is_some());
+    manager.finish(RunId::Command(other), Ok(()));
     manager.ready(run); // A late marker cannot resurrect the stopping instance.
     manager.begin_shutdown(None);
     assert_eq!(manager.entries.len(), 1);
@@ -110,16 +126,7 @@ async fn a_confirmed_stop_releases_configuration_occupancy_before_replying() {
         }
     }
     let probe = Probe::default();
-    let options = TerminalServiceOptions::default();
-    let (_requests, inbox) = mpsc::channel(options.control_queue_capacity);
-    let mut manager = Manager::new(
-        Shared::new(options.clone()),
-        options,
-        Arc::new(NoSsh),
-        inbox,
-        CancellationToken::new(),
-        Some(Arc::new(probe.clone())),
-    );
+    let mut manager = manager(Some(Arc::new(probe.clone())));
     let run = RunId::Terminal(TerminalRunId::new());
     manager.new_entry(
         run,
@@ -144,4 +151,94 @@ async fn a_confirmed_stop_releases_configuration_occupancy_before_replying() {
         "the stop was confirmed before its lease was released"
     );
     assert!(stop.unwrap().await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn late_file_completion_releases_parent_after_an_unconfirmed_stop() {
+    let mut manager = manager(None);
+    let terminal = TerminalRunId::new();
+    let owner = RunId::Terminal(terminal);
+    manager.new_entry(
+        owner,
+        "parent".into(),
+        RunTarget::Local,
+        Kind::Terminal(None),
+        DriverSpec::Local {
+            program: Program::Shell,
+        },
+        vec![],
+    );
+    let file = FileOperationRunId::new();
+    manager.files.insert(
+        file,
+        FileEntry {
+            view: FileOperationRun {
+                id: file,
+                terminal_run_id: terminal,
+                operation: FileOperationSpec::Delete { paths: vec![] },
+                state: FileOperationRunState::Running,
+                stop_method: None,
+                progress: Default::default(),
+            },
+            stop: CancellationToken::new(),
+            waiters: vec![],
+        },
+    );
+    let (reply, early) = tokio::sync::oneshot::channel();
+    manager.stop(owner, Some(reply), None);
+    manager.timer(Timer::StopExpired(owner));
+    assert_eq!(
+        early.await.unwrap().unwrap_err().kind,
+        TerminalErrorKind::StopTimedOut
+    );
+
+    // A driver completion while a child still exists supersedes the timeout in the snapshot.
+    manager.finish(
+        owner,
+        Err(TerminalError::new(
+            TerminalErrorKind::ConnectionLost,
+            "late disconnect",
+        )),
+    );
+    assert!(matches!(
+        manager.entries[&owner].phase,
+        Phase::Stopping(None)
+    ));
+    let (reply, mut late) = tokio::sync::oneshot::channel();
+    manager.stop(owner, Some(reply), None);
+    assert!(matches!(
+        late.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+    manager.event(DriverEvent::FileFinished {
+        id: file,
+        completion: backend::files::FileCompletion {
+            result: Err(TerminalError::cancelled()),
+            progress: Default::default(),
+            cleanup_issues: vec![],
+        },
+    });
+    late.await.unwrap().unwrap();
+    assert!(manager.entries.is_empty() && manager.files.is_empty());
+    let [
+        TerminalEvent::FileOperationEnded { run: file },
+        TerminalEvent::TerminalEnded { run: parent },
+    ] = manager.notifications.as_slice()
+    else {
+        panic!("expected file to end before parent");
+    };
+    assert!(matches!(
+        file.state,
+        FileOperationRunState::Ended {
+            result: FileOperationRunResult::Stopped,
+            ..
+        }
+    ));
+    let TerminalRunState::Ended {
+        result: TerminalRunResult::Failed(error),
+    } = &parent.state
+    else {
+        panic!("parent lost the late failure");
+    };
+    assert_eq!(error.kind, TerminalErrorKind::ConnectionLost);
 }

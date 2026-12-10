@@ -1,5 +1,15 @@
 use super::*;
 impl Manager {
+    fn attach_output(&self, id: RunId, attach: bool) -> Option<TerminalOutputSubscription> {
+        attach.then(|| {
+            self.entries[&id]
+                .output
+                .as_ref()
+                .expect("interactive run has output")
+                .buffer
+                .subscribe()
+        })
+    }
     pub(super) fn start_terminal(
         &mut self,
         request: StartTerminalRequest,
@@ -36,14 +46,7 @@ impl Manager {
             driver,
             request.dependencies,
         );
-        let output = attach_output.then(|| {
-            self.entries[&run]
-                .output
-                .as_ref()
-                .unwrap()
-                .buffer
-                .subscribe()
-        });
+        let output = self.attach_output(run, attach_output);
         self.progress_owner(run);
         Ok((id, output))
     }
@@ -109,14 +112,7 @@ impl Manager {
             CommandLifetimePolicy::Independent,
         ) {
             Ok(Some(id)) => {
-                let output = attach_output.then(|| {
-                    self.entries[&RunId::Command(id)]
-                        .output
-                        .as_ref()
-                        .unwrap()
-                        .buffer
-                        .subscribe()
-                });
+                let output = self.attach_output(RunId::Command(id), attach_output);
                 let _ = reply.send(Ok((id, output)));
             }
             Err(error) => {
@@ -149,28 +145,31 @@ impl Manager {
         lifetime: CommandLifetimePolicy,
     ) -> Result<Option<CommandRunId>> {
         if policy == CommandReusePolicy::Shared {
-            if let Some(entry) = self
+            let mut latest: Option<&Entry> = None;
+            let mut waiting = false;
+            let mut stop_error = None;
+            for entry in self
                 .entries
                 .values()
-                .filter(|e| e.command_config() == Some(spec.config_id) && !e.stopping())
-                .max_by_key(|e| e.order)
+                .filter(|e| e.command_config() == Some(spec.config_id))
             {
+                if let Phase::Stopping(error) = &entry.phase {
+                    waiting = true;
+                    stop_error = stop_error.or(error.as_ref());
+                } else if latest.is_none_or(|current| entry.order > current.order) {
+                    latest = Some(entry);
+                }
+            }
+            if let Some(entry) = latest {
                 let RunId::Command(id) = entry.id else {
                     unreachable!()
                 };
                 return Ok(Some(id));
             }
-            let stopping: Vec<_> = self
-                .entries
-                .values()
-                .filter(|e| e.command_config() == Some(spec.config_id) && e.stopping())
-                .collect();
-            for entry in &stopping {
-                if let Phase::Stopping(Some(error)) = &entry.phase {
-                    return Err(error.clone());
-                }
+            if let Some(error) = stop_error {
+                return Err(error.clone());
             }
-            if !stopping.is_empty() {
+            if waiting {
                 return Ok(None);
             }
         }
@@ -218,7 +217,7 @@ impl Manager {
             let Some(entry) = self.entries.get(&owner) else {
                 return;
             };
-            if entry.stopping() || entry.launched {
+            if entry.stopping() || entry.launch.is_none() {
                 return;
             }
             let next = entry
@@ -241,10 +240,10 @@ impl Manager {
             ) {
                 return;
             }
-            let spec = dep.spec.clone();
+            let command = dep.command.clone();
             match self.acquire(
-                &spec.command,
-                spec.reuse_policy,
+                &command,
+                dep.view.reuse_policy,
                 CommandLifetimePolicy::Dependent,
             ) {
                 Ok(Some(command)) => {
@@ -320,14 +319,7 @@ impl Manager {
                     ) {
                         Ok(Some(id)) => {
                             p.done.cancel();
-                            let output = p.attach_output.then(|| {
-                                self.entries[&RunId::Command(id)]
-                                    .output
-                                    .as_ref()
-                                    .unwrap()
-                                    .buffer
-                                    .subscribe()
-                            });
+                            let output = self.attach_output(RunId::Command(id), p.attach_output);
                             let _ = p.reply.send(Ok((id, output)));
                         }
                         Err(error) => {
@@ -412,10 +404,10 @@ impl Manager {
             self.progress_owner(owner);
         }
     }
-    pub(super) fn users(&self, id: CommandRunId) -> Vec<RunId> {
+    pub(super) fn users(&self, id: CommandRunId) -> impl Iterator<Item = RunId> + '_ {
         self.dependencies
             .values()
-            .filter(|d| {
+            .filter(move |d| {
                 d.view.command_run_id == Some(id)
                     && matches!(
                         d.view.gate_state,
@@ -428,7 +420,6 @@ impl Manager {
             })
             .map(|d| owner_id(d.view.owner_run_id))
             .filter(|owner| self.entries.contains_key(owner))
-            .collect()
     }
     pub(super) fn lifetime(
         &mut self,
@@ -446,7 +437,7 @@ impl Manager {
             unreachable!()
         };
         *lifetime = policy;
-        if policy == CommandLifetimePolicy::Dependent && self.users(id).is_empty() {
+        if policy == CommandLifetimePolicy::Dependent && self.users(id).next().is_none() {
             self.stop(RunId::Command(id), None, None);
         }
         Ok(())
