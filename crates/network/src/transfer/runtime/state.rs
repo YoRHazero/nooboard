@@ -234,7 +234,6 @@ impl Runtime {
 impl Row {
     pub(super) fn interrupt(&mut self) {
         self.status.stage = if self.text
-            && !self.status.incoming
             && self.status.stage == TransferStage::Queued
             && !self.outbox.cancel(&self.status.id)
         {
