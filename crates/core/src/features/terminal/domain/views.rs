@@ -59,6 +59,8 @@ pub enum TerminalIssue {
         message: String,
     },
     HostKeyChanged {
+        change_id: TerminalPromptId,
+        address: std::net::SocketAddr,
         target_id: SshTargetConfigId,
         previous: SshPublicKey,
         received: SshPublicKey,

@@ -2653,24 +2653,10 @@
             "data": {
               "type": "object",
               "required": [
-                "replacement",
-                "targetId"
+                "id"
               ],
               "properties": {
-                "previous": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/definitions/TerminalHostKey"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "replacement": {
-                  "$ref": "#/definitions/TerminalHostKey"
-                },
-                "targetId": {
+                "id": {
                   "type": "string"
                 }
               },
@@ -3510,6 +3496,18 @@
         "kind"
       ],
       "properties": {
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changeId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "type": "string"
         },

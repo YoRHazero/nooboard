@@ -110,6 +110,12 @@ impl TerminalWorkspace {
             .call(|r| Request::CancelPrompt(id, r))
             .await
     }
+    /// Consume the exact host key change shown in the desktop confirmation.
+    pub async fn confirm_host_change(&self, change: TerminalPromptId) -> Result<()> {
+        self.coordinator
+            .call(|reply| Request::ConfirmChange(change, reply))
+            .await
+    }
     pub async fn replace_host_key(
         &self,
         id: SshTargetConfigId,

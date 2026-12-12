@@ -55,6 +55,7 @@ pub(crate) enum Request {
         CancellationToken,
         Reply<()>,
     ),
+    ConfirmChange(TerminalPromptId, Reply<()>),
     ReplaceHost(
         SshTargetConfigId,
         Option<SshPublicKey>,

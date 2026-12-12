@@ -256,10 +256,7 @@ export type TerminalAction =
   | { data: { accept: boolean; id: string }; type: 'confirmHost' }
   | { data: { id: string; password: string; remember: boolean }; type: 'password' }
   | { data: { id: string }; type: 'cancelPrompt' }
-  | {
-      data: { previous?: TerminalHostKey | null; replacement: TerminalHostKey; targetId: string };
-      type: 'replaceHost';
-    }
+  | { data: { id: string }; type: 'replaceHost' }
   | { data: { id: string; path?: string | null }; type: 'browse' }
   | { data: { id: string; path: string }; type: 'mkdir' }
   | { data: { destination: string; id: string; source: string }; type: 'rename' }
@@ -344,6 +341,8 @@ export type TerminalGate =
   'pending' | 'waitingForInstance' | 'waitingForRelease' | 'released' | 'failed';
 export type TerminalHostKey = { algorithm: string; bytes: Array<number> };
 export type TerminalIssueView = {
+  address?: string | null;
+  changeId?: string | null;
   kind: string;
   message?: string | null;
   previous?: TerminalHostKey | null;

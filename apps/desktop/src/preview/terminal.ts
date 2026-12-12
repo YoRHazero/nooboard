@@ -355,8 +355,10 @@ export class PreviewTerminal implements TerminalTransport {
         this.workspace.prompts = this.workspace.prompts.filter((p) => p.id !== action.data.id);
         break;
       case 'replaceHost': {
-        const ssh = this.workspace.configs.find((c) => c.id === action.data.targetId);
-        if (ssh?.kind === 'ssh') ssh.data.trustedKey = action.data.replacement;
+        const issue = this.workspace.issue;
+        if (!issue?.received || issue.changeId !== action.data.id) throw fail('stopped');
+        const ssh = this.workspace.configs.find((c) => c.id === issue.targetId);
+        if (ssh?.kind === 'ssh') ssh.data.trustedKey = issue.received;
         this.workspace.issue = null;
         break;
       }

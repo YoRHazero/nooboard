@@ -47,6 +47,8 @@ impl Runtime {
             }
             Some(key) => {
                 self.issue = Some(TerminalIssue::HostKeyChanged {
+                    change_id: TerminalPromptId(uuid::Uuid::new_v4()),
+                    address: request.address,
                     target_id: request.target_config_id,
                     previous: key.clone(),
                     received: request.server_key,

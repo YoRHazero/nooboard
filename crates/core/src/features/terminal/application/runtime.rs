@@ -226,6 +226,21 @@ impl Runtime {
                 let result = self.save_password(id, revision, password, cancel).await;
                 self.reply(reply, result);
             }
+            Request::ConfirmChange(id, reply) => {
+                let result = match self.issue.clone() {
+                    Some(TerminalIssue::HostKeyChanged {
+                        change_id,
+                        target_id,
+                        previous,
+                        received,
+                        ..
+                    }) if change_id == id => {
+                        self.replace_host(target_id, Some(previous), received).await
+                    }
+                    _ => Err(Error::Configuration),
+                };
+                self.reply(reply, result);
+            }
             Request::ReplaceHost(id, expected, key, reply) => {
                 let result = self.replace_host(id, expected, key).await;
                 self.reply(reply, result);

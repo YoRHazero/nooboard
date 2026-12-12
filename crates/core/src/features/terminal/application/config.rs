@@ -54,7 +54,14 @@ impl Runtime {
             },
         );
         self.commit(next).await?;
+        self.clear_host_change(id);
         Ok(id)
+    }
+    fn clear_host_change(&mut self, id: SshTargetConfigId) {
+        if matches!(&self.issue,Some(TerminalIssue::HostKeyChanged{target_id,..}) if *target_id==id)
+        {
+            self.issue = None;
+        }
     }
     pub(super) async fn save_command(
         &mut self,
@@ -275,7 +282,11 @@ impl Runtime {
         if !removed {
             return Err(Error::NotFound);
         }
-        self.commit(next).await
+        self.commit(next).await?;
+        if let TerminalConfigReference::SshTarget(id) = reference {
+            self.clear_host_change(id);
+        }
+        Ok(())
     }
     pub(super) async fn save_password(
         &mut self,
@@ -314,7 +325,9 @@ impl Runtime {
         }
         let mut next = self.catalog.clone();
         next.trusted_hosts.insert(id, key);
-        self.commit(next).await
+        self.commit(next).await?;
+        self.clear_host_change(id);
+        Ok(())
     }
     pub(super) async fn options(&mut self, options: TerminalServiceOptions) -> Result<()> {
         self.admit()?;

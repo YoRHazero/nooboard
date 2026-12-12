@@ -214,6 +214,8 @@ pub struct TerminalPromptView {
 #[derive(Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalIssueView {
+    pub change_id: Option<String>,
+    pub address: Option<String>,
     pub kind: String,
     pub message: Option<String>,
     pub target_id: Option<String>,
@@ -365,10 +367,7 @@ pub enum TerminalAction {
         id: String,
     },
     ReplaceHost {
-        #[serde(rename = "targetId")]
-        target_id: String,
-        previous: Option<TerminalHostKey>,
-        replacement: TerminalHostKey,
+        id: String,
     },
     Browse {
         id: String,

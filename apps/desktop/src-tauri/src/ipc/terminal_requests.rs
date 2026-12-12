@@ -54,12 +54,6 @@ fn io_target(value: TerminalTarget) -> Result<core::TerminalIoTarget, Error> {
         _ => return Err(invalid()),
     })
 }
-fn key(value: TerminalHostKey) -> core::SshPublicKey {
-    core::SshPublicKey {
-        algorithm: value.algorithm,
-        bytes: value.bytes,
-    }
-}
 async fn save(
     workspace: &core::TerminalWorkspace,
     config_id: Option<String>,
@@ -326,14 +320,8 @@ pub async fn run(
             TerminalAction::CancelPrompt { id: prompt } => {
                 workspace.cancel_prompt(id(&prompt)?).await?
             }
-            TerminalAction::ReplaceHost {
-                target_id,
-                previous,
-                replacement,
-            } => {
-                workspace
-                    .replace_host_key(id(&target_id)?, previous.map(key), key(replacement))
-                    .await?
+            TerminalAction::ReplaceHost { id: change } => {
+                workspace.confirm_host_change(id(&change)?).await?
             }
             TerminalAction::Browse { id: run, path } => {
                 return Ok(Reply::TerminalDirectory(mapping::terminal::directory(

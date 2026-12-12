@@ -559,3 +559,56 @@ async fn failed_terminal_shutdown_retains_core_owners_and_can_be_retried() {
     bounded(service.shutdown()).await.unwrap();
     assert_eq!(app.status().state, crate::AppState::Stopped);
 }
+
+#[tokio::test]
+async fn stale_host_change_cannot_authorize_a_different_target() {
+    let server = ssh::Server::start(Default::default()).await;
+    let (mut service, app) = start(&Clipboard::new()).await;
+    let workspace = app.terminal();
+    let old = SshPublicKey {
+        algorithm: "ssh-ed25519".into(),
+        bytes: vec![1, 2, 3],
+    };
+    let mut notices = Vec::new();
+    for _ in 0..2 {
+        let target = ssh_target(&workspace, &server).await;
+        workspace
+            .replace_host_key(target, None, old.clone())
+            .await
+            .unwrap();
+        let config = ssh_terminal(&workspace, target).await;
+        workspace.start_terminal(config).await.unwrap();
+        state(&workspace,|s|matches!(&s.issue,Some(TerminalIssue::HostKeyChanged{target_id,..}) if *target_id==target)).await;
+        let Some(TerminalIssue::HostKeyChanged {
+            change_id, address, ..
+        }) = workspace.snapshot().issue
+        else {
+            panic!()
+        };
+        assert_eq!(address, server.address);
+        notices.push((target, change_id));
+        empty(&workspace).await;
+    }
+    assert!(workspace.confirm_host_change(notices[0].1).await.is_err());
+    assert!(
+        workspace
+            .snapshot()
+            .ssh_targets
+            .iter()
+            .all(|t| t.trusted_key.as_ref() == Some(&old))
+    );
+    workspace.confirm_host_change(notices[1].1).await.unwrap();
+    assert!(workspace.snapshot().issue.is_none());
+    assert!(workspace.confirm_host_change(notices[1].1).await.is_err());
+    for t in workspace.snapshot().ssh_targets {
+        assert_eq!(
+            t.trusted_key.as_ref(),
+            Some(if t.id == notices[1].0 {
+                &server.key
+            } else {
+                &old
+            })
+        );
+    }
+    service.shutdown().await.unwrap();
+}

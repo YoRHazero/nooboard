@@ -21,7 +21,7 @@ export function TerminalNotices() {
   const queryClient = useQueryClient();
   const stop = useStopFilesMutation();
   const { t } = useI18n();
-  const [hostChange, setHostChange] = useState(false);
+  const [hostChange, setHostChange] = useState<string | null>(null);
   const files = useRef(new Set<string>());
   const ended = useRef(new Set<string>());
   const missing = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -208,6 +208,7 @@ export function TerminalNotices() {
   }, [notice, clearNotice, t]);
   useEffect(() => {
     const issue = workspace.issue;
+    const changeId = issue?.changeId;
     if (!issue) {
       toast.dismiss('terminal-issue');
       return;
@@ -216,23 +217,33 @@ export function TerminalNotices() {
       id: 'terminal-issue',
       duration: Infinity,
       action:
-        issue.targetId && issue.received
+        changeId && issue.targetId && issue.received
           ? {
               label: t('terminal:replaceKey'),
               onClick: (event) => {
                 event.preventDefault();
-                setHostChange(true);
+                setHostChange(changeId);
               },
             }
           : undefined,
     });
   }, [workspace.issue, t]);
-  return hostChange && workspace.issue?.targetId && workspace.issue.received ? (
+  const issue = workspace.issue;
+  const config = workspace.configs.find((c) => c.kind === 'ssh' && c.id === issue?.targetId);
+  return hostChange &&
+    issue?.changeId === hostChange &&
+    issue.received &&
+    issue.previous &&
+    issue.address &&
+    config ? (
     <HostKeyChange
-      targetId={workspace.issue.targetId}
-      previous={workspace.issue.previous}
-      received={workspace.issue.received}
-      onClose={() => setHostChange(false)}
+      key={hostChange}
+      changeId={hostChange}
+      target={config.data.name}
+      address={issue.address}
+      previous={issue.previous}
+      received={issue.received}
+      onClose={() => setHostChange(null)}
     />
   ) : null;
 }
