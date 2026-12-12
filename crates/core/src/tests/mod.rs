@@ -17,6 +17,7 @@ use tokio::sync::{Notify, watch};
 pub(crate) struct Clipboard {
     state: Arc<watch::Sender<Option<Snapshot>>>,
     fail: Arc<AtomicBool>,
+    fail_read: Arc<AtomicBool>,
     block: Arc<AtomicBool>,
     block_read: Arc<AtomicBool>,
     entered: Arc<Notify>,
@@ -32,6 +33,7 @@ impl Clipboard {
         Self {
             state: Arc::new(state),
             fail: Default::default(),
+            fail_read: Default::default(),
             block: Default::default(),
             block_read: Default::default(),
             entered: Default::default(),
@@ -64,6 +66,9 @@ impl ClipboardPort for Clipboard {
     }
     fn read(&self) -> ClipboardFuture<'_> {
         Box::pin(async {
+            if self.fail_read.load(Ordering::SeqCst) {
+                return Err(nooboard_clipboard::Error::Unavailable);
+            }
             if self.block_read.swap(false, Ordering::SeqCst) {
                 self.entered.notify_one();
                 self.release.notified().await;

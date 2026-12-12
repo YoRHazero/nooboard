@@ -7,7 +7,15 @@ impl Runtime {
         // baseline before applying the policy, regardless of notification order.
         let clear_generation = self.history.clear_generation();
         let config = if allow_send {
-            self.refresh_routes().await?
+            match self.refresh_routes().await {
+                Ok(config) => config,
+                Err(error) => {
+                    // Missing baselines stay ineligible. Continue processing the
+                    // observed text and routes that already have a baseline.
+                    self.retry_settings(&error);
+                    self.config.current()
+                }
+            }
         } else {
             self.config.current()
         };

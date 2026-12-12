@@ -69,6 +69,8 @@ pub(crate) struct Runtime {
     previews: tokio::task::JoinSet<PreviewResult>,
     activity_stages: std::collections::BTreeMap<String, crate::contracts::network::TransferStage>,
     accepting: bool,
+    retry: Option<tokio::time::Instant>,
+    retry_fault: Option<String>,
     ready: std::collections::BTreeMap<String, AutomaticBaseline>,
     pending_preview: Option<(u64, crate::contracts::clipboard::ImageData)>,
     view: SyncState,
@@ -110,6 +112,8 @@ pub(crate) fn create(
             config,
             history,
             accepting,
+            retry: None,
+            retry_fault: None,
             activity_stages: Default::default(),
             ready: Default::default(),
             previews: Default::default(),
@@ -144,11 +148,13 @@ impl Runtime {
         let mut config = self.config.subscribe();
         let mut network = self.network.subscribe();
         self.start_preview();
-        self.reconcile().await?;
+        self.apply_settings().await;
         // Subscription may already contain a copy made between baseline read and startup.
         let initial = changes.borrow_and_update().clone();
-        if let Some(initial) = initial {
-            self.observe(initial, true).await?;
+        if let Some(initial) = initial
+            && let Err(error) = self.observe(initial, true).await
+        {
+            self.fault(&error);
         }
         loop {
             if *stop.borrow() {
@@ -157,7 +163,9 @@ impl Runtime {
             self.prune();
             self.content_activities();
             self.publish();
+            let retry = self.retry;
             tokio::select! {
+                _=async{tokio::time::sleep_until(retry.expect("guarded retry")).await},if retry.is_some()=>self.apply_settings().await,
                 _ = stop.changed() => break,
                 // All native writes execute through this actor.
                 Some(event) = self.events.recv() => {
@@ -174,11 +182,11 @@ impl Runtime {
                 },
                 changed = network.changed() => {
                     if changed.is_err() { return Err(Error::Stopped); }
-                    if let Err(error) = self.refresh_routes().await { self.fault(&error); }
+                    if let Err(error) = self.refresh_routes().await { self.retry_settings(&error); }
                 },
                 changed = config.changed() => {
                     if changed.is_err() { return Err(Error::Stopped); }
-                    if let Err(error) = self.reconcile().await { self.fault(&error); }
+                    self.apply_settings().await;
                 },
                 changed = async { health.as_mut().expect("guarded subscription").changed().await }, if health.is_some() => {
                     let status = health.as_ref().unwrap().borrow().clone();
@@ -279,8 +287,26 @@ impl Runtime {
         self.publish();
         let _ = reply.send(result);
     }
+    fn retry_settings(&mut self, error: &Error) {
+        self.fault(error);
+        self.retry_fault = self.view.fault.clone();
+        self.retry
+            .get_or_insert_with(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1));
+    }
+    async fn apply_settings(&mut self) {
+        self.retry = None;
+        if let Err(error) = self.reconcile().await {
+            self.retry_settings(&error);
+        } else if self
+            .retry_fault
+            .take()
+            .is_some_and(|message| self.view.fault.as_ref() == Some(&message))
+        {
+            self.view.fault = None;
+        }
+    }
     async fn reconcile(&mut self) -> Result<()> {
-        let config = self.refresh_routes().await?;
+        let config = self.config.current();
         self.network.set_paused(config.settings.paused).await?;
         if self.accepting != config.settings.accepting() {
             self.network
@@ -329,7 +355,11 @@ impl Runtime {
                 }
             }
         }
-        self.view.effective_revision = config.revision;
+        // The native clipboard can be temporarily unavailable. Network controls
+        // and cancellation must already be in force before reading new baselines.
+        if self.refresh_routes().await?.revision == config.revision {
+            self.view.effective_revision = config.revision;
+        }
         Ok(())
     }
     async fn command(&mut self, request: Request) {

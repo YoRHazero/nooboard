@@ -544,3 +544,57 @@ async fn pause_resume_during_manual_send() {
     sa.shutdown().await.unwrap();
     sb.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn resume_after_read_failure() {
+    let (a, b) = (Clipboard::new(), Clipboard::new());
+    let (mut sa, aa) = start(&a).await;
+    let (mut sb, ab) = start(&b).await;
+    pair(&aa, &ab).await;
+    aa.configure_peer(
+        ab.status().noob_id,
+        PeerSettings {
+            address: None,
+            auto_send: true,
+        },
+    )
+    .await
+    .unwrap();
+    aa.set_settings(Settings {
+        paused: true,
+        mode: Mode::Automatic,
+        ..aa.status().settings
+    })
+    .await
+    .unwrap();
+    wait(&aa, |s| {
+        s.status.effective_revision == s.status.configuration_revision
+    })
+    .await;
+    wait(&ab, |s| {
+        s.status.peers[0].paused && !s.status.peers[0].accepting
+    })
+    .await;
+    a.fail_read.store(true, Ordering::SeqCst);
+    aa.set_settings(Settings {
+        paused: false,
+        ..aa.status().settings
+    })
+    .await
+    .unwrap();
+    wait(&aa, |s| s.fault.is_some()).await;
+    wait(&ab, |s| {
+        s.status.peers[0].accepting && !s.status.peers[0].paused
+    })
+    .await;
+    a.fail_read.store(false, Ordering::SeqCst);
+    // No clipboard change or second settings update is needed for recovery.
+    wait(&aa, |s| {
+        s.status.effective_revision == s.status.configuration_revision && s.fault.is_none()
+    })
+    .await;
+    a.copy(Payload::Text("post recovery".into()));
+    wait(&ab, |s| s.current.text.as_deref() == Some("post recovery")).await;
+    sa.shutdown().await.unwrap();
+    sb.shutdown().await.unwrap();
+}
