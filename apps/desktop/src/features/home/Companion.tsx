@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../shared/i18n/react';
 import { Dialog } from '../../shared/ui/Dialog';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
@@ -17,7 +17,16 @@ export function Companion({ history, onSettings }: { history: boolean; onSetting
   const local = useSnapshot((s) => s.localDevice);
   const reduce = !useWorkspaceMotion();
   const { host, flight } = usePerchFlight(history, reduce);
-  const react = (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion }));
+  const react = useCallback(
+    (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion })),
+    [],
+  );
+  const addresses = useSnapshot((s) => s.manualTargets.join(','));
+  const previous = useRef(addresses);
+  useEffect(() => {
+    if (addresses !== previous.current && !history && !reduce) react('curious');
+    previous.current = addresses;
+  }, [addresses, history, react, reduce]);
   return (
     <>
       <div ref={host} className="companion">

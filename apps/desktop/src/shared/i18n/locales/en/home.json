@@ -43,7 +43,7 @@
   "sendSummary": "{{count, number}} devices · {{summary}}",
   "sendSummary_one": "{{count, number}} device · {{summary}}",
   "sendSummary_other": "{{count, number}} devices · {{summary}}",
-  "resultLabel": "View send result: {{summary}}",
+  "resultLabel": "View transfer: {{summary}}",
   "noActivity": "No activity yet",
   "batchCount_one": "{{count, number}} event in this batch",
   "batchCount_other": "{{count, number}} events in this batch",

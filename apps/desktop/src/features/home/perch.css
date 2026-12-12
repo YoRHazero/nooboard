@@ -1,0 +1,134 @@
+.page-title .home-overview,
+.page-title .home-overview__status {
+  display: flex;
+  flex-direction: row;
+  gap: 5px 14px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+}
+.page-title .home-overview__status {
+  gap: 5px 12px;
+}
+.page-title .home-overview__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page-title .home-overview__detail:last-child {
+  flex-shrink: 0;
+}
+.page-title .home-overview__detail:only-of-type {
+  flex-shrink: 1;
+}
+.page-title .home-overview .text-button {
+  flex-shrink: 0;
+}
+.page-title .home-overview,
+.page-title .home-overview button {
+  font-size: 13px;
+}
+.home-overview .home-status {
+  border: 0;
+  padding: 3px;
+  background: none;
+}
+.home-overview .home-status:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.page-title .home-overview__detail {
+  color: var(--ink);
+  opacity: 0.82;
+}
+.page-title .home-overview__detail:before {
+  content: '';
+  display: inline-block;
+  width: 1px;
+  height: 11px;
+  background: currentColor;
+  opacity: 0.35;
+  vertical-align: middle;
+  margin-right: 12px;
+}
+@media (max-width: 925px), (max-height: 660px) {
+  .page-title .home-overview,
+  .page-title .home-overview button {
+    font-size: 12px;
+  }
+}
+
+.companion {
+  position: absolute;
+  right: calc(8% + (48% - 145px) * var(--crossing, 0));
+  bottom: -6px;
+  width: calc(var(--horizon) * 0.81);
+  aspect-ratio: 1.07;
+  z-index: 2;
+  pointer-events: none;
+}
+.companion .mascot__canvas canvas,
+.companion .mascot__poster {
+  transform: translateY(calc(-16% * var(--lift, 0)));
+}
+.perch {
+  pointer-events: auto;
+  overflow: visible;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  position: relative;
+  border-radius: 46%;
+}
+.companion .mascot__canvas {
+  position: relative;
+  background: transparent;
+}
+/* Extend the scene towards the sheet without enlarging the bird's hit target. */
+.companion .mascot__canvas canvas {
+  position: absolute;
+  right: 0;
+  width: 200%;
+  pointer-events: none;
+}
+.companion .mascot__canvas:before {
+  position: absolute;
+  content: '';
+  bottom: 1px;
+  left: 12%;
+  width: 78%;
+  height: 8%;
+  background: radial-gradient(ellipse, #10172138, transparent 67%);
+  opacity: calc(var(--ground, 0.9) * (1 - 0.77 * var(--lift, 0)));
+  transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
+  z-index: -1;
+}
+.companion .mascot__poster {
+  height: 79%;
+  top: auto;
+  bottom: 4px;
+}
+
+/* The lip meets the bottom of the WebGL canvas, where the bird picks up each letter. */
+.companion .mascot__canvas::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  bottom: -3px;
+  left: -31%;
+  width: 49%;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 2px 3px #00132891,
+    0 1px 1px #ffffff78;
+  background: var(--paper);
+  opacity: var(--slot, 0);
+  transform: scaleY(var(--slot, 0));
+}

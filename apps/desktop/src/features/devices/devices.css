@@ -537,12 +537,6 @@
   }
 }
 
-.devices-page .local-device-strip {
-  background: var(--paper);
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  padding: 18px 22px;
-}
 .device-directory__heading h2 {
   font-size: 16px;
 }

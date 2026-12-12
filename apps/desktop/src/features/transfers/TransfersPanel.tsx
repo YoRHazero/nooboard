@@ -29,6 +29,8 @@ import { fullTime } from '../../shared/ui/text';
 import { transferRows, type DirectionFilter } from './timeline';
 import { TransferDialog } from './TransferDialog';
 import { batchSummary } from './deliveries';
+import { contentActivityState } from '../../shared/types';
+import { Postmark } from './Postmark';
 import { TargetPicker } from './TargetPicker';
 
 export function TransfersPanel({ focusKey }: { focusKey?: string }) {
@@ -112,6 +114,14 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
       <ul className="content-transfers" ref={list} aria-label={t('common:transfers')}>
         {rows.map((row) => {
           const focused = focusKey === row.key;
+          const mark = focused && (
+            <Postmark
+              transferKey={row.key}
+              incoming={row.incoming}
+              at={row.at}
+              state={'activity' in row ? row.activity.state : contentActivityState(row.task.stage)}
+            />
+          );
           const Direction = row.incoming ? ArrowDownLeft : ArrowUpRight;
           const props = {
             'data-key': row.key,
@@ -127,9 +137,7 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
                 .join(', ') || activity.sourceName;
             return (
               <motion.li layout="position" key={row.key} {...props}>
-                <span className="content-transfer__icon">
-                  <Type size={20} />
-                </span>
+                <span className="content-transfer__icon">{mark || <Type size={20} />}</span>
                 <div className="content-transfer__body">
                   <div className="content-transfer__heading">
                     <strong title={activity.title}>
@@ -162,10 +170,11 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
           return (
             <motion.li layout="position" key={row.key} {...props}>
               <span className="content-transfer__icon">
-                <Icon size={23} strokeWidth={1.4} />
+                {mark || <Icon size={23} strokeWidth={1.4} />}
               </span>
               <div className="content-transfer__body">
                 <div className="content-transfer__heading">
+                  {focused && <Icon size={15} />}
                   <strong title={task.names.join(', ')}>
                     {task.kind === 'Image'
                       ? t('transfers:image')

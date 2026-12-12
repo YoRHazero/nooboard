@@ -10,13 +10,16 @@ import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
 import { TargetPicker } from '../transfers/index';
+import { DeliveryStamp } from './DeliveryStamp';
 
 export function ClipboardPanel({
   inline = false,
   onDevices,
+  onTransfers,
 }: {
   inline?: boolean;
   onDevices?: () => void;
+  onTransfers?: (key?: string) => void;
 }) {
   const sendCurrentMutation = useSendCurrentMutation();
 
@@ -59,69 +62,76 @@ export function ClipboardPanel({
       transition={{ layout: { duration: 0.46, ease: [0.25, 0.75, 0.2, 1] } }}
       className={inline ? 'clipboard-card' : 'clipboard-legacy'}
     >
-      <div className="stage-panel__meta">
-        {inline && (image ? <Image size={17} /> : files ? <File size={17} /> : <Type size={17} />)}
-        <span className="clipboard-source" title={sourceLabel}>
-          {sourceLabel} · {clockTime(current.copiedAt)}
-        </span>
-        <span>
-          {image
-            ? t('transfers:image')
-            : files
-              ? t('transfers:fileList', { count: current.files?.length ?? 0 })
-              : t('common:characters', { count: characterCount(text) })}
-        </span>
-        {inline && (
-          <IconButton
-            label={privateView ? t('home:show') : t('home:hide')}
-            onClick={() => mask(!privateView)}
-          >
-            {privateView ? <EyeOff size={16} /> : <Eye size={16} />}
-          </IconButton>
-        )}
-      </div>
-      <div key={current.revision} className={`clip-preview ${text.length > 120 ? 'is-long' : ''}`}>
-        {privateView ? (
-          <button type="button" className="text-button unmask" onClick={() => mask(false)}>
-            <EyeOff size={17} />
-            {t('home:show')}
-          </button>
-        ) : image ? (
-          <div className="clipboard-image">
-            {current.preview ? (
-              <img src={current.preview} alt={t('transfers:imagePreview')} />
-            ) : (
-              <Image size={38} strokeWidth={1} />
-            )}
-            <span>
-              {current.imageWidth && current.imageHeight
-                ? `${current.imageWidth} × ${current.imageHeight}`
-                : t('transfers:image')}
-            </span>
-          </div>
-        ) : files ? (
-          <ul className="clipboard-files" aria-label={t('transfers:files')}>
-            {current.files?.map((name, index) => (
-              <li key={index}>
-                <File size={17} />
-                <span>{name}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <pre className="clipboard-sheet" tabIndex={0} aria-label={t('home:clipboardText')}>
-            {text ||
-              (current.kind === 'Sensitive'
-                ? t('home:sensitive')
-                : current.kind === 'Unsupported'
-                  ? t('home:unsupported')
-                  : current.kind === 'TooLarge'
-                    ? t('home:tooLarge')
-                    : t('common:emptyClipboard'))}
-          </pre>
-        )}
+      <div className={inline ? 'writing-area' : 'clipboard-legacy'}>
+        <div className="stage-panel__meta">
+          {inline &&
+            (image ? <Image size={17} /> : files ? <File size={17} /> : <Type size={17} />)}
+          <span className="clipboard-source" title={sourceLabel}>
+            {sourceLabel} · {clockTime(current.copiedAt)}
+          </span>
+          <span>
+            {image
+              ? t('transfers:image')
+              : files
+                ? t('transfers:fileList', { count: current.files?.length ?? 0 })
+                : t('common:characters', { count: characterCount(text) })}
+          </span>
+          {inline && (
+            <IconButton
+              label={privateView ? t('home:show') : t('home:hide')}
+              onClick={() => mask(!privateView)}
+            >
+              {privateView ? <EyeOff size={16} /> : <Eye size={16} />}
+            </IconButton>
+          )}
+        </div>
+        <div
+          key={current.revision}
+          className={`clip-preview ${text.length > 120 ? 'is-long' : ''}`}
+        >
+          {privateView ? (
+            <button type="button" className="text-button unmask" onClick={() => mask(false)}>
+              <EyeOff size={17} />
+              {t('home:show')}
+            </button>
+          ) : image ? (
+            <div className="clipboard-image">
+              {current.preview ? (
+                <img src={current.preview} alt={t('transfers:imagePreview')} />
+              ) : (
+                <Image size={38} strokeWidth={1} />
+              )}
+              <span>
+                {current.imageWidth && current.imageHeight
+                  ? `${current.imageWidth} × ${current.imageHeight}`
+                  : t('transfers:image')}
+              </span>
+            </div>
+          ) : files ? (
+            <ul className="clipboard-files" aria-label={t('transfers:files')}>
+              {current.files?.map((name, index) => (
+                <li key={index}>
+                  <File size={17} />
+                  <span>{name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <pre className="clipboard-sheet" tabIndex={0} aria-label={t('home:clipboardText')}>
+              {text ||
+                (current.kind === 'Sensitive'
+                  ? t('home:sensitive')
+                  : current.kind === 'Unsupported'
+                    ? t('home:unsupported')
+                    : current.kind === 'TooLarge'
+                      ? t('home:tooLarge')
+                      : t('common:emptyClipboard'))}
+            </pre>
+          )}
+        </div>
       </div>
       <div className="clipboard-footer">
+        {inline && onTransfers && <DeliveryStamp onTransfers={onTransfers} />}
         <div className="stage-panel__actions">
           {!peers.length && onDevices ? (
             <Button onClick={onDevices}>
@@ -142,6 +152,14 @@ export function ClipboardPanel({
                 ),
               ].join(' ')}
             >
+              {inline && (
+                <span className="address-heading">
+                  {selected.length
+                    ? t('home:sendTo', { count: selected.length })
+                    : t('home:chooseDevices')}
+                  <ChevronDown size={15} />
+                </span>
+              )}
               {inline && selected.length > 0 ? (
                 <span className="selected-peers">
                   {selected.slice(0, 2).map((peer) => (
@@ -155,16 +173,20 @@ export function ClipboardPanel({
                       <DeviceIcon size={16} platform={peer.platform} />
                       <span className="target-name">{peer.deviceName}</span>
                       <code>{shortNoobId(peer.noobId, peers)}</code>
+                      <i
+                        className={canSend(peer) ? 'can-send' : ''}
+                        title={canSend(peer) ? t('common:canReceive') : t('common:unavailable')}
+                      />
                     </motion.span>
                   ))}
                   {selected.length > 2 && <span>+{selected.length - 2}</span>}
                 </span>
-              ) : selected.length ? (
+              ) : inline ? null : selected.length ? (
                 t('home:sendTo', { count: selected.length })
               ) : (
                 t('home:chooseDevices')
               )}
-              <ChevronDown size={13} />
+              {!inline && <ChevronDown size={13} />}
             </button>
           )}
           <Button

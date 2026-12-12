@@ -1,71 +1,38 @@
-.companion {
-  position: absolute;
-  right: calc(5% + (52% - 150px) * var(--crossing, 0));
-  bottom: -6px;
-  width: clamp(110px, 19vh, 168px);
-  aspect-ratio: 1.07;
-  z-index: 2;
-}
-.companion .mascot__canvas canvas,
-.companion .mascot__poster {
-  transform: translateY(calc(-16% * var(--lift, 0)));
-}
-.perch {
-  overflow: visible;
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  background: none;
-  border: 0;
-  position: relative;
-  border-radius: 46%;
-}
-.companion .mascot__canvas {
-  position: relative;
-  background: transparent;
-}
-/* Extend the scene towards the sheet without enlarging the bird's hit target. */
-.companion .mascot__canvas canvas {
-  position: absolute;
-  right: 0;
-  width: 200%;
-  pointer-events: none;
-}
-.companion .mascot__canvas:before {
-  position: absolute;
-  content: '';
-  bottom: 1px;
-  left: 12%;
-  width: 78%;
-  height: 8%;
-  background: radial-gradient(ellipse, #10172138, transparent 67%);
-  opacity: calc(var(--ground, 0.9) * (1 - 0.77 * var(--lift, 0)));
-  transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
-  z-index: -1;
-}
-.companion .mascot__poster {
-  height: 79%;
-  top: auto;
-  bottom: 4px;
+.clipboard-card,
+.history-detail,
+.history-page::before {
+  background: var(--paper);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 1px #1f344325,
+    0 5px 0 -2px var(--paper),
+    0 6px 1px -2px #1d324224,
+    0 10px 0 -5px var(--paper),
+    var(--page-shadow);
 }
 .clipboard-card,
 .history-detail {
-  background: var(--paper);
-  border-radius: 18px;
-  box-shadow:
-    0 1px 3px #12203509,
-    0 12px 36px -14px #273d5719;
-  border: 1px solid var(--line);
   view-transition-name: sheet;
 }
 .clipboard-card {
-  padding: 18px 28px 0;
+  --gutter: clamp(22px, 3.2vw, 42px);
+  --inset: clamp(14px, 3vh, 32px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(242px, 32%, 320px);
+  min-width: 0;
+}
+.writing-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset);
+  padding: var(--inset) var(--gutter);
+  height: clamp(252px, 42vh, 438px);
   min-width: 0;
 }
 .clipboard-card .stage-panel__meta {
   display: flex;
   justify-content: flex-start;
+  flex-wrap: nowrap;
   gap: 9px;
   align-items: center;
   margin: 0;
@@ -97,8 +64,7 @@
   flex: 1;
 }
 .clipboard-card .clip-preview {
-  height: clamp(105px, 22vh, 248px);
-  margin: 14px 0 18px;
+  flex: 1;
   overflow: auto;
   animation: new-copy 0.24s ease-out;
 }
@@ -108,16 +74,25 @@
     transform: translateY(6px);
   }
 }
+.history-detail pre,
 .clipboard-card .clipboard-sheet {
-  background: none;
+  --leading: clamp(29px, 4.4vh, 38px);
+  background: repeating-linear-gradient(
+      transparent 0 calc(var(--leading) - 1px),
+      var(--rule) calc(var(--leading) - 1px) var(--leading)
+    )
+    local;
+  line-height: var(--leading);
+}
+.clipboard-card .clipboard-sheet {
   padding: 0 4px;
   margin: 0;
-  font-size: 20px;
-  line-height: 1.68;
+  font-size: clamp(16px, 1.8vw, 20px);
   letter-spacing: -0.18px;
   outline-offset: -1px;
 }
 .clipboard-card .is-long .clipboard-sheet {
+  --leading: 30px;
   font-size: 15px;
   letter-spacing: normal;
 }
@@ -141,32 +116,90 @@
 .unmask {
   margin: auto;
 }
+
 .clipboard-card .clipboard-footer {
-  border-top: 1px solid var(--line);
-  padding: 17px 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--inset) clamp(20px, 2.4vw, 30px);
+  min-width: 0;
+  gap: 10px;
+}
+.clipboard-card .clipboard-footer:before {
+  content: '';
+  position: absolute;
+  inset: var(--inset) auto var(--inset) 0;
+  width: 1px;
+  background: repeating-linear-gradient(var(--fold) 0 5px, transparent 5px 10px);
+  opacity: 0.5;
+}
+.clipboard-card .stage-panel__actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(12px, 2.6vh, 24px);
+  margin-top: auto;
 }
 .clipboard-card .clipboard-targets {
-  font-size: 13px;
-  gap: 9px;
-  background: var(--surface);
-  padding: 11px 14px;
-  border-radius: 10px;
-  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 4px 0;
+  text-align: left;
   color: var(--ink);
+  font-size: 14px;
+  min-width: 0;
 }
-.clipboard-card .clipboard-targets:hover {
-  background: var(--hover);
+.address-heading {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
 }
-.clipboard-card .clipboard-targets[aria-expanded='true'] {
-  opacity: 1;
+.clipboard-card .clipboard-targets:hover .address-heading,
+.clipboard-card .clipboard-targets[aria-expanded='true'] .address-heading {
   color: var(--accent);
-  background: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
-.clipboard-targets > svg:last-child {
-  transition: rotate 0.2s;
+.address-heading svg {
+  transition: rotate 0.22s;
 }
-.clipboard-targets[aria-expanded='true'] > svg:last-child {
+.clipboard-targets[aria-expanded='true'] .address-heading svg {
   rotate: 180deg;
+}
+.selected-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.target-chip {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: clamp(32px, 5vh, 43px);
+  border-bottom: 1px solid var(--line);
+}
+.target-chip code,
+.selected-peers > span:not(.target-chip) {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.target-chip code {
+  margin-left: auto;
+}
+.target-chip i {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  background: var(--faint);
+  border-radius: 50%;
+}
+.target-chip .can-send {
+  background: var(--green);
 }
 .target-name,
 .journal-peer {
@@ -178,7 +211,22 @@
 .clipboard-card .button--primary {
   padding-inline: 23px;
   min-height: 41px;
-  border-radius: 10px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.clipboard-card .button--primary svg {
+  transition: transform 0.24s;
+}
+.clipboard-card .button--primary:not(:disabled):hover svg {
+  transform: translate(2px, -2px);
+}
+.clipboard-card .field-note {
+  margin: 0;
+  font-size: 12px;
+}
+.clipboard-card .tray-frame {
+  grid-column: 1/-1;
+  padding: 0 var(--gutter);
 }
 .tray-frame {
   overflow: hidden;
@@ -219,16 +267,9 @@
 .target-tray .dialog-actions {
   margin-top: 14px;
 }
-.desk .home-overview {
-  margin: 12px 3px 0;
-}
-.desk .home-status,
-.desk .home-overview,
-.desk .text-button:not(.clipboard-targets) {
-  font-size: 12px;
-}
+
 .journal {
-  margin-top: clamp(20px, 4vh, 45px);
+  margin: clamp(25px, 4.6vh, 48px) 8px 0;
   --prop-rule: var(--line);
 }
 .journal > header {
@@ -251,7 +292,7 @@
 }
 .journal .mailbox-activity {
   grid-template-columns: 24px minmax(0, 1fr) minmax(92px, 21%) minmax(100px, 20%) 52px;
-  min-height: 51px;
+  min-height: 48px;
   gap: 10px;
 }
 .journal .mailbox-activity__summary,
@@ -284,89 +325,26 @@
 .journal .field-note {
   margin: 18px 0;
 }
+
+.journal .text-button {
+  font-size: 12px;
+}
 @media (max-height: 660px) {
-  .clipboard-card {
-    padding: 12px 22px 0;
-  }
-  .clipboard-card .clip-preview {
-    margin: 10px 0 12px;
-    height: 18vh;
-  }
-  .clipboard-card .clipboard-footer {
-    padding: 11px 0;
-  }
   .journal {
-    margin-top: 14px;
+    margin-top: 22px;
   }
   .journal .mailbox-activity {
     min-height: 40px;
+  }
+  .clipboard-card {
+    --inset: 14px;
+  }
+  .clipboard-card .button--primary {
+    min-height: 37px;
   }
 }
 @media (max-width: 850px) {
   .journal .mailbox-activity {
     grid-template-columns: 20px minmax(0, 1fr) minmax(82px, 19%) minmax(80px, 21%) 42px;
-  }
-}
-
-.desk .home-overview__status {
-  flex-direction: row;
-  align-items: center;
-}
-.desk .home-overview {
-  align-items: center;
-}
-.companion {
-  transition: translate 0.4s cubic-bezier(0.2, 0.75, 0.2, 1);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion='true']) .main-inner:has(.target-tray) .companion {
-    translate: -72px 0;
-  }
-}
-@media (max-height: 660px) {
-  .clipboard-card .clipboard-sheet {
-    line-height: 1.48;
-    font-size: 16px;
-  }
-  .clipboard-card .is-long .clipboard-sheet {
-    font-size: 14px;
-  }
-  .desk .home-overview {
-    margin-top: 6px;
-  }
-}
-@media (max-width: 880px) {
-  .page-header .page-title {
-    gap: 12px;
-  }
-}
-
-.selected-peers,
-.target-chip {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.target-chip {
-  gap: 7px;
-}
-.target-chip code {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.selected-peers > * + * {
-  border-left: 1px solid var(--line);
-  padding-left: 13px;
-  margin-left: 13px;
-  white-space: nowrap;
-}
-@media (max-width: 820px) {
-  .target-chip {
-    gap: 5px;
-  }
-  .selected-peers > * + * {
-    padding-left: 7px;
-    margin-left: 7px;
   }
 }

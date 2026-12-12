@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { companionPose, duration } from './companionPose';
+import { companionPose, duration, slotOpening } from './companionPose';
 import { motions } from './motions';
 import * as THREE from 'three';
 import { bindCompanion } from './companionRig';
@@ -79,6 +79,17 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     }
     expect(grips).toBeGreaterThan(50);
     expect(maxStep).toBeLessThan(0.11);
+  },
+);
+it.each(['send', 'receive_text', 'receive_file'] as const)(
+  '%s opens the postcard only while the letter crosses its edge',
+  (clip) => {
+    const opening = (p: number) => slotOpening(companionPose(clip, p * duration[clip]).delivery);
+    expect(opening(0)).toBe(0);
+    expect(opening(0.165)).toBeCloseTo(clip === 'send' ? 1 : 0);
+    expect(opening(0.5)).toBe(0);
+    expect(opening(0.815)).toBeCloseTo(clip === 'send' ? 0 : 1);
+    expect(opening(1)).toBe(0);
   },
 );
 it('the sender lifts from the sheet and the recipient catches before lowering', () => {

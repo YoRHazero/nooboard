@@ -16,11 +16,15 @@ export function HomeOverview({ onDevices }: { onDevices: () => void }) {
   return (
     <div className="home-overview">
       <div className="home-overview__status" role="status">
-        <span className={`home-status is-${status.tone}`}>
+        <button type="button" onClick={onDevices} className={`home-status is-${status.tone}`}>
           <i />
           {status.label}
-        </span>
-        {status.detail && <span className="home-overview__detail">{status.detail}</span>}
+        </button>
+        {status.detail && (
+          <span className="home-overview__detail" title={status.detail}>
+            {status.detail}
+          </span>
+        )}
         {!settings.receive && (
           <span className="home-overview__detail">{t('common:receiveOff')}</span>
         )}

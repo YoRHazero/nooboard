@@ -22,7 +22,8 @@ import {
   Settings2,
   ArrowLeftRight,
 } from 'lucide-react';
-import { Companion } from '../../features/home';
+import { Letterhead } from '../../shared/ui/Letterhead';
+import { Companion, HomeOverview } from '../../features/home';
 import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
@@ -60,6 +61,7 @@ export function AppShell({
     devices: { title: t('common:devices'), icon: Monitor },
     settings: { title: t('common:settings'), icon: Settings2 },
   };
+  const localName = useSnapshot((s) => s.localDevice.deviceName);
   const online = useSnapshot((s) => s.peers.filter((peer) => peer.online).length);
   const pending = useSnapshot(
     (s) =>
@@ -140,7 +142,11 @@ export function AppShell({
   const active = clipboard ? 'home' : page;
   return (
     <MotionConfig reducedMotion={viewTransition ? 'never' : 'always'}>
-      <div className="app-shell">
+      <div
+        className="app-shell"
+        data-space={motionPreview ? 'preview' : active}
+        data-paused={settings.paused}
+      >
         <header className="topbar">
           <div className="identity">
             <button
@@ -148,7 +154,7 @@ export function AppShell({
               onClick={() => navigate('home')}
               aria-label={t('common:homeLink')}
             >
-              <img src="/mascot/icon.png" alt="" />
+              <Letterhead size={33} />
               <span>nooboard</span>
             </button>
             <UpdateNotice />
@@ -227,18 +233,23 @@ export function AppShell({
             {page !== 'terminal' && (
               <header className="page-header">
                 <div className="page-title">
-                  <h1>{clipboard ? pages.home.title : pages[page].title}</h1>
-                  {clipboard && (
-                    <button
-                      className="history-key"
-                      aria-pressed={page === 'history'}
-                      onClick={() => navigate(page === 'history' ? 'home' : 'history')}
-                    >
-                      <History size={16} />
-                      {pages.history.title}
-                    </button>
+                  <h1 title={clipboard ? localName : undefined}>
+                    {clipboard ? localName || pages.home.title : pages[page].title}
+                  </h1>
+                  {clipboard && !motionPreview && (
+                    <HomeOverview onDevices={() => navigate('devices')} />
                   )}
                 </div>
+                {clipboard && !motionPreview && (
+                  <button
+                    className="history-key"
+                    aria-pressed={page === 'history'}
+                    onClick={() => navigate(page === 'history' ? 'home' : 'history')}
+                  >
+                    <History size={15} />
+                    {page === 'history' ? t('home:currentClipboard') : pages.history.title}
+                  </button>
+                )}
                 {clipboard && !motionPreview && (
                   <Companion history={page === 'history'} onSettings={() => navigate('settings')} />
                 )}

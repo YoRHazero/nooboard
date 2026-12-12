@@ -31,6 +31,12 @@ export interface LetterPose {
   roll: number;
 }
 
+/** The paper edge opens halfway through a handoff and seals at both endpoints. */
+export function slotOpening(delivery?: LetterPose) {
+  const sheet = delivery?.sheet ?? 0;
+  return 2 * Math.sqrt(sheet * (1 - sheet));
+}
+
 /** Separation from the beak is zero throughout the carry. */
 function deliveryPose(sending: boolean, p: number) {
   const pick = sending ? 0.29 : 0.31;

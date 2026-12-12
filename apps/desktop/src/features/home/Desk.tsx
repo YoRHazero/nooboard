@@ -5,7 +5,6 @@ import { useI18n } from '../../shared/i18n/react';
 import { ActivityList, useMailbox } from '../mailbox';
 import { recentTransfers } from '../transfers';
 import { ClipboardPanel } from './ClipboardPanel';
-import { HomeOverview } from './HomeOverview';
 
 export function Desk({
   onDevices,
@@ -23,8 +22,7 @@ export function Desk({
   const rows = expanded ? [...activities, ...retained] : recent.slice(0, 3);
   return (
     <div className="desk">
-      <ClipboardPanel inline onDevices={onDevices} />
-      <HomeOverview onDevices={onDevices} />
+      <ClipboardPanel inline onDevices={onDevices} onTransfers={onTransfers} />
       <div className="journal">
         <header>
           <h2>{expanded ? t('home:allActivity') : t('home:recent')}</h2>

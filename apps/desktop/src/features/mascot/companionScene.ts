@@ -1,7 +1,7 @@
 import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { companionPose, duration } from './companionPose';
+import { companionPose, duration, slotOpening } from './companionPose';
 import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
@@ -111,6 +111,8 @@ export async function createCompanion(
         : 1 - THREE.MathUtils.smoothstep(elapsed - interruptAt, 0, 0.11);
     const height = poseRig(pose, travel, lookX, lookY, reduced ? 0 : visibility, contentKind);
     host.style.setProperty('--ground', String(0.95 - height * 2.4));
+    const opening = reduced ? 0 : slotOpening(pose.delivery) * visibility;
+    host.style.setProperty('--slot', String(opening));
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -152,8 +154,11 @@ export async function createCompanion(
   }
   function theme() {
     const dark = getComputedStyle(host).colorScheme === 'dark';
-    renderer.toneMappingExposure = dark ? 0.97 : 1.15;
-    rim.intensity = dark ? 3 : 2.4;
+    renderer.toneMappingExposure = dark ? 0.92 : 1.15;
+    sky.color.setHex(dark ? 0xc1d9ff : 0xfff8ec);
+    sky.groundColor.setHex(dark ? 0x859dc2 : 0xd4cccb);
+    key.color.setHex(dark ? 0xeef1ff : 0xfff5e6);
+    rim.intensity = dark ? 3.3 : 2.4;
     draw();
   }
   function sleep() {

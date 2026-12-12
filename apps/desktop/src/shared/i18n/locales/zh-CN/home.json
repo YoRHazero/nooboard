@@ -43,7 +43,7 @@
   "sendSummary": "{{count, number}} 台设备 · {{summary}}",
   "sendSummary_one": "{{count, number}} 台设备 · {{summary}}",
   "sendSummary_other": "{{count, number}} 台设备 · {{summary}}",
-  "resultLabel": "查看发送结果：{{summary}}",
+  "resultLabel": "查看传输记录：{{summary}}",
   "noActivity": "暂无活动",
   "batchCount_one": "本批 {{count, number}} 条活动",
   "batchCount_other": "本批 {{count, number}} 条活动",
