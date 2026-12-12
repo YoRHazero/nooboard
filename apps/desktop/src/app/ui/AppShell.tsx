@@ -10,8 +10,10 @@ import { useAcknowledgeNavigationMutation } from '../../shared/queries/useAcknow
 import { AuthenticationPrompt, TerminalNotices } from '../../features/terminal/index';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useI18n } from '../../shared/i18n/react';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { MotionConfig, motion } from 'motion/react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
+import { usePaperLighting } from '../../shared/ui/usePaperLighting';
+import { MotionConfig } from 'motion/react';
 import {
   Clipboard,
   TerminalSquare,
@@ -23,7 +25,7 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { Letterhead } from '../../shared/ui/Letterhead';
-import { Companion, HomeOverview } from '../../features/home';
+import { AddressBook, Companion, HomeOverview } from '../../features/home';
 import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
@@ -70,6 +72,8 @@ export function AppShell({
         .length,
   );
   const viewTransition = useWorkspaceMotion();
+  usePaperLighting(viewTransition);
+  const [addressOpen, setAddressOpen] = useState(false);
   const routeNavigate = useNavigate();
   // Start the flight when the destination is mounted, even on the first lazy load.
   const pathname = useRouterState({
@@ -160,36 +164,34 @@ export function AppShell({
             <UpdateNotice />
           </div>
           <nav aria-label={t('common:navigation')}>
-            {(['home', 'transfers', 'terminal'] as const).map((key) => {
-              const Icon = pages[key].icon;
-              return (
-                <button
-                  key={key}
-                  data-workspace={key}
-                  className="nav-item"
-                  aria-current={key === active ? 'page' : undefined}
-                  onClick={() => navigate(key)}
-                >
-                  {active === key && (
-                    <motion.span
-                      className="nav-active-marker"
-                      layoutId="workspace-tab"
-                      transition={{ type: 'spring', stiffness: 480, damping: 38 }}
-                    />
-                  )}
-                  <Icon size={16} />
-                  <span>{pages[key].title}</span>
-                  {key === 'transfers' && pending > 0 && (
-                    <span
-                      className="in-flight"
-                      aria-label={t('common:trayStatus', { connected: online, transfers: pending })}
-                    >
-                      {pending}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <ChoiceRail className="workspace-choices">
+              {(['home', 'transfers', 'terminal'] as const).map((key) => {
+                const Icon = pages[key].icon;
+                return (
+                  <button
+                    key={key}
+                    data-workspace={key}
+                    className="nav-item"
+                    aria-current={key === active ? 'page' : undefined}
+                    onClick={() => navigate(key)}
+                  >
+                    <Icon size={16} />
+                    <span>{pages[key].title}</span>
+                    {key === 'transfers' && pending > 0 && (
+                      <span
+                        className="in-flight"
+                        aria-label={t('common:trayStatus', {
+                          connected: online,
+                          transfers: pending,
+                        })}
+                      >
+                        {pending}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </ChoiceRail>
           </nav>
           <div className="utilities">
             <button
@@ -241,17 +243,30 @@ export function AppShell({
                   )}
                 </div>
                 {clipboard && !motionPreview && (
-                  <button
-                    className="history-key"
-                    aria-pressed={page === 'history'}
-                    onClick={() => navigate(page === 'history' ? 'home' : 'history')}
-                  >
-                    <History size={15} />
-                    {page === 'history' ? t('home:currentClipboard') : pages.history.title}
-                  </button>
+                  <ChoiceRail className="page-tabs" label={pages.home.title}>
+                    <button
+                      className="clipboard-key"
+                      aria-pressed={page === 'home'}
+                      onClick={() => navigate('home')}
+                    >
+                      <Clipboard size={15} />
+                      {t('home:currentClipboard')}
+                    </button>
+                    <button
+                      className="history-key"
+                      aria-pressed={page === 'history'}
+                      onClick={() => navigate('history')}
+                    >
+                      <History size={15} />
+                      {pages.history.title}
+                    </button>
+                  </ChoiceRail>
                 )}
                 {clipboard && !motionPreview && (
-                  <Companion history={page === 'history'} onSettings={() => navigate('settings')} />
+                  <Companion
+                    inspecting={page === 'history' || addressOpen}
+                    onSettings={() => navigate('settings')}
+                  />
                 )}
                 {page === 'settings' && (
                   <span className="small muted">nooboard · {host.version ?? appVersion}</span>
@@ -259,7 +274,9 @@ export function AppShell({
               </header>
             )}
             <div className="page-content">
-              <Outlet />
+              <AddressBook.Provider value={setAddressOpen}>
+                <Outlet />
+              </AddressBook.Provider>
             </div>
           </div>
         </main>

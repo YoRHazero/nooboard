@@ -37,6 +37,12 @@ export function slotOpening(delivery?: LetterPose) {
   return 2 * Math.sqrt(sheet * (1 - sheet));
 }
 
+// A postmark lands when the letter leaves the bird or disappears into the fold.
+export function carrying(clip: Clip, delivery?: LetterPose) {
+  if (!delivery) return false;
+  return clip === 'send' ? delivery.air < 0.35 : delivery.sheet < 0.95;
+}
+
 /** Separation from the beak is zero throughout the carry. */
 function deliveryPose(sending: boolean, p: number) {
   const pick = sending ? 0.29 : 0.31;

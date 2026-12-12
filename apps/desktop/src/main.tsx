@@ -1,7 +1,8 @@
 import { bootstrap } from './app/bootstrap';
 import './app/theme.css';
-import './app/layout.css';
 import './shared/ui/controls.css';
+import './shared/ui/paper.css';
+import './app/layout.css';
 import './features/home/home.css';
 import './features/home/panels.css';
 import './features/mascot/mascot.css';

@@ -5,9 +5,9 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --ridge: url('/mascot/ridge-day.webp');
+  --stamp-print: url('/mascot/ridge-day.webp');
   --fold: #649bb3;
-  --surface: #eef3f5;
+  --surface: #e7eff2;
   --page-shadow: 0 2px 3px #092c4010, 0 16px 35px -10px #112f451f;
   --rule: color-mix(in srgb, var(--line) 75%, transparent);
   --sidebar: #edf1f5;
@@ -17,7 +17,7 @@
   --muted: #506875;
   --faint: #627480;
   --line: #d8e1e5;
-  --accent: #245976;
+  --accent: #1c5577;
   --accent-strong: #19435e;
   --accent-soft: #e2ebf4;
   --on-accent: #ffffff;
@@ -30,7 +30,7 @@
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --ridge: url('/mascot/ridge-night.webp');
+  --stamp-print: url('/mascot/ridge-night.webp');
   --page-shadow: 0 2px 4px #0002, 0 18px 36px -8px #03091854;
   --surface: #142130;
   --sidebar: #12161a;
@@ -54,7 +54,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme='system'] {
-    --ridge: url('/mascot/ridge-night.webp');
+    --stamp-print: url('/mascot/ridge-night.webp');
     --page-shadow: 0 2px 4px #0002, 0 18px 36px -8px #03091854;
     --surface: #142130;
     --sidebar: #12161a;

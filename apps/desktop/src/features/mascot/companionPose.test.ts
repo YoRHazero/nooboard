@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { companionPose, duration, slotOpening } from './companionPose';
+import { carrying, companionPose, duration, slotOpening } from './companionPose';
 import { motions } from './motions';
 import * as THREE from 'three';
 import { bindCompanion } from './companionRig';
@@ -90,6 +90,18 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     expect(opening(0.5)).toBe(0);
     expect(opening(0.815)).toBeCloseTo(clip === 'send' ? 0 : 1);
     expect(opening(1)).toBe(0);
+  },
+);
+it.each(['send', 'receive_text', 'receive_file'] as const)(
+  '%s releases the postmark once after the beak lets go',
+  (clip) => {
+    const waiting = (p: number) => carrying(clip, companionPose(clip, p * duration[clip]).delivery);
+    const states = Array.from({ length: 101 }, (_, i) => waiting(i / 100));
+    const land = states.indexOf(false);
+    expect(land).toBeGreaterThan(clip === 'send' ? 62 : 70);
+    expect(land).toBeLessThan(97);
+    expect(states.slice(land).some(Boolean)).toBe(false);
+    expect(carrying('idle')).toBe(false);
   },
 );
 it('the sender lifts from the sheet and the recipient catches before lowering', () => {

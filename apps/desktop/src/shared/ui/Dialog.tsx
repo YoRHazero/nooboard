@@ -34,6 +34,18 @@ export function Dialog({
           className={`dialog ${className}`}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
+            const source = opener.current;
+            if (source?.isConnected && source !== document.body && ref.current) {
+              const box = source.getBoundingClientRect();
+              ref.current.style.setProperty(
+                '--from-x',
+                (box.left + box.width / 2 - innerWidth / 2) * 0.12 + 'px',
+              );
+              ref.current.style.setProperty(
+                '--from-y',
+                (box.top + box.height / 2 - innerHeight / 2) * 0.12 + 'px',
+              );
+            }
             const field = ref.current?.querySelector<HTMLElement>('[data-autofocus]');
             if (field) {
               event.preventDefault();

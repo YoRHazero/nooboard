@@ -1,3 +1,4 @@
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { motion } from 'motion/react';
 import { useWorkspaceMotion } from '../settings';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
@@ -63,7 +64,7 @@ export function HistoryPanel({ onCopied }: { onCopied(): void }) {
         </IconButton>
       </div>
       <div className="history-filter">
-        <div className="text-tabs" aria-label={t('history:source')}>
+        <ChoiceRail className="text-tabs" label={t('history:source')}>
           {[
             ['all', t('history:all')],
             ['local', t('history:localCopy')],
@@ -77,7 +78,7 @@ export function HistoryPanel({ onCopied }: { onCopied(): void }) {
               {label}
             </button>
           ))}
-        </div>
+        </ChoiceRail>
         <span className="small muted">
           {loading
             ? t('common:loading')

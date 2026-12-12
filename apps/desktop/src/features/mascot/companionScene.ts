@@ -1,7 +1,7 @@
 import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { companionPose, duration, slotOpening } from './companionPose';
+import { carrying, companionPose, duration, slotOpening } from './companionPose';
 import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
@@ -113,6 +113,10 @@ export async function createCompanion(
     host.style.setProperty('--ground', String(0.95 - height * 2.4));
     const opening = reduced ? 0 : slotOpening(pose.delivery) * visibility;
     host.style.setProperty('--slot', String(opening));
+    host.toggleAttribute(
+      'data-carrying',
+      !reduced && visibility > 0 && carrying(clip, pose.delivery),
+    );
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -230,6 +234,7 @@ export async function createCompanion(
       release();
       renderer.dispose();
       renderer.forceContextLoss();
+      host.removeAttribute('data-carrying');
       renderer.domElement.remove();
     },
   };

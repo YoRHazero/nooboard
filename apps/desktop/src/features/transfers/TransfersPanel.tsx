@@ -1,3 +1,4 @@
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useCopyReceivedMutation } from './queries/useCopyReceivedMutation';
@@ -104,13 +105,13 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
           {t('transfers:changeDirectory')}
         </button>
       </div>
-      <div className="transfer-filter segmented" aria-label={t('transfers:filter')}>
+      <ChoiceRail className="transfer-filter segmented" label={t('transfers:filter')}>
         {(['all', 'sending', 'receiving'] as const).map((value) => (
           <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
             {t(`transfers:filter${value}`)}
           </button>
         ))}
-      </div>
+      </ChoiceRail>
       <ul className="content-transfers" ref={list} aria-label={t('common:transfers')}>
         {rows.map((row) => {
           const focused = focusKey === row.key;

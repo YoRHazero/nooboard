@@ -132,3 +132,44 @@
   opacity: var(--slot, 0);
   transform: scaleY(var(--slot, 0));
 }
+
+.perch-menu {
+  z-index: 150;
+  background: var(--raised);
+  width: min(318px, calc(100vw - 24px));
+  padding: 15px 20px 18px;
+  color: var(--ink);
+  border-radius: 10px;
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+.perch-menu .menu-point {
+  fill: var(--raised);
+}
+.perch-menu > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.perch-menu h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.perch-menu .field-note {
+  margin: 8px 0 4px;
+}
+.perch-menu .panel-link {
+  font-size: 12px;
+  margin-top: 12px;
+}
+.perch-menu .local-pause {
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+.perch-menu .local-pause h3 {
+  font-weight: 500;
+  font-size: 13px;
+}
+.perch-menu .local-pause button {
+  border-color: var(--line);
+}

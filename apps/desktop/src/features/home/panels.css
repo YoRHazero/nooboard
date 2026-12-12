@@ -230,10 +230,6 @@
 .local-mode .segmented {
   display: flex;
   width: 100%;
-  padding: 4px;
-  border: 0;
-  border-radius: 17px;
-  background: color-mix(in srgb, var(--line) 32%, transparent);
 }
 .local-mode .segmented button {
   display: inline-flex;
@@ -242,12 +238,7 @@
   flex: 1;
   gap: 6px;
   padding: 9px 8px;
-  border-radius: 13px;
-  font-size: 11px;
-}
-.local-mode .segmented button[aria-pressed='true'] {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
+  font-size: 12px;
 }
 .local-pause {
   display: flex;

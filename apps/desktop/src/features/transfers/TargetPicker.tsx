@@ -10,10 +10,10 @@ import { Dialog } from '../../shared/ui/Dialog';
 
 export function TargetPicker({
   onClose,
-  inline = false,
+  draft,
 }: {
   onClose: () => void;
-  inline?: boolean;
+  draft?: { ids: string[]; update: (ids: string[]) => void };
 }) {
   const selectTargetsMutation = useSelectTargetsMutation();
 
@@ -21,17 +21,17 @@ export function TargetPicker({
   const peers = useSnapshot((s) => s.peers);
   const manualTargets = useSnapshot((s) => s.manualTargets);
   const settings = useSnapshot((s) => s.settings);
-  const [selected, setSelected] = useState([...manualTargets]);
+  const [own, setOwn] = useState([...manualTargets]);
+  const selected = draft?.ids ?? own;
+  const setSelected = draft?.update ?? setOwn;
+  const inline = !!draft;
   const [error, setError] = useState<Problem | null>(null);
   const tray = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!inline || !tray.current) return;
     const panel = tray.current;
-    panel.querySelector('input')?.focus({ preventScroll: true });
-    // Keep the save action reachable while the tray expands in a short window.
-    const observer = new ResizeObserver(() => panel.scrollIntoView({ block: 'nearest' }));
-    observer.observe(panel.parentElement!);
-    return () => observer.disconnect();
+    (panel.querySelector('input') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
+    panel.closest('.clipboard-card')?.scrollIntoView({ block: 'nearest' });
   }, [inline]);
   const saving = selectTargetsMutation.isPending;
   const close = () => {
@@ -59,10 +59,10 @@ export function TargetPicker({
                 disabled={saving}
                 checked={selected.includes(peer.noobId)}
                 onChange={() =>
-                  setSelected((ids) =>
-                    ids.includes(peer.noobId)
-                      ? ids.filter((id) => id !== peer.noobId)
-                      : [...ids, peer.noobId],
+                  setSelected(
+                    selected.includes(peer.noobId)
+                      ? selected.filter((id) => id !== peer.noobId)
+                      : [...selected, peer.noobId],
                   )
                 }
                 aria-label={t('transfers:selectLabel', {
@@ -108,6 +108,7 @@ export function TargetPicker({
           if (e.key === 'Escape') close();
         }}
       >
+        <h2>{t('transfers:targetsTitle')}</h2>
         {content}
       </section>
     );

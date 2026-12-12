@@ -1,3 +1,4 @@
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useUpdateSyncSettingsMutation } from '../settings/queries/useUpdateSyncSettingsMutation';
@@ -15,7 +16,7 @@ export function LocalPanel({ onSettings }: { onSettings: () => void }) {
     <>
       <div className="local-mode">
         <p className="field-note">{t('home:sendMode')}</p>
-        <div className="segmented" aria-label={t('home:sendMode')}>
+        <ChoiceRail label={t('home:sendMode')}>
           <button
             aria-pressed={settings.mode === 'manual'}
             onClick={() =>
@@ -34,7 +35,7 @@ export function LocalPanel({ onSettings }: { onSettings: () => void }) {
             <Zap size={14} />
             {t('common:autoSync')}
           </button>
-        </div>
+        </ChoiceRail>
       </div>
       <div className="local-pause">
         <div>

@@ -1,26 +1,13 @@
 .app-shell {
-  --bar-height: 66px;
-  --horizon: clamp(156px, 21vh, 194px);
-  --scene-height: calc(var(--horizon) * 1.43);
+  --bar-height: 72px;
+  --horizon: clamp(132px, 18vh, 161px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   min-height: 500px;
 }
 .app-shell[data-space='home'] {
-  --horizon: clamp(184px, min(28vh, 22vw), 268px);
-}
-.app-shell:not([data-space='terminal'], [data-space='preview']) :is(.topbar, .app-main) {
-  background-image: linear-gradient(transparent 86%, var(--surface)), var(--ridge);
-  background-size:
-    100% var(--scene-height),
-    max(100%, calc(7 * var(--scene-height))) var(--scene-height);
-  background-position: center top;
-  background-repeat: no-repeat;
-}
-.app-shell:not([data-space='terminal'], [data-space='preview']) .app-main {
-  background-attachment: local;
-  background-position: center calc(-1 * var(--bar-height));
+  --horizon: clamp(181px, min(27vh, 22vw), 245px);
 }
 .identity,
 .topbar nav,
@@ -35,12 +22,12 @@
   padding: 0 clamp(16px, 3vw, 40px);
   gap: 12px;
   height: var(--bar-height);
+  view-transition-name: tools;
 }
 .identity {
   gap: 8px;
 }
-.topbar button,
-.history-key {
+.topbar button {
   border: 0;
   background: none;
   color: color-mix(in srgb, var(--ink) 82%, transparent);
@@ -57,7 +44,7 @@
     color 0.16s,
     background 0.16s;
 }
-.topbar button:hover,
+.utilities button:hover,
 .utilities button[aria-current] {
   color: var(--accent);
   background: color-mix(in srgb, var(--paper) 40%, transparent);
@@ -80,25 +67,6 @@
 }
 .brand:hover .letterhead {
   transform: translate(2px, -2px) rotate(5deg);
-}
-.topbar nav {
-  gap: 6px;
-}
-.topbar .nav-item {
-  position: relative;
-  isolation: isolate;
-  padding: 9px 17px;
-}
-.nav-item[aria-current] {
-  color: var(--ink);
-  font-weight: 610;
-}
-.nav-active-marker {
-  position: absolute;
-  inset: auto 15px 0;
-  height: 2px;
-  border-radius: 3px;
-  background: var(--accent);
 }
 .utilities {
   justify-self: end;
@@ -141,7 +109,6 @@
   height: calc(var(--horizon) - var(--bar-height));
   padding-top: calc((var(--horizon) - var(--bar-height)) * 0.15);
   position: relative;
-  text-shadow: 0 1px 6px color-mix(in srgb, var(--surface) 75%, transparent);
 }
 .page-header h1 {
   font-size: 26px;
@@ -166,44 +133,69 @@
 .app-main--clipboard .page-header h1 {
   font-size: clamp(25px, min(3vw, 4vh), 36px);
 }
-.history-key {
+.page-header .page-tabs {
   position: absolute;
   bottom: 0;
-  left: 18px;
-  background: var(--paper);
-  color: var(--accent);
-  padding: 10px 17px 8px;
-  border-radius: 13px 13px 0 0;
-  box-shadow: 0 -4px 12px #092c4009;
+  left: 12px;
+  padding: 0;
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  box-shadow:
+    inset 0 -3px 7px -4px #18345133,
+    inset 0 1px 0 #ffffff6e;
 }
-.history-key::before,
-.history-key::after {
+.page-tabs button {
+  padding: 11px 18px 10px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.page-header .page-tabs button:is(:hover, [aria-pressed='true']) {
+  color: var(--accent-strong);
+  background: none;
+}
+.page-header .page-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.page-tabs .choice-mark {
+  background: var(--paper);
+  border-radius: 12px 12px 0 0;
+  box-shadow: 0 -2px 3px #153e5010;
+}
+.page-tabs .choice-mark::after {
   content: '';
   position: absolute;
-  bottom: 0;
-  width: 12px;
-  height: 12px;
-  background: radial-gradient(circle at top left, transparent 11px, var(--paper) 12px);
+  top: 0;
+  left: calc(50% - 14px);
+  width: 28px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--accent);
 }
-.history-key::before {
-  right: 100%;
+.page-tabs svg {
+  transition: rotate 0.27s var(--release);
 }
-.history-key::after {
-  left: 100%;
-  scale: -1 1;
+.page-tabs button:hover svg {
+  rotate: -19deg;
 }
-.history-key:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@media (max-width: 925px), (max-height: 660px) {
+  .page-tabs button {
+    padding: 9px 10px;
+    font-size: 12px;
+  }
 }
-.history-key svg {
-  transition: rotate 0.28s;
-}
-.history-key:hover svg {
-  rotate: -35deg;
+@media (max-width: 915px) {
+  .page-tabs button:first-of-type svg {
+    display: none;
+  }
+  .page-tabs button {
+    padding-inline: 6px;
+  }
+  .page-header .page-tabs {
+    left: 9px;
+  }
 }
 .app-main:is(.app-main--settings, .app-main--devices, .app-main--transfers) .page-content {
+  view-transition-name: sheet;
   background: var(--paper);
   border-radius: 12px;
   box-shadow: var(--page-shadow);
@@ -242,9 +234,6 @@
 @media (max-height: 660px), (max-width: 925px) {
   .app-shell {
     --bar-height: 54px;
-  }
-  .history-key {
-    padding-block: 8px 6px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -365,10 +354,7 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.topbar nav .nav-item:hover {
-  background: transparent;
-  color: var(--ink);
-}
+
 @media (max-width: 760px) {
   .topbar .nav-item {
     padding-inline: 8px;

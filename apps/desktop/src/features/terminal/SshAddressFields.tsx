@@ -1,3 +1,4 @@
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useDiscoverMutation } from '../devices/queries/useDiscoverMutation';
@@ -77,10 +78,9 @@ export function SshAddressFields({
       <div className="terminal-form-grid">
         <div className="form-field">
           <span>{t('terminal:addressKind')}</span>
-          <div
+          <ChoiceRail
             className="segmented terminal-address-source"
-            role="group"
-            aria-label={t('terminal:addressKind')}
+            label={t('terminal:addressKind')}
           >
             <button
               type="button"
@@ -96,7 +96,7 @@ export function SshAddressFields({
             >
               {t('terminal:detect')}
             </button>
-          </div>
+          </ChoiceRail>
         </div>
         <label className="form-field">
           <span>{t('terminal:port')}</span>

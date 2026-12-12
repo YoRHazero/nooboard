@@ -1,3 +1,4 @@
+import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { usePreferences } from './store/index';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
@@ -83,7 +84,7 @@ export function SettingsPanel() {
           <h2>{t('settings:textSync')}</h2>
         </div>
         <SettingRow title={t('settings:mode')}>
-          <div className="segmented">
+          <ChoiceRail label={t('settings:mode')}>
             <button
               aria-pressed={settings.mode === 'manual'}
               onClick={() => update({ mode: 'manual' })}
@@ -96,7 +97,7 @@ export function SettingsPanel() {
             >
               {t('common:automatic')}
             </button>
-          </div>
+          </ChoiceRail>
         </SettingRow>
         <SettingRow title={t('settings:receive')}>
           <Toggle

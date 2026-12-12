@@ -15,6 +15,8 @@
   view-transition-name: sheet;
 }
 .clipboard-card {
+  isolation: isolate;
+  position: relative;
   --gutter: clamp(22px, 3.2vw, 42px);
   --inset: clamp(14px, 3vh, 32px);
   display: grid;
@@ -144,6 +146,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: 5px;
+  min-height: calc(34px + 2 * clamp(32px, 5vh, 43px));
   padding: 4px 0;
   text-align: left;
   color: var(--ink);
@@ -183,12 +186,10 @@
   border-bottom: 1px solid var(--line);
 }
 .target-chip code,
-.selected-peers > span:not(.target-chip) {
+.address-extra {
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
-}
-.target-chip code {
   margin-left: auto;
 }
 .target-chip i {
@@ -224,50 +225,175 @@
   margin: 0;
   font-size: 12px;
 }
-.clipboard-card .tray-frame {
-  grid-column: 1/-1;
-  padding: 0 var(--gutter);
+.address-leaf {
+  grid-column: 1/2;
+  grid-row: 1/2;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform-origin: right center;
+  background: var(--paper);
+  border-radius: 12px 0 0 12px;
+  box-shadow:
+    inset -12px 0 18px -14px #142d4521,
+    -8px 0 13px -12px #142d4580;
 }
-.tray-frame {
-  overflow: hidden;
+.address-leaf::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 84%, var(--ink-wash));
+  opacity: 0.45;
 }
 .target-tray {
-  padding-bottom: 18px;
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  padding: var(--inset) var(--gutter);
+  gap: 10px;
+}
+.target-tray h2 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  font-weight: 640;
 }
 .target-tray .target-picker {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
-  gap: 12px;
-  margin: 16px 0 0;
-  max-height: 24vh;
-}
-.target-tray .target-picker li {
-  border: 0;
-  min-width: 0;
+  margin: 0;
+  border-block: 1px solid var(--rule);
+  min-height: 0;
+  flex: 1;
+  max-height: none;
 }
 .target-tray .target-picker label {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
+  padding: 10px 9px;
+}
+.target-picker label {
+  transition: background-color 0.18s;
+}
+.target-picker label:hover {
+  background:
+    radial-gradient(
+      ellipse 220px 90px at var(--touch-x, 50%) var(--touch-y, 50%),
+      var(--ink-wash),
+      transparent
+    ),
+    var(--ink-wash);
+}
+.target-picker input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 1px;
+  border: 1px solid var(--faint);
+  border-radius: 5px;
   transition:
-    background 0.16s,
+    background-color 0.16s,
     border-color 0.16s;
 }
-.target-tray .target-picker label:has(:checked) {
+.target-picker input:focus-visible {
+  outline-offset: 1px;
+}
+.target-picker input::after {
+  content: '';
+  width: 4px;
+  height: 9px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg) scale(0);
+  transition: transform 0.24s var(--release);
+}
+.target-picker input:checked {
+  background: var(--accent);
   border-color: var(--accent);
-  background: var(--accent-soft);
+}
+.target-picker input:checked::after {
+  transform: translateY(-1px) rotate(45deg) scale(1);
 }
 .target-tray .target-picker small {
   font-size: 11px;
-}
-.target-tray .target-picker input {
-  accent-color: var(--accent);
+  max-width: 37%;
+  text-align: right;
 }
 .target-tray .dialog-actions {
-  margin-top: 14px;
+  margin-top: 0;
 }
-
+.target-tray .form-error {
+  max-height: 20%;
+  overflow: auto;
+}
+.clipboard-card .clipboard-targets[aria-expanded='true'] {
+  opacity: 1;
+  cursor: default;
+}
+.clipboard-card:has(.address-leaf) .clipboard-footer .field-note {
+  display: none;
+}
+.clipboard-card .clipboard-targets[aria-expanded='true'] .address-heading {
+  text-decoration: none;
+  color: var(--accent);
+}
+.clipboard-card .clipboard-targets[aria-expanded='true'] .target-chip {
+  color: var(--accent);
+}
+.clipboard-card .clipboard-targets:not(:disabled):hover {
+  transform: perspective(650px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg));
+  background: var(--ink-wash);
+  box-shadow: 0 0 0 7px var(--ink-wash);
+  border-radius: 4px;
+}
+.clipboard-card .clipboard-targets {
+  transition:
+    transform 0.22s var(--release),
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.clipboard-card .clip-preview:has(.unmask) {
+  background: var(--ink-wash);
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  transform-origin: right center;
+  animation: cover-text 0.3s var(--unfold);
+}
+.clip-preview:has(.unmask)::before,
+.clip-preview:has(.unmask)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--paper) 40%, var(--accent-soft));
+  clip-path: polygon(0 0, 100% 0, 50% 62%);
+}
+.clip-preview:has(.unmask)::after {
+  background: var(--ink-wash);
+  clip-path: polygon(0 100%, 50% 42%, 100% 100%);
+}
+.clip-preview .unmask {
+  z-index: 1;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--paper);
+  box-shadow: var(--cut-edge);
+  font-size: 13px;
+}
+@keyframes cover-text {
+  from {
+    transform: perspective(1400px) rotateY(-68deg);
+    opacity: 0.4;
+  }
+}
+@media (forced-colors: active) {
+  .target-picker input {
+    appearance: auto;
+  }
+  .target-picker input::after {
+    content: none;
+  }
+}
 .journal {
   margin: clamp(25px, 4.6vh, 48px) 8px 0;
   --prop-rule: var(--line);
@@ -346,5 +472,36 @@
 @media (max-width: 850px) {
   .journal .mailbox-activity {
     grid-template-columns: 20px minmax(0, 1fr) minmax(82px, 19%) minmax(80px, 21%) 42px;
+  }
+}
+
+@media (max-height: 660px) {
+  .target-tray {
+    gap: 6px;
+  }
+  .target-tray .target-picker label {
+    padding: 5px 6px;
+  }
+  .target-tray .target-picker .device-name {
+    gap: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true'])
+    .main-inner:has([data-carrying])
+    .clipboard-footer::before {
+    background: repeating-linear-gradient(var(--accent) 0 5px, transparent 5px 10px);
+    animation: ink-flow 0.28s linear infinite;
+    opacity: 0.87;
+  }
+  :root:not([data-reduced-motion='true'])
+    .main-inner:has([data-motion^='receive_'])
+    .clipboard-footer::before {
+    animation-direction: reverse;
+  }
+}
+@keyframes ink-flow {
+  to {
+    background-position: 0 -10px;
   }
 }

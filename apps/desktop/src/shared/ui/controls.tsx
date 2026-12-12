@@ -27,31 +27,7 @@ export function IconButton({
     </button>
   );
 }
-export function Toggle({
-  checked,
-  onChange,
-  label,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      className="toggle"
-      onClick={() => onChange(!checked)}
-    >
-      <span />
-    </button>
-  );
-}
+export { Toggle } from './Toggle';
 export function EmptyState({
   icon,
   title,

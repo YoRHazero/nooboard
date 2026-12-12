@@ -16,10 +16,6 @@
     background 0.16s,
     transform 0.16s;
 }
-.button:not(:disabled):active,
-.icon-button:not(:disabled):active {
-  transform: translateY(1px) scale(0.98);
-}
 .button--primary {
   color: var(--on-accent);
   background: var(--accent);
@@ -68,56 +64,11 @@
   align-items: center;
   gap: 8px;
 }
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  padding: 3px;
-  border-radius: 7px;
-}
-.segmented button {
-  border: 0;
-  background: none;
-  padding: 6px 15px;
-  border-radius: 4px;
-  color: var(--muted);
-  font-size: 12px;
-  transition:
-    background 0.16s,
-    color 0.16s;
-}
-.segmented button[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--surface);
-}
 .field-note {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.8;
   margin-top: 10px;
-}
-.toggle {
-  border: 0;
-  width: 35px;
-  height: 21px;
-  border-radius: 20px;
-  padding: 3px;
-  display: inline-flex;
-  background: var(--line);
-  transition: background 0.16s;
-}
-.toggle > span {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--paper);
-  box-shadow: 0 1px 3px #0002;
-  transition: transform 0.18s;
-}
-.toggle[aria-checked='true'] {
-  background: var(--accent);
-}
-.toggle[aria-checked='true'] > span {
-  transform: translateX(14px);
 }
 .empty-state {
   min-height: 320px;
@@ -167,9 +118,7 @@
   background: #20241b55;
   backdrop-filter: blur(4px);
 }
-.dialog[data-state='open'] .dialog__surface {
-  animation: dialog-enter 0.16s ease-out;
-}
+
 .dialog__surface {
   background: var(--paper);
   padding: 25px;
@@ -237,17 +186,6 @@ input[type='checkbox'] {
   accent-color: var(--accent);
   width: 16px;
   height: 16px;
-}
-@keyframes dialog-enter {
-  from {
-    opacity: 0;
-    /* Keep the animated surface inside the dialog's scrollable bounds. */
-    transform: scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 @media (pointer: coarse) {
   .button,

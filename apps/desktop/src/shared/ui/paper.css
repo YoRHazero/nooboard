@@ -1,0 +1,357 @@
+/* A fixed light source, a moving contact point and the same release on all sheets. */
+:root {
+  --release: cubic-bezier(0.18, 0.82, 0.2, 1.17);
+  --unfold: cubic-bezier(0.18, 0.8, 0.2, 1);
+  --ink-wash: color-mix(in srgb, var(--accent) 9%, transparent);
+  --pressed-edge: inset 0 1px 2px #07253722, 0 1px 0 #ffffff54;
+  --cut-edge: 0 1px 0 #12314217, 0 2px 4px #081e3012;
+  --lifted-edge: 0 2px 0 #12314214, 0 6px 12px -3px #092b4240;
+  --fold-shadow: 0 0 0 1px var(--rule), 0 1px 2px #091d3226, 0 16px 36px -7px #071d3570;
+}
+.choice-rail {
+  touch-action: pan-y;
+  user-select: none;
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--ink-wash);
+  box-shadow: var(--pressed-edge);
+}
+.choice-rail button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  white-space: nowrap;
+  transition:
+    color 0.16s,
+    background-color 0.16s,
+    translate 0.24s var(--release),
+    transform 0.17s var(--unfold);
+}
+.choice-rail button:where(:hover):not(:disabled) {
+  color: var(--accent);
+  background: var(--ink-wash);
+}
+.choice-rail button:is([aria-pressed='true'], [aria-current='page']) {
+  color: var(--on-accent);
+  background: transparent;
+}
+.choice-mark {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 auto auto 0;
+  border-radius: 8px;
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 #ffffff29,
+    inset 0 -1px 0 #091d322e,
+    var(--cut-edge);
+  transition:
+    transform 0.33s var(--release),
+    width 0.27s var(--unfold),
+    height 0.23s,
+    scale 0.19s var(--release);
+}
+.choice-rail:has(> button:active:not(:disabled)) .choice-mark {
+  scale: 0.95 0.9;
+}
+.choice-rail button:hover:not(:disabled) {
+  transform: perspective(420px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg));
+}
+.choice-rail button:active:not(:disabled) {
+  translate: 0 1px;
+}
+.topbar .workspace-choices {
+  background: color-mix(in srgb, var(--paper) 60%, transparent);
+  padding: 4px;
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px #132f4c21,
+    inset 0 1px 1px #ffffff57;
+}
+.workspace-choices .choice-mark {
+  border-radius: 10px;
+}
+.workspace-choices .nav-item {
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 9px 18px;
+}
+.nav-item[aria-current] .in-flight {
+  background: var(--on-accent);
+  color: var(--accent);
+}
+.choice-rail button:focus-visible {
+  outline-offset: 1px;
+}
+@media (max-width: 925px) {
+  .workspace-choices .nav-item {
+    padding: 8px 11px;
+  }
+}
+@media (max-width: 760px) {
+  .workspace-choices .nav-item {
+    padding: 8px;
+  }
+}
+/* The fold turns outward as the edge is picked up. */
+.button,
+.select-control,
+.icon-button,
+.clipboard-card .clipboard-targets {
+  position: relative;
+  transition:
+    background-color 0.18s,
+    color 0.18s,
+    box-shadow 0.24s,
+    border-color 0.18s,
+    transform 0.26s var(--release);
+}
+.button:is(.button--primary, .button--secondary, .button--danger),
+.select-control {
+  box-shadow:
+    inset 0 1px 0 #ffffff29,
+    var(--cut-edge);
+}
+.button--secondary {
+  background: var(--paper);
+}
+.button--primary,
+.button--danger {
+  background-image: linear-gradient(to bottom, #ffffff0f, transparent);
+}
+.button--primary::after {
+  position: absolute;
+  content: '';
+  right: 0;
+  top: 0;
+  border-radius: 0 6px 0 3px;
+  background: linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--accent) 63%, var(--paper)) 49%,
+    var(--paper) 51%
+  );
+  width: 12px;
+  height: 12px;
+  box-shadow: -1px 2px 2px #102e4326;
+  transform-origin: top right;
+  transform: scale(0);
+  transition: transform 0.25s var(--release);
+  pointer-events: none;
+}
+.button--primary:hover:not(:disabled)::after {
+  transform: scale(1);
+}
+.button--primary:active:not(:disabled)::after {
+  transform: scale(0.45);
+}
+.button--primary:hover:not(:disabled) {
+  background-color: var(--accent-strong);
+  background-image: radial-gradient(
+    ellipse 98px 65px at var(--touch-x, 50%) var(--touch-y, 50%),
+    #ffffff32,
+    transparent
+  );
+}
+.text-button:not(.clipboard-targets, .unmask):hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+@media (hover: hover) {
+  :is(.button, .select-control, .icon-button):hover:not(:disabled) {
+    transform: perspective(450px) translateY(-1.5px) rotateX(var(--pitch, 0deg))
+      rotateY(var(--turn, 0deg));
+    box-shadow: var(--lifted-edge);
+  }
+  .icon-button:hover:not(:disabled),
+  .button--quiet:hover:not(:disabled) {
+    background-color: var(--paper);
+    color: var(--accent);
+  }
+}
+:is(.button, .select-control, .icon-button):active:not(:disabled),
+.select-control[data-state='open'] {
+  transform: translateY(1px) scale(0.974);
+  box-shadow: var(--pressed-edge);
+  transition-duration: 0.075s;
+}
+.toggle {
+  --travel: 0;
+  width: 42px;
+  height: 23px;
+  padding: 3px;
+  flex-shrink: 0;
+  display: inline-flex;
+  background: color-mix(in srgb, var(--muted) 32%, var(--paper));
+  border: none;
+  border-radius: 8px;
+  box-shadow: var(--pressed-edge);
+  touch-action: pan-y;
+  transition: background-color 0.2s;
+}
+.toggle[aria-checked='true'] {
+  --travel: 1;
+  background-color: var(--accent);
+}
+.toggle > span {
+  width: 15px;
+  height: 17px;
+  background: var(--raised);
+  border-radius: 4px;
+  transform: translateX(calc(var(--travel) * 21px));
+  box-shadow:
+    0 1px 2px #09233833,
+    0 1px 3px #09233829;
+  transition:
+    transform 0.32s var(--release),
+    scale 0.2s var(--release);
+}
+.toggle > span::before {
+  content: '';
+  display: block;
+  margin: 5px auto;
+  width: 2px;
+  height: 7px;
+  border-inline: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.toggle:hover:not(:disabled) span {
+  scale: 1.09;
+}
+.toggle:active:not(:disabled) span {
+  scale: 0.94;
+}
+.toggle[data-dragging] span {
+  transition: none;
+  cursor: grabbing;
+}
+.toggle[data-dragging] {
+  background-color: color-mix(in srgb, var(--accent) calc(20% + var(--travel) * 80%), var(--paper));
+}
+.dialog-overlay {
+  background: #12263850;
+  backdrop-filter: blur(2px);
+  animation: ink-in 0.18s ease-out;
+}
+.dialog {
+  border-radius: 12px;
+  box-shadow:
+    0 5px 0 -2px var(--paper),
+    var(--shadow);
+}
+.dialog[data-state='open'] {
+  animation: lift-sheet 0.25s var(--unfold);
+}
+@keyframes lift-sheet {
+  from {
+    opacity: 0;
+    scale: 0.92;
+    translate: var(--from-x, 0) var(--from-y, 10px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+.dialog header {
+  padding-bottom: 13px;
+  border-bottom: 1px dashed var(--line);
+}
+.select-menu,
+.perch-menu {
+  background: var(--paper);
+  box-shadow: var(--fold-shadow);
+}
+.select-menu[data-state='open'],
+.perch-menu[data-state='open'] {
+  animation: sheet-open 0.25s var(--unfold);
+}
+.select-menu[data-state='closed'],
+.perch-menu[data-state='closed'] {
+  animation: sheet-close 0.15s ease-in;
+}
+@keyframes ink-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sheet-open {
+  from {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-32deg) scaleY(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(800px) rotateX(0) scaleY(1);
+  }
+}
+@keyframes sheet-close {
+  to {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-28deg) scaleY(0.88);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .icon-button,
+  .select-control,
+  .choice-rail button,
+  .delivery-stamp,
+  .clipboard-targets {
+    transform: none !important;
+    translate: none !important;
+  }
+}
+:root[data-reduced-motion='true']
+  :is(
+    .button,
+    .icon-button,
+    .select-control,
+    .choice-rail button,
+    .delivery-stamp,
+    .clipboard-targets
+  ) {
+  transform: none !important;
+  translate: none !important;
+}
+
+.choice-rail:has([data-candidate]) button:not([data-candidate]) {
+  color: var(--muted);
+}
+.choice-rail:has([data-candidate]) .choice-mark {
+  transition-duration: 0.14s;
+  scale: 0.96 0.95;
+}
+.choice-rail button[data-candidate],
+.choice-rail button[data-candidate]:hover {
+  color: var(--on-accent);
+  cursor: grabbing;
+  background: none;
+}
+.page-header .page-tabs button[data-candidate] {
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .choice-rail button:is([aria-pressed='true'], [aria-current='page']) {
+    outline: 2px solid Highlight;
+  }
+  .toggle {
+    border: 1px solid ButtonText;
+  }
+  .toggle > span {
+    background: ButtonText;
+  }
+}
