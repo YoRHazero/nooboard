@@ -1,94 +1,143 @@
 .app-shell {
-  --bar-height: 72px;
-  --horizon: clamp(132px, 18vh, 161px);
+  --bar-height: 80px;
+  --heading-height: clamp(98px, 14.7vh, 136px);
+  --panel-height: clamp(292px, 46vh, 464px);
+  --dock-width: clamp(225px, 27vw, 305px);
+  --rim: clamp(18px, 2.8vw, 36px);
+  --key-height: clamp(56px, 8.5vh, 76px);
+  --bird-size: min(calc(var(--panel-height) * 0.65), 24vw, 270px);
+  --horizon: calc(var(--bar-height) + var(--heading-height));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   min-height: 500px;
+  background: var(--ambient), var(--surface);
 }
-.app-shell[data-space='home'] {
-  --horizon: clamp(181px, min(27vh, 22vw), 245px);
-}
-.identity,
-.topbar nav,
-.utilities,
-.page-title {
-  display: flex;
-  align-items: center;
+.app-shell[data-space='terminal'] {
+  background: var(--surface);
 }
 .topbar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
-  padding: 0 clamp(16px, 3vw, 40px);
   gap: 12px;
+  align-items: center;
+  padding-inline: clamp(18px, 3.5vw, 52px);
   height: var(--bar-height);
   view-transition-name: tools;
 }
-.identity {
+.identity,
+.utilities,
+.topbar button,
+.page-title {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 .topbar button {
   border: 0;
   background: none;
-  color: color-mix(in srgb, var(--ink) 82%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 9px 13px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 520;
   white-space: nowrap;
-  transition:
-    color 0.16s,
-    background 0.16s;
-}
-.utilities button:hover,
-.utilities button[aria-current] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--paper) 40%, transparent);
+  font-weight: 570;
+  font-size: 13px;
+  gap: 8px;
+  justify-content: center;
 }
 .topbar .brand {
+  font-size: 22px;
   font-weight: 740;
-  font-size: 21px;
-  letter-spacing: -1px;
-  color: var(--ink);
+  letter-spacing: -1.15px;
   padding: 0;
-  gap: 5px;
+  gap: 10px;
 }
-.topbar .brand:hover {
-  background: none;
-  color: var(--ink);
+.brand-mark {
+  --size: 32px;
+  position: relative;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: calc(0.86 * var(--size));
+  border-radius: 58% 58% 46% 46% / 68% 68% 40% 40%;
+  background: linear-gradient(160deg, #a8c2ff, #6574eb 58%, #4b52d1);
+  box-shadow:
+    inset 2px 2px 4px #ffffff82,
+    inset -1px -2px 3px #383bb266,
+    0 4px 7px #3549aa35;
+  transition: transform 0.38s var(--release);
 }
-.brand .letterhead {
-  color: var(--accent);
-  transition: transform 0.25s ease;
+.brand-mark::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 8px;
+  top: -4px;
+  left: 13px;
+  border-radius: 100% 0;
+  background: #7285ed;
+  rotate: 9deg;
+  z-index: -1;
 }
-.brand:hover .letterhead {
-  transform: translate(2px, -2px) rotate(5deg);
+.brand-mark i {
+  width: 4px;
+  height: 6px;
+  background: white;
+  border-radius: 50%;
+  transition: scale 0.18s var(--release);
+}
+.brand-mark:after {
+  content: '';
+  position: absolute;
+  top: 60%;
+  width: 5px;
+  height: 3px;
+  background: #ffda90;
+  border-radius: 50%;
+}
+.brand {
+  isolation: isolate;
+}
+.brand:hover .brand-mark {
+  transform: rotate(-10deg) translateY(-2px);
+}
+.brand:hover .brand-mark i:last-child {
+  scale: 1.2 0.35;
 }
 .utilities {
   justify-self: end;
-  gap: 3px;
+  gap: 5px;
 }
-.topbar .peers-key {
+.utilities .peers-key,
+.utilities .icon-button {
+  height: 38px;
+  min-width: 38px;
+  padding: 0 10px;
+  color: var(--ink);
+  border-radius: 22px;
+  transition:
+    background-color 0.2s,
+    transform 0.3s var(--release),
+    box-shadow 0.2s;
+}
+.utilities button[aria-current],
+.utilities button:hover,
+.utilities .resume-button {
+  background: var(--glaze);
+  box-shadow: var(--soft-edge);
+  color: var(--accent);
+}
+.peers-key {
   font-variant-numeric: tabular-nums;
-  gap: 6px;
 }
 .peers-key i {
-  height: 6px;
-  width: 6px;
+  height: 7px;
+  width: 7px;
   border-radius: 50%;
   background: var(--faint);
-  margin-left: 3px;
 }
 .peers-key .connected {
-  background: var(--green);
-}
-.utilities .resume-button {
-  color: var(--accent);
-  background: var(--accent-soft);
+  background: #20b486;
+  box-shadow: 0 0 0 3px #3bbf9f19;
 }
 .app-main {
   min-width: 0;
@@ -104,136 +153,90 @@
 }
 .page-header {
   display: flex;
-  align-items: baseline;
   gap: 18px;
-  height: calc(var(--horizon) - var(--bar-height));
-  padding-top: calc((var(--horizon) - var(--bar-height)) * 0.15);
+  align-items: center;
+  height: var(--heading-height);
   position: relative;
+  padding-inline: 8px;
 }
-.page-header h1 {
-  font-size: 26px;
-  font-weight: 660;
-  letter-spacing: -0.035em;
-  line-height: 1.16;
+.page-title {
+  min-width: 0;
+}
+.page-title h1 {
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 690;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
   max-width: 100%;
-  text-overflow: ellipsis;
-  overflow: hidden;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .app-main--clipboard .page-title {
-  flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  max-width: calc(50% - 96px);
-}
-.app-main--clipboard .page-header {
-  padding-top: calc((var(--horizon) - var(--bar-height)) * 0.11);
-}
-.app-main--clipboard .page-header h1 {
-  font-size: clamp(25px, min(3vw, 4vh), 36px);
+  flex-direction: column;
+  gap: 7px;
+  max-width: 43%;
 }
 .page-header .page-tabs {
-  position: absolute;
-  bottom: 0;
-  left: 12px;
-  padding: 0;
-  border-radius: 12px 12px 0 0;
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-  box-shadow:
-    inset 0 -3px 7px -4px #18345133,
-    inset 0 1px 0 #ffffff6e;
+  margin-left: auto;
+  flex-shrink: 0;
 }
-.page-tabs button {
-  padding: 11px 18px 10px;
-  font-weight: 550;
+.page-header .page-tabs button {
+  padding: 10px 15px;
   font-size: 13px;
-}
-.page-header .page-tabs button:is(:hover, [aria-pressed='true']) {
-  color: var(--accent-strong);
-  background: none;
-}
-.page-header .page-tabs button[aria-pressed='true'] {
-  color: var(--ink);
-}
-.page-tabs .choice-mark {
-  background: var(--paper);
-  border-radius: 12px 12px 0 0;
-  box-shadow: 0 -2px 3px #153e5010;
-}
-.page-tabs .choice-mark::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: calc(50% - 14px);
-  width: 28px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  background: var(--accent);
-}
-.page-tabs svg {
-  transition: rotate 0.27s var(--release);
-}
-.page-tabs button:hover svg {
-  rotate: -19deg;
-}
-@media (max-width: 925px), (max-height: 660px) {
-  .page-tabs button {
-    padding: 9px 10px;
-    font-size: 12px;
-  }
-}
-@media (max-width: 915px) {
-  .page-tabs button:first-of-type svg {
-    display: none;
-  }
-  .page-tabs button {
-    padding-inline: 6px;
-  }
-  .page-header .page-tabs {
-    left: 9px;
-  }
 }
 .app-main:is(.app-main--settings, .app-main--devices, .app-main--transfers) .page-content {
   view-transition-name: sheet;
   background: var(--paper);
-  border-radius: 12px;
-  box-shadow: var(--page-shadow);
-  padding: clamp(18px, 2.65vw, 34px);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--body-shadow);
+  padding: clamp(20px, 3.5vw, 42px);
 }
-@media (max-width: 925px) {
-  .topbar .nav-item {
-    padding-inline: 11px;
+@media (max-width: 940px) {
+  .app-main {
+    padding-inline: 26px;
   }
   .peers-key span {
     display: none;
   }
-  .app-main {
-    padding-inline: 26px;
+  .topbar {
+    padding-inline: 18px;
+    gap: 6px;
   }
   .topbar .brand {
-    font-size: 18px;
+    font-size: 19px;
   }
-}
-@media (max-width: 805px) {
-  .topbar {
-    padding-inline: 12px;
-    gap: 6px;
+  .page-header .page-tabs button {
+    padding: 9px 10px;
+    font-size: 12px;
+    gap: 4px;
   }
-  .topbar .brand span {
+  .page-header .page-tabs button:first-of-type svg {
     display: none;
   }
-  .topbar .nav-item {
-    gap: 6px;
-    padding-inline: 10px;
+}
+@media (max-width: 818px) {
+  .brand > span:last-child {
+    display: none;
   }
-  .topbar .peers-key {
-    padding-inline: 7px;
+  .topbar .utilities {
+    gap: 2px;
+  }
+  .page-header .page-tabs svg {
+    display: none;
+  }
+  .page-header .page-tabs button {
+    padding-inline: 8px;
   }
 }
 @media (max-height: 660px), (max-width: 925px) {
   .app-shell {
-    --bar-height: 54px;
+    --bar-height: 64px;
+    --heading-height: 92px;
+  }
+  .page-title h1 {
+    font-size: 25px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

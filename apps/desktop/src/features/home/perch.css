@@ -62,17 +62,21 @@
 }
 
 .companion {
+  /* The same coordinates as the centre and top edge of the live send key.
+     Scaling the container avoids reallocating a WebGL buffer during flight. */
+  --x: var(--crossing, 0);
+  --home: calc(100% - var(--dock-width) * 0.5 - var(--rim));
+  --press: calc(var(--key-height) * (var(--depth, 0.083) + 0.056));
+  --destination: calc(var(--panel-height) - var(--rim) - var(--key-height) + var(--press));
   position: absolute;
-  right: calc(8% + (48% - 145px) * var(--crossing, 0));
-  bottom: -6px;
-  width: calc(var(--horizon) * 0.81);
+  left: calc(var(--home) + (51% - var(--home)) * var(--x));
+  bottom: calc(-1 * var(--destination) * (1 - var(--x)) - var(--bird-size) * 0.031);
+  width: var(--bird-size);
   aspect-ratio: 1.07;
-  z-index: 2;
+  transform-origin: 50% 97%;
+  transform: translate(-50%, calc(-18% * var(--lift, 0))) scale(calc(1 - 0.42 * var(--x)));
+  z-index: 4;
   pointer-events: none;
-}
-.companion .mascot__canvas canvas,
-.companion .mascot__poster {
-  transform: translateY(calc(-16% * var(--lift, 0)));
 }
 .perch {
   pointer-events: auto;
@@ -103,8 +107,8 @@
   bottom: 1px;
   left: 12%;
   width: 78%;
-  height: 8%;
-  background: radial-gradient(ellipse, #10172138, transparent 67%);
+  height: 10%;
+  background: radial-gradient(ellipse, #26215060, transparent 68%);
   opacity: calc(var(--ground, 0.9) * (1 - 0.77 * var(--lift, 0)));
   transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
   z-index: -1;
@@ -115,7 +119,7 @@
   bottom: 4px;
 }
 
-/* The lip meets the bottom of the WebGL canvas, where the bird picks up each letter. */
+/* The contact opening follows the prop, including an interrupted flight. */
 .companion .mascot__canvas::after {
   content: '';
   position: absolute;
@@ -128,18 +132,18 @@
   box-shadow:
     inset 0 2px 3px #00132891,
     0 1px 1px #ffffff78;
-  background: var(--paper);
+  background: var(--key-face);
   opacity: var(--slot, 0);
   transform: scaleY(var(--slot, 0));
 }
 
 .perch-menu {
   z-index: 150;
-  background: var(--raised);
+  background: color-mix(in srgb, var(--raised) 83%, transparent);
   width: min(318px, calc(100vw - 24px));
   padding: 15px 20px 18px;
   color: var(--ink);
-  border-radius: 10px;
+  border-radius: 24px;
   transform-origin: var(--radix-popover-content-transform-origin);
 }
 .perch-menu .menu-point {
@@ -163,7 +167,7 @@
   margin-top: 12px;
 }
 .perch-menu .local-pause {
-  border-top: 1px dashed var(--line);
+  border-top: 1px solid var(--line);
   padding-top: 12px;
 }
 .perch-menu .local-pause h3 {

@@ -20,6 +20,12 @@
 }
 .settings-group__heading > svg {
   color: var(--accent);
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  box-shadow: var(--soft-edge);
 }
 .settings-group__heading h2 {
   font-size: 16px;
@@ -49,7 +55,10 @@
   align-items: center;
 }
 .setting-row__control .select-control {
-  width: 128px;
+  width: 134px;
+  border-radius: 40px;
+  background-color: var(--raised);
+  padding-inline: 15px;
 }
 @media (max-width: 560px) {
   .setting-row {

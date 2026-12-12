@@ -11,23 +11,30 @@ import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
 import { TargetPicker } from '../transfers/index';
-import { DeliveryStamp } from './DeliveryStamp';
+import { Receipt } from './Receipt';
+import { SendPad } from './SendPad';
 
-function AddressLeaf({ children, reduced }: { children: ReactNode; reduced: boolean }) {
+function PickerSurface({ children, reduced }: { children: ReactNode; reduced: boolean }) {
   const present = useIsPresent();
   return (
     <motion.div
-      className="address-leaf"
+      className="picker-surface"
       inert={!present}
-      style={{ transformPerspective: 1400 }}
-      initial={{ rotateY: reduced ? 0 : -82, opacity: 0 }}
-      animate={{ rotateY: 0, opacity: 1 }}
-      exit={{ rotateY: reduced ? 0 : -82, opacity: 0 }}
-      transition={{
-        duration: reduced ? 0 : present ? 0.38 : 0.27,
-        ease: [0.2, 0.78, 0.18, 1],
-        opacity: { duration: reduced ? 0 : 0.12, delay: reduced || present ? 0 : 0.08 },
-      }}
+
+      initial={{ scale: reduced ? 1 : 0.78, y: reduced ? 0 : 24, opacity: 0 }}
+      animate={{ scale: 1, y: 0, opacity: 1 }}
+      exit={{ scale: reduced ? 1 : 0.78, y: reduced ? 0 : 24, opacity: 0 }}
+      transition={
+        reduced
+          ? { duration: 0 }
+          : {
+              type: 'spring',
+              stiffness: 480,
+              damping: 35,
+              delay: present ? 0.105 : 0,
+              opacity: { duration: present ? 0.16 : 0.12, delay: present ? 0.105 : 0 },
+            }
+      }
     >
       {children}
     </motion.div>
@@ -54,9 +61,11 @@ export function ClipboardPanel({
   const { execute } = useActionFeedback([sendCurrentMutation]);
   const [draft, setDraft] = useState<string[] | null>(null);
   const choosing = draft !== null;
-  const inspect = useContext(AddressBook);
+  const desk = useContext(AddressBook);
+  const inspect = desk?.inspect;
+  const support = inline ? desk?.support : null;
   useLayoutEffect(() => {
-    if (!inline || !choosing) return;
+    if (!inspect || !inline || !choosing) return;
     inspect(true);
     return () => inspect(false);
   }, [inspect, inline, choosing]);
@@ -75,6 +84,15 @@ export function ClipboardPanel({
       : source
         ? `${source.deviceName} · ${shortNoobId(source.noobId, peers)}`
         : t('home:fromPeer');
+  const blocked =
+    choosing ||
+    sendCurrentMutation.isPending ||
+    !available ||
+    settings.paused ||
+    (!text && !image && !files);
+  useLayoutEffect(() => {
+    if (blocked) support?.press(false);
+  }, [blocked, support]);
   const sendNotice = settings.paused
     ? t('common:paused')
     : !peers.length
@@ -85,13 +103,8 @@ export function ClipboardPanel({
           ? t('home:partialAvailable', { count: available })
           : null;
   return (
-    <motion.section
-      layoutId={inline && !reduced ? 'clipboard-sheet' : undefined}
-      layoutDependency="clipboard"
-      transition={{ layout: { duration: 0.46, ease: [0.25, 0.75, 0.2, 1] } }}
-      className={inline ? 'clipboard-card' : 'clipboard-legacy'}
-    >
-      <div inert={inline && choosing} className={inline ? 'writing-area' : 'clipboard-legacy'}>
+    <section className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
+      <div className={inline ? 'writing-area' : 'clipboard-legacy'}>
         <div className="stage-panel__meta">
           {inline &&
             (image ? <Image size={17} /> : files ? <File size={17} /> : <Type size={17} />)}
@@ -115,7 +128,7 @@ export function ClipboardPanel({
           )}
         </div>
         <div
-          key={privateView ? 'sealed' : current.revision}
+          key={privateView ? 'masked' : current.revision}
           className={`clip-preview ${text.length > 120 ? 'is-long' : ''}`}
         >
           {privateView ? (
@@ -160,7 +173,7 @@ export function ClipboardPanel({
         </div>
       </div>
       <div className="clipboard-footer">
-        {inline && onTransfers && <DeliveryStamp onTransfers={onTransfers} />}
+        {inline && !choosing && onTransfers && <Receipt onTransfers={onTransfers} />}
         <div className="stage-panel__actions">
           {!peers.length && onDevices ? (
             <Button onClick={onDevices}>
@@ -186,9 +199,6 @@ export function ClipboardPanel({
                   {selected.length
                     ? t('home:sendTo', { count: selected.length })
                     : t('home:chooseDevices')}
-                  {selected.length > 2 && (
-                    <span className="address-extra">+{selected.length - 2}</span>
-                  )}
                   <ChevronDown size={15} />
                 </span>
               )}
@@ -202,15 +212,22 @@ export function ClipboardPanel({
                       animate={{ y: 0 }}
                       title={peer.deviceName + ' · ' + shortNoobId(peer.noobId, peers)}
                     >
-                      <DeviceIcon size={16} platform={peer.platform} />
-                      <span className="target-name">{peer.deviceName}</span>
-                      <code>{shortNoobId(peer.noobId, peers)}</code>
-                      <i
-                        className={canSend(peer) ? 'can-send' : ''}
-                        title={canSend(peer) ? t('common:canReceive') : t('common:unavailable')}
-                      />
+                      <span className="peer-symbol">
+                        <DeviceIcon size={18} platform={peer.platform} />
+                        <i
+                          className={canSend(peer) ? 'can-send' : ''}
+                          title={canSend(peer) ? t('common:canReceive') : t('common:unavailable')}
+                        />
+                      </span>
+                      <span className="target-name">
+                        {peer.deviceName}
+                        <code>{shortNoobId(peer.noobId, peers)}</code>
+                      </span>
                     </motion.span>
                   ))}
+                  {selected.length > 2 && (
+                    <span className="address-extra">+{selected.length - 2}</span>
+                  )}
                 </span>
               ) : inline ? null : selected.length ? (
                 t('home:sendTo', { count: selected.length })
@@ -222,13 +239,20 @@ export function ClipboardPanel({
           )}
           <Button
             variant="primary"
-            disabled={
-              choosing ||
-              sendCurrentMutation.isPending ||
-              !available ||
-              settings.paused ||
-              (!text && !image && !files)
-            }
+            className={support ? 'send-key' : ''}
+            onLostPointerCapture={() => support?.press(false)}
+            onPointerDown={(e) => {
+              if (e.isPrimary && e.button === 0) support?.press(true);
+            }}
+            onPointerLeave={() => support?.press(false)}
+            onPointerCancel={() => support?.press(false)}
+            onPointerUp={() => support?.press(false)}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') support?.press(true);
+            }}
+            onKeyUp={() => support?.press(false)}
+            onBlur={() => support?.press(false)}
+            disabled={blocked}
             onClick={() =>
               execute(() =>
                 sendCurrentMutation.mutateAsync({
@@ -239,12 +263,15 @@ export function ClipboardPanel({
               )
             }
           >
-            {image
-              ? t('transfers:sendImage')
-              : files
-                ? t('transfers:sendFiles')
-                : t('home:sendText')}
-            <Send size={16} />
+            {support && <SendPad support={support} />}
+            <span className="send-label">
+              {image
+                ? t('transfers:sendImage')
+                : files
+                  ? t('transfers:sendFiles')
+                  : t('home:sendText')}
+              <Send size={17} />
+            </span>
           </Button>
         </div>
         {sendNotice && (
@@ -255,7 +282,7 @@ export function ClipboardPanel({
       </div>
       <AnimatePresence initial={false}>
         {draft && inline && (
-          <AddressLeaf reduced={reduced}>
+          <PickerSurface reduced={reduced}>
             <TargetPicker
               draft={{ ids: draft, update: setDraft }}
               onClose={() => {
@@ -263,10 +290,10 @@ export function ClipboardPanel({
                 requestAnimationFrame(() => picker.current?.focus({ preventScroll: true }));
               }}
             />
-          </AddressLeaf>
+          </PickerSurface>
         )}
       </AnimatePresence>
       {choosing && !inline && <TargetPicker onClose={() => setDraft(null)} />}
-    </motion.section>
+    </section>
   );
 }

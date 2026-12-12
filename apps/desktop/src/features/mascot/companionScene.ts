@@ -11,6 +11,7 @@ export async function createCompanion(
   done: (serial: number) => void,
   signal: AbortSignal,
   flight?: { readonly current: Flight },
+  onLoadChange?: (force: number) => void,
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
   if (!response.ok) throw new Error('Companion unavailable');
@@ -29,12 +30,17 @@ export async function createCompanion(
   const camera = new THREE.OrthographicCamera(-4.38, 1.46, 2.62, -0.12, 0.1, 20);
   camera.position.set(0, 0.54, 6);
   camera.rotation.x = -0.086;
-  const sky = new THREE.HemisphereLight(0xfff8ec, 0xd4cccb, 1.94);
-  const key = new THREE.DirectionalLight(0xfff5e6, 2.28);
+  const sky = new THREE.HemisphereLight(0xfff8ec, 0xb5b1d6, 1.55);
+  const key = new THREE.DirectionalLight(0xfff5e6, 2.48);
+  // The warm light above the shoulder and blue bounce from the pad share the UI palette.
+  const bounce = new THREE.PointLight(0x8598ff, 1.75, 3, 2);
+  bounce.position.set(0.08, -0.64, 0.26);
+  const fill = new THREE.DirectionalLight(0xffd9c3, 0.75);
+  fill.position.set(2, 1, 2);
   const rim = new THREE.DirectionalLight(0xcbdefe, 2.4);
   key.position.set(-3, 5, 4);
   rim.position.set(2, 3, -4);
-  scene.add(sky, key, rim);
+  scene.add(sky, key, rim, bounce, fill);
   let renderer: THREE.WebGLRenderer;
   let poseRig: ReturnType<typeof bindCompanion>;
   try {
@@ -96,7 +102,7 @@ export async function createCompanion(
         THREE.MathUtils.smoothstep(elapsed, 0, 0.15),
       );
     }
-    // The sleeping bird rides the sheet without flapping, even if pause arrives mid-flight.
+    // Keep the sleeping pose when pause arrives mid-flight. The support still unloads.
     const travel = flightPose(
       !reduced && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
     );
@@ -117,6 +123,14 @@ export async function createCompanion(
       'data-carrying',
       !reduced && visibility > 0 && carrying(clip, pose.delivery),
     );
+    const onKey =
+      clip === 'paused' || reduced
+        ? flightPose(flight?.current ?? { phase: 0, velocity: 0 })
+        : travel;
+    bounce.intensity = (1 - onKey.lift) * 1.5 * (1 - onKey.position);
+    const grounded = Math.max(0, 1 - height * 14 - onKey.lift * 6) * (1 - onKey.position);
+    const weight = 6 + onKey.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
+    onLoadChange?.(Math.round(grounded * weight * 20) / 20);
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -160,7 +174,7 @@ export async function createCompanion(
     const dark = getComputedStyle(host).colorScheme === 'dark';
     renderer.toneMappingExposure = dark ? 0.92 : 1.15;
     sky.color.setHex(dark ? 0xc1d9ff : 0xfff8ec);
-    sky.groundColor.setHex(dark ? 0x859dc2 : 0xd4cccb);
+    sky.groundColor.setHex(dark ? 0x859dc2 : 0xb5b1d6);
     key.color.setHex(dark ? 0xeef1ff : 0xfff5e6);
     rim.intensity = dark ? 3.3 : 2.4;
     draw();

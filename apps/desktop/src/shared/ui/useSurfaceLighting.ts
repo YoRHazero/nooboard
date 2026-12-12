@@ -5,14 +5,15 @@ const reactive = [
   '.icon-button',
   '.clipboard-targets',
   '.select-control',
-  '.delivery-stamp',
+  '.recent-receipt',
+  '.toggle',
   '.target-picker label',
   '.choice-rail > button',
 ].join(',');
 
 /** Light follows the point of contact. One frame at most, on the active
  * control only. The native text selection and keyboard paths are untouched. */
-export function usePaperLighting(enabled: boolean) {
+export function useSurfaceLighting(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let pending = 0;
@@ -28,7 +29,10 @@ export function usePaperLighting(enabled: boolean) {
       const v = Math.min(1, Math.max(0, (y - r.top) / r.height));
       control.style.setProperty('--touch-x', u * 100 + '%');
       control.style.setProperty('--touch-y', v * 100 + '%');
-      control.style.setProperty('--pitch', (0.5 - v) * 5 + 'deg');
+      if (control.matches('.choice-rail button')) {
+        control.parentElement?.style.setProperty('--shine', u * 100 + '%');
+      }
+      control.style.setProperty('--pitch', (0.5 - v) * 4 + 'deg');
       control.style.setProperty('--turn', (u - 0.5) * Math.min(6, 390 / r.width) + 'deg');
     };
     const point = (event: PointerEvent) => {

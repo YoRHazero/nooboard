@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Support } from './support';
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../shared/i18n/react';
 import * as Popover from '@radix-ui/react-popover';
 import { X } from 'lucide-react';
@@ -11,7 +12,15 @@ import { usePerchFlight } from './usePerchFlight';
 import { LocalPanel } from './LocalPanel';
 
 const ignoreLayout = () => {};
-export function Companion({ inspecting, onSettings }: { inspecting: boolean; onSettings(): void }) {
+export function Companion({
+  inspecting,
+  support,
+  onSettings,
+}: {
+  inspecting: boolean;
+  support: Support;
+  onSettings(): void;
+}) {
   const { t } = useI18n();
   const { onPlayback } = useMailbox();
   const [interaction, gesture] = useState<{ id: number; motion: Gesture }>();
@@ -19,6 +28,10 @@ export function Companion({ inspecting, onSettings }: { inspecting: boolean; onS
   const local = useSnapshot((s) => s.localDevice);
   const reduce = !useWorkspaceMotion();
   const { host, flight } = usePerchFlight(inspecting, reduce);
+  useLayoutEffect(() => {
+    support.bindFoot(host.current);
+    return () => support.bindFoot(null);
+  }, [support, host]);
   const react = useCallback(
     (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion })),
     [],
@@ -47,6 +60,7 @@ export function Companion({ inspecting, onSettings }: { inspecting: boolean; onS
             <Mascot
               companion
               flight={flight}
+              onLoadChange={support.load}
               onLayout={ignoreLayout}
               onPlayback={onPlayback}
               interaction={interaction}
@@ -58,7 +72,7 @@ export function Companion({ inspecting, onSettings }: { inspecting: boolean; onS
         <Popover.Content
           className="perch-menu"
           updatePositionStrategy="always"
-          side="bottom"
+          side={inspecting ? 'bottom' : 'left'}
           sideOffset={1}
           collisionPadding={12}
           aria-label={local.deviceName + ' · ' + t('home:syncControls')}

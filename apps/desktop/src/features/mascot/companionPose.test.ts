@@ -82,7 +82,7 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
   },
 );
 it.each(['send', 'receive_text', 'receive_file'] as const)(
-  '%s opens the postcard only while the letter crosses its edge',
+  '%s opens the contact slot only while the letter crosses its edge',
   (clip) => {
     const opening = (p: number) => slotOpening(companionPose(clip, p * duration[clip]).delivery);
     expect(opening(0)).toBe(0);
@@ -93,7 +93,7 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
   },
 );
 it.each(['send', 'receive_text', 'receive_file'] as const)(
-  '%s releases the postmark once after the beak lets go',
+  '%s reveals the receipt once after the beak lets go',
   (clip) => {
     const waiting = (p: number) => carrying(clip, companionPose(clip, p * duration[clip]).delivery);
     const states = Array.from({ length: 101 }, (_, i) => waiting(i / 100));

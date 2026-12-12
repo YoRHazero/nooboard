@@ -119,7 +119,9 @@ IPC 保留 `connect / disconnect / request` 三个入口。Terminal 在现有带
 
 普通浏览器走相同解码、Query 缓存和订阅接口，使用内存 fixture。预览不是另一套 core，也不能作为业务正确性的依据。
 
-首页默认加载完整 `bird-business-19.glb` 场景。活动关联实际传输 ID 与结果，动画完成不表示交付成功。`Playback` 协调活动，`ClipPlayer` 管理带道具的过渡，`BirdScene` 处理渲染、隐藏和减少动态效果。
+首页与文字历史共用 `companion.glb` 和同一个 WebGL 画布。`Playback` 编排收发动作，`companionScene.ts` 根据角色姿态计算发送键承受的压力。键面和角色脚下的位移来自 `features/home/support.ts` 的同一条弹簧曲线。传输状态以实际回执为准，动画不改变业务状态。
+
+导航与筛选共用 `ChoiceRail`。`shared/ui/lens.ts` 在尺寸变化时计算边缘光照，只采样控件自身的光场。标签、图标及正文保留在原生 DOM 中。
 
 `?mascot=business-19` 打开动画检查，兼容旧 `?mascot=motion-16` 入口；手动播放与姿态滑块不发送业务事件。图标、Blender 导出、动作约束与测试范围见 [资源文档](public/mascot/README.md)。
 

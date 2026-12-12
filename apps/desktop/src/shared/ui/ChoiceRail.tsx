@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 
+import { lensPosition, paintLens } from './lens';
+
 const active = ':scope > button:is([aria-pressed="true"],[aria-current="page"])';
 
 function place(row: HTMLDivElement, button: HTMLButtonElement | null) {
   const mark = row.firstElementChild as HTMLElement;
   mark.hidden = !button;
   if (!button) return;
+  const lens = mark.querySelector('canvas');
+  if (lens) paintLens(lens, button.offsetWidth, button.offsetHeight);
   mark.style.width = button.offsetWidth + 'px';
   mark.style.height = button.offsetHeight + 'px';
   mark.style.transform = `translate(${button.offsetLeft}px,${button.offsetTop}px)`;
@@ -23,7 +27,7 @@ export function ChoiceRail({
   className?: string;
 }) {
   const rail = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: number; x: number; cancelled: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; cancelled: boolean; origin: number } | null>(null);
   const suppress = useRef(false);
   useLayoutEffect(() => {
     const row = rail.current!;
@@ -38,7 +42,7 @@ export function ChoiceRail({
 
   const preview = (row: HTMLDivElement, button: HTMLButtonElement | null) => {
     const previous = row.querySelector('[data-candidate]');
-    if (previous === button) return;
+    if (previous === button && button) return;
     previous?.removeAttribute('data-candidate');
     if (button) button.dataset.candidate = '';
     place(row, button ?? row.querySelector(active));
@@ -52,7 +56,13 @@ export function ChoiceRail({
     )
       return;
     suppress.current = false;
-    drag.current = { id: e.pointerId, x: e.clientX, cancelled: false };
+    const button = e.target.closest<HTMLButtonElement>('button')!;
+    drag.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      cancelled: false,
+      origin: button.offsetLeft + button.offsetWidth / 2,
+    };
   }
   function move(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current;
@@ -66,7 +76,21 @@ export function ChoiceRail({
     const button = document
       .elementFromPoint(e.clientX, e.clientY)
       ?.closest<HTMLButtonElement>('button:enabled');
-    preview(row, button?.parentElement === row ? button : null);
+    const candidate = button?.parentElement === row ? button : null;
+    preview(row, candidate);
+    if (!candidate) return;
+    row.style.setProperty(
+      '--shine',
+      ((e.clientX - row.getBoundingClientRect().left) / row.clientWidth) * 100 + '%',
+    );
+    const lens = row.firstElementChild as HTMLElement;
+    const position = lensPosition(
+      candidate.offsetLeft,
+      candidate.offsetWidth,
+      d.origin + e.clientX - d.x,
+      row.clientWidth,
+    );
+    lens.style.transform = `translate(${position.left}px,${candidate.offsetTop}px) scale(${position.scaleX},${position.scaleY})`;
   }
   function end(e: PointerEvent<HTMLDivElement>) {
     const row = e.currentTarget;
@@ -112,7 +136,9 @@ export function ChoiceRail({
         }
       }}
     >
-      <span className="choice-mark" aria-hidden="true" />
+      <span className="choice-mark" aria-hidden="true">
+        <canvas />
+      </span>
       {children}
     </div>
   );

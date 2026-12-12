@@ -12,7 +12,7 @@ import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useI18n } from '../../shared/i18n/react';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { ChoiceRail } from '../../shared/ui/ChoiceRail';
-import { usePaperLighting } from '../../shared/ui/usePaperLighting';
+import { useSurfaceLighting } from '../../shared/ui/useSurfaceLighting';
 import { MotionConfig } from 'motion/react';
 import {
   Clipboard,
@@ -24,8 +24,8 @@ import {
   Settings2,
   ArrowLeftRight,
 } from 'lucide-react';
-import { Letterhead } from '../../shared/ui/Letterhead';
-import { AddressBook, Companion, HomeOverview } from '../../features/home';
+import { Brand } from '../../shared/ui/Brand';
+import { AddressBook, Companion, HomeOverview, createSupport } from '../../features/home';
 import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
@@ -72,8 +72,10 @@ export function AppShell({
         .length,
   );
   const viewTransition = useWorkspaceMotion();
-  usePaperLighting(viewTransition);
+  useSurfaceLighting(viewTransition);
+  const [support] = useState(createSupport);
   const [addressOpen, setAddressOpen] = useState(false);
+  useEffect(() => support.motion(viewTransition), [support, viewTransition]);
   const routeNavigate = useNavigate();
   // Start the flight when the destination is mounted, even on the first lazy load.
   const pathname = useRouterState({
@@ -158,7 +160,7 @@ export function AppShell({
               onClick={() => navigate('home')}
               aria-label={t('common:homeLink')}
             >
-              <Letterhead size={33} />
+              <Brand />
               <span>nooboard</span>
             </button>
             <UpdateNotice />
@@ -231,7 +233,7 @@ export function AppShell({
           className={`app-main ${clipboard ? 'app-main--clipboard' : ''} app-main--${page}`}
           ref={main}
         >
-          <div className="main-inner" inert={!!connectionError}>
+          <div className="main-inner" inert={!!connectionError} data-choosing={addressOpen}>
             {page !== 'terminal' && (
               <header className="page-header">
                 <div className="page-title">
@@ -264,6 +266,7 @@ export function AppShell({
                 )}
                 {clipboard && !motionPreview && (
                   <Companion
+                    support={support}
                     inspecting={page === 'history' || addressOpen}
                     onSettings={() => navigate('settings')}
                   />
@@ -274,7 +277,7 @@ export function AppShell({
               </header>
             )}
             <div className="page-content">
-              <AddressBook.Provider value={setAddressOpen}>
+              <AddressBook.Provider value={{ inspect: setAddressOpen, support }}>
                 <Outlet />
               </AddressBook.Provider>
             </div>

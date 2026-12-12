@@ -31,7 +31,7 @@ import { transferRows, type DirectionFilter } from './timeline';
 import { TransferDialog } from './TransferDialog';
 import { batchSummary } from './deliveries';
 import { contentActivityState } from '../../shared/types';
-import { Postmark } from './Postmark';
+import { TransferSignal } from './TransferSignal';
 import { TargetPicker } from './TargetPicker';
 
 export function TransfersPanel({ focusKey }: { focusKey?: string }) {
@@ -116,7 +116,7 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
         {rows.map((row) => {
           const focused = focusKey === row.key;
           const mark = focused && (
-            <Postmark
+            <TransferSignal
               transferKey={row.key}
               incoming={row.incoming}
               at={row.at}

@@ -6,4 +6,4 @@ export * from './DeliveryList';
 
 export { TransfersPanel } from './TransfersPanel';
 export { activityKey, recentTransfers } from './timeline';
-export { Postmark } from './Postmark';
+export { TransferSignal } from './TransferSignal';

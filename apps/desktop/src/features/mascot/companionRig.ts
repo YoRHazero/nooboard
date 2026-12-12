@@ -28,6 +28,11 @@ export function bindCompanion(scene: THREE.Group) {
   const letter = createLetter(beak);
   scene.add(letter.mesh);
   const pivots = { body, root, curl };
+  // Round out the compressed rest pose while keeping the belly above the feet.
+  body.scale.x *= 0.95;
+  body.scale.y *= 1.08;
+  body.position.y += 0.06;
+  curl.scale.multiplyScalar(1.18);
   const base = body.scale.clone();
   const center = body.position.y;
 

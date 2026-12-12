@@ -21,12 +21,14 @@ export function Mascot({
   onLayout,
   companion = false,
   flight,
+  onLoadChange,
   onPlayback,
   motionPreview = false,
   interaction,
 }: {
   companion?: boolean;
   flight?: RefObject<Flight>;
+  onLoadChange?: (force: number) => void;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
   motionPreview?: boolean;
@@ -58,7 +60,7 @@ export function Mascot({
     const finish = (serial: number) => control.finish(serial);
     const load = companion
       ? import('./companionScene').then((m) =>
-          m.createCompanion(host.current!, finish, abort.signal, flight),
+          m.createCompanion(host.current!, finish, abort.signal, flight, onLoadChange),
         )
       : import('./scene').then((module) =>
           module.createScene(
@@ -162,7 +164,7 @@ export function Mascot({
       scene.current = null;
       controller.current = null;
     };
-  }, [companion, flight, onLayout, onPlayback, motionPreview]);
+  }, [companion, flight, onLoadChange, onLayout, onPlayback, motionPreview]);
   useEffect(() => {
     if (
       interaction &&

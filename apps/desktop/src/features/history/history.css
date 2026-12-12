@@ -10,7 +10,7 @@
   gap: 8px;
   color: var(--muted);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 24px;
   background: var(--paper);
   padding: 0 11px;
   flex: 1;
@@ -54,7 +54,7 @@
   align-items: flex-start;
   gap: 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 16px;
   background: none;
   text-align: left;
   padding: 17px 13px;
@@ -156,12 +156,8 @@
 }
 @keyframes detail-enter {
   from {
-    opacity: 0.35;
-    transform: perspective(1000px) rotateY(-18deg) translateX(5px);
-  }
-  to {
-    opacity: 1;
-    transform: perspective(1000px) rotateY(0) translateX(0);
+    opacity: 0.4;
+    transform: translateY(8px) scale(0.99);
   }
 }
 .history-page {
@@ -185,7 +181,7 @@
   margin-inline: 16px;
 }
 .history-toolbar {
-  margin-top: 16px;
+  margin-top: 22px;
 }
 .history-toolbar,
 .history-filter,
@@ -261,7 +257,7 @@
   grid-column: 2;
   grid-row: 1/4;
   min-height: 0;
-  padding: 24px;
+  padding: clamp(20px, 3vw, 36px);
   animation: none;
 }
 .history-detail pre {

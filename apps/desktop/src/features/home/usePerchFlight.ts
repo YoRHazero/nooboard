@@ -4,7 +4,7 @@ import { advanceFlight, flightPose, type Flight } from '../mascot';
 // One clock drives the live canvas, its hit target and its contact shadow.
 // The route can change direction while the bird is still airborne.
 export function usePerchFlight(inspecting: boolean, reduce: boolean) {
-  const destination = inspecting && !reduce ? 1 : 0;
+  const destination = inspecting ? 1 : 0;
   const host = useRef<HTMLDivElement>(null);
   const flight = useRef<Flight>({ phase: destination, velocity: 0 });
   useLayoutEffect(() => {

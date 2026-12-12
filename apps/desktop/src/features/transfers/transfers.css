@@ -379,18 +379,13 @@
 }
 .content-transfer.is-focused {
   background: var(--accent-soft);
-  grid-template-columns: 54px minmax(0, 1fr) auto;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
   border-radius: 12px;
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .content-transfer.is-focused .content-transfer__icon {
-  width: 54px;
-  height: 54px;
+  width: 70px;
   background: none;
-  rotate: -10deg;
-}
-.content-transfer.is-focused .ink-mark {
-  width: 100%;
 }
 .content-transfer.is-focused .content-transfer__heading:has(svg) {
   align-items: center;
