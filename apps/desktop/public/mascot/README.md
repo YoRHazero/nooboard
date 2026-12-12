@@ -10,9 +10,9 @@ The shared transparent icon appears in the startup screen, top bar, device ident
 
 ## Clipboard companion
 
-The clipboard and history share one transparent WebGL canvas. `companion.glb` contains the bird alone. Its editable Blender 5 source lives in [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF, apply modifiers, use Y up, and turn off animation and UV export. Keep the named Chick, Balance, Curl, Blink and Wing joint pivots. The GLTF loader normalizes spaces and dots in their names.
+The clipboard and history share one transparent WebGL canvas. `companion.glb` contains the bird alone. Its editable Blender 5 source lives in [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF, apply modifiers, use Y up, and turn off animation and UV export. Keep the named Chick, Balance, Curl, Blink and Wing joint pivots and the Beak mesh. Its local +Z vertex at the tip is the grip point. The GLTF loader normalizes spaces and dots in their names.
 
-`Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The document glyph moves between the sheet, bird and transfer navigation. Neither the glyph nor finishing an animation confirms delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
+`Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The bird and props share one camera and one clock. `companionRig.ts` applies the pose before `letter.ts` converts the beak tip into world coordinates. Sending lifts an envelope from the sheet and releases it with a wing flick. Receiving catches the incoming object first and sets it down. The envelope, contact print and folder are procedural props with no clipboard data. Changing workspaces interrupts the prop without replaying a transfer. Only backend receipts confirm delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
 
 ## Legacy animation inspector
 

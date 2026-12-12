@@ -57,7 +57,11 @@ export class Playback {
       if (!this.state.active || this.decorative) this.receipt = { key, activityId: event.sequence };
       return;
     }
-    if (this.state.active && !this.decorative) return;
+    // Auto-send often follows the copy cue in the very same snapshot.
+    // A clipboard glance must not swallow the ensuing handoff.
+    const replacesGlance =
+      this.state.active === 'capture' && (event.type === 'sent' || event.type === 'received');
+    if (this.state.active && !this.decorative && !replacesGlance) return;
     const clip =
       event.type === 'copied'
         ? 'capture'

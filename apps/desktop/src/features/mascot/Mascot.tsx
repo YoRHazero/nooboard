@@ -1,3 +1,4 @@
+import type { ContentKind } from '../../shared/contracts.generated';
 import { usePreferenceStore } from '../settings';
 import { onBackendEvent } from '../../shared/events';
 import { getBackendSnapshot, subscribeBackendSnapshot } from '../../shared/backend';
@@ -13,8 +14,8 @@ import { previewMotions, type PreviewMotion } from './motionPreview';
 
 type Stage = Pick<
   BirdScene,
-  'play' | 'sleep' | 'wake' | 'theme' | 'setReduced' | 'dispose' | 'seekPreview'
->;
+  'sleep' | 'wake' | 'theme' | 'setReduced' | 'dispose' | 'seekPreview'
+> & { play(clip: PreviewMotion, serial: number | null, kind?: ContentKind): void };
 
 export function Mascot({
   onLayout,
@@ -135,12 +136,18 @@ export function Mascot({
         /* The static scene keeps the workspace usable without WebGL. */
         if (!abort.signal.aborted) setFailed(true);
       });
+    let incomingKind: ContentKind | undefined;
     const control = new Playback(
       (clip, serial) => {
         setMotion(clip);
-        scene.current?.play(clip, serial);
+        scene.current?.play(clip, serial, incomingKind);
       },
       (state) => {
+        incomingKind =
+          state.active === 'receive_file'
+            ? getBackendSnapshot().activities.find((row) => row.id === state.activityId)
+                ?.contentKind
+            : undefined;
         setPerforming(state.active !== null);
         onPlayback(state);
       },

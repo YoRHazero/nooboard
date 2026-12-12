@@ -11,6 +11,7 @@
   transform: translateY(calc(-16% * var(--lift, 0)));
 }
 .perch {
+  overflow: visible;
   display: block;
   width: 100%;
   height: 100%;
@@ -23,6 +24,13 @@
 .companion .mascot__canvas {
   position: relative;
   background: transparent;
+}
+/* Extend the scene towards the sheet without enlarging the bird's hit target. */
+.companion .mascot__canvas canvas {
+  position: absolute;
+  right: 0;
+  width: 200%;
+  pointer-events: none;
 }
 .companion .mascot__canvas:before {
   position: absolute;
@@ -40,19 +48,6 @@
   height: 79%;
   top: auto;
   bottom: 4px;
-}
-.parcel {
-  pointer-events: none;
-  position: fixed;
-  z-index: 25;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--accent);
-  padding: 6px;
-  display: flex;
-  opacity: 0;
-  box-shadow: 0 4px 9px #12182119;
 }
 .clipboard-card,
 .history-detail {

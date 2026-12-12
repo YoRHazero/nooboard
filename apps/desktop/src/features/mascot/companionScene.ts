@@ -1,6 +1,8 @@
+import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { companionPose, duration } from './companionPose';
+import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
 
@@ -24,22 +26,7 @@ export async function createCompanion(
     release();
     throw new DOMException('Aborted', 'AbortError');
   }
-  const parts = (name: string) => scene.getObjectByName(name);
-  const root = parts('Chick'),
-    body = parts('Balance'),
-    curl = parts('Curl');
-  const joints = scene.getObjectsByProperty('type', 'Object3D');
-  const feet = joints.filter((j) => j.name.startsWith('Foot'));
-  const wings = joints.filter((j) => j.name.startsWith('Wing_joint'));
-  const eyes = joints.filter((j) => j.name.startsWith('Blink'));
-  if (!root || !body || !curl || wings.length !== 2 || eyes.length !== 2) {
-    release();
-    throw new Error('Companion model is missing pivots');
-  }
-  const pivots = { body, root, curl };
-  const base = body.scale.clone();
-  const center = body.position.y;
-  const camera = new THREE.OrthographicCamera(-1.46, 1.46, 2.62, -0.12, 0.1, 20);
+  const camera = new THREE.OrthographicCamera(-4.38, 1.46, 2.62, -0.12, 0.1, 20);
   camera.position.set(0, 0.54, 6);
   camera.rotation.x = -0.086;
   const sky = new THREE.HemisphereLight(0xfff8ec, 0xd4cccb, 1.94);
@@ -49,7 +36,9 @@ export async function createCompanion(
   rim.position.set(2, 3, -4);
   scene.add(sky, key, rim);
   let renderer: THREE.WebGLRenderer;
+  let poseRig: ReturnType<typeof bindCompanion>;
   try {
+    poseRig = bindCompanion(scene);
     renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
@@ -61,6 +50,16 @@ export async function createCompanion(
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // The stationery starts hidden. Compile its materials before the first handoff.
+  try {
+    await renderer.compileAsync(scene, camera);
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  } catch (error) {
+    release();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    throw error;
+  }
   host.append(renderer.domElement);
   let clip: Clip = 'idle',
     serial: number | null = null,
@@ -83,9 +82,20 @@ export async function createCompanion(
   const resetGaze = () => {
     targetX = targetY = 0;
   };
+  let contentKind: ContentKind | undefined;
   let travelling = false;
+  let interruptAt: number | undefined;
+  let glancePitch = 0;
   function draw() {
     const pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
+    // A manual send may preempt the copy nod halfway down.
+    if (!reduced && glancePitch && elapsed < 0.15) {
+      pose.pitch = THREE.MathUtils.lerp(
+        glancePitch,
+        pose.pitch,
+        THREE.MathUtils.smoothstep(elapsed, 0, 0.15),
+      );
+    }
     // The sleeping bird rides the sheet without flapping, even if pause arrives mid-flight.
     const travel = flightPose(
       !reduced && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
@@ -94,25 +104,13 @@ export async function createCompanion(
     const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
     lookX += ((gaze ? targetX : 0) - lookX) * 0.23;
     lookY += ((gaze ? targetY : 0) - lookY) * 0.23;
-    const { body, root, curl } = pivots;
-    // Overlay travel on the rig, keeping receipt timing and eye expressions independent.
-    const rest = 1 - travel.weight;
-    const stretch = pose.stretch * rest - 0.095 * travel.crouch + 0.035 * travel.lift;
-    root.position.y = pose.height * rest;
-    root.rotation.y = (-0.17 + pose.yaw + lookX * 0.34) * rest + 0.94 * travel.heading;
-    body.scale.set(base.x * (1 - stretch * 0.48), base.y * (1 + stretch), base.z);
-    body.position.y = center + 0.73 * stretch;
-    body.rotation.set(
-      (pose.pitch + lookY * 0.14) * rest + 0.12 * travel.crouch,
-      0,
-      (0.075 + pose.tilt) * rest - 0.14 * travel.heading,
-    );
-    curl.rotation.z = pose.curl * rest + travel.curl;
-    for (const wing of wings)
-      wing.rotation.z = Math.sign(wing.position.x) * (0.04 + pose.wing * rest + travel.wing);
-    for (const foot of feet) foot.rotation.x = 0.48 * travel.lift;
-    for (const eye of eyes) eye.scale.y = 1.035 * pose.eyes;
-    host.style.setProperty('--ground', String(0.95 - root.position.y * 2.4));
+    if (travelling) interruptAt ??= elapsed;
+    const visibility =
+      interruptAt === undefined
+        ? 1
+        : 1 - THREE.MathUtils.smoothstep(elapsed - interruptAt, 0, 0.11);
+    const height = poseRig(pose, travel, lookX, lookY, reduced ? 0 : visibility, contentKind);
+    host.style.setProperty('--ground', String(0.95 - height * 2.4));
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -133,7 +131,7 @@ export async function createCompanion(
     if (
       travelling ||
       flight?.current.velocity ||
-      delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 45)
+      delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 65)
     ) {
       elapsed += Math.min(0.08, delta / 1000);
       last = now;
@@ -148,7 +146,7 @@ export async function createCompanion(
   }
   function resize() {
     if (host.clientWidth && host.clientHeight) {
-      renderer.setSize(host.clientWidth, host.clientHeight, false);
+      renderer.setSize(2 * host.clientWidth, host.clientHeight, false);
       draw();
     }
   }
@@ -178,7 +176,11 @@ export async function createCompanion(
       });
     }
   }
-  function play(next: Clip, id: number | null) {
+  function play(next: Clip, id: number | null, kind?: ContentKind) {
+    glancePitch =
+      clip === 'capture' && serial !== null && id !== null ? companionPose(clip, elapsed).pitch : 0;
+    contentKind = next === 'receive_file' ? (kind ?? 'Files') : undefined;
+    interruptAt = flight?.current.velocity ? -0.11 : undefined;
     clip = next;
     serial = id;
     elapsed = 0;

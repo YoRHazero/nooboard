@@ -160,3 +160,18 @@ it('lets the first real event interrupt waking after reconnecting', () => {
   playback.event({ type: 'received', sequence: '1' });
   expect(play).toHaveBeenLastCalledWith('receive_text', expect.any(Number));
 });
+
+it.each([
+  ['sent', 'send'],
+  ['received', 'receive_text'],
+] as const)('prioritizes %s over a copy glance and ignores the stale completion', (type, clip) => {
+  const { play, playback, changed, finish } = setup();
+  playback.event({ type: 'copied', sequence: 'one' });
+  const previous = play.mock.lastCall![1];
+  playback.event({ type, sequence: 'two' });
+  playback.finish(previous);
+  expect(changed).toHaveBeenLastCalledWith({ active: clip, activityId: 'two' });
+  if (type === 'sent') playback.event({ type: 'applied', sequence: 'two' });
+  finish();
+  expect(play.mock.lastCall![0]).toBe(type === 'sent' ? 'success' : 'idle');
+});
