@@ -58,7 +58,7 @@ pub(crate) enum Request {
     },
     Accepting {
         accepting: bool,
-        reply: oneshot::Sender<Result<()>>,
+        reply: oneshot::Sender<Result<IncomingId>>,
     },
 }
 #[derive(Clone, Default, PartialEq, Eq)]

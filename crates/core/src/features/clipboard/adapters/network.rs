@@ -26,8 +26,13 @@ impl NetworkPort for NetworkAdapter {
             .map_err(Into::into)
         })
     }
-    fn set_accepting(&self, enabled: bool) -> PortFuture<'_, ()> {
-        Box::pin(async move { self.0.set_accepting(enabled).await.map_err(Into::into) })
+    fn set_accepting(&self, enabled: bool) -> PortFuture<'_, IncomingId> {
+        Box::pin(async move {
+            self.0
+                .set_accepting_with_boundary(enabled)
+                .await
+                .map_err(Into::into)
+        })
     }
     fn set_paused(&self, paused: bool) -> PortFuture<'_, ()> {
         Box::pin(async move { self.0.set_paused(paused).await.map_err(Into::into) })

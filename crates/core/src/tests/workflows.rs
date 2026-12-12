@@ -722,3 +722,52 @@ async fn stale_target_snapshot_cannot_start_a_desktop_send_or_file_picker() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn receive_window_closed_while_clipboard_busy_rejects_queued_text_after_resume() {
+    bounded(async {
+        let (a, b) = (Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        pair(&aa, &ab).await;
+        for pause in [true, false] {
+            let initial = format!("before-{pause}");
+            b.block.store(true, Ordering::SeqCst);
+            a.copy(Payload::Text(initial.clone()));
+            let first = aa.send_current().await.unwrap();
+            b.entered.notified().await;
+            let settings = ab.status().settings;
+            ab.set_settings(Settings {
+                paused: pause,
+                receive: pause,
+                ..settings.clone()
+            })
+            .await
+            .unwrap();
+            a.copy(Payload::Text(format!("while disabled-{pause}")));
+            let stale = aa.send_current().await.unwrap();
+            delivered(&aa, &stale, DeliveryState::AwaitingReceipt).await;
+            ab.set_settings(settings).await.unwrap();
+            b.block.store(false, Ordering::SeqCst);
+            b.release.notify_one();
+            delivered(&aa, &first, DeliveryState::Applied).await;
+            wait(&aa, |s| {
+                s.status
+                    .transfers
+                    .iter()
+                    .any(|t| t.id == stale && t.targets.iter().all(|d| !d.state.pending()))
+            })
+            .await;
+            assert_eq!(b.text(), Some(initial));
+            delivered(&aa, &stale, DeliveryState::Rejected).await;
+            let fresh = format!("after-{pause}");
+            a.copy(Payload::Text(fresh.clone()));
+            let id = aa.send_current().await.unwrap();
+            delivered(&aa, &id, DeliveryState::Applied).await;
+            assert_eq!(b.text(), Some(fresh));
+        }
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+    })
+    .await;
+}

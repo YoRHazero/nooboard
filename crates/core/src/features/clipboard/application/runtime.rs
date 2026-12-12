@@ -7,7 +7,7 @@ mod receive;
 #[path = "send.rs"]
 mod send;
 use crate::contracts::clipboard::Snapshot;
-use crate::contracts::network::NetworkEvent;
+use crate::contracts::network::{IncomingId, NetworkEvent};
 use crate::{
     Error, MessageId, Result,
     configuration::ports::settings::ConfigurationPort,
@@ -68,7 +68,8 @@ pub(crate) struct Runtime {
     history: std::sync::Arc<dyn HistoryPort>,
     previews: tokio::task::JoinSet<PreviewResult>,
     activity_stages: std::collections::BTreeMap<String, crate::contracts::network::TransferStage>,
-    accepting: bool,
+    receive_generation: u64,
+    receive_boundary: Option<IncomingId>,
     retry: Option<tokio::time::Instant>,
     retry_fault: Option<String>,
     ready: std::collections::BTreeMap<String, AutomaticBaseline>,
@@ -86,7 +87,7 @@ pub(crate) fn create(
     let (requests, inbox) = mpsc::channel(32);
     let (events, receiver) = mpsc::channel(16);
     let pending_preview = preview_input(&initial);
-    let accepting = config.current().settings.accepting();
+    let receive_generation = config.current().receive_generation;
     let view = SyncState {
         current: crate::CurrentClipboard::from_native(initial, None),
         operations: VecDeque::new(),
@@ -111,7 +112,8 @@ pub(crate) fn create(
             network,
             config,
             history,
-            accepting,
+            receive_generation,
+            receive_boundary: None,
             retry: None,
             retry_fault: None,
             activity_stages: Default::default(),
@@ -318,11 +320,15 @@ impl Runtime {
     async fn reconcile(&mut self) -> Result<()> {
         let config = self.config.current();
         self.network.set_paused(config.settings.paused).await?;
-        if self.accepting != config.settings.accepting() {
-            self.network
+        if self.receive_generation != config.receive_generation {
+            // Rotate even if watch coalesced a disable/enable cycle. The network
+            // assigns IDs before forwarding events through the application queues.
+            let boundary = self
+                .network
                 .set_accepting(config.settings.accepting())
                 .await?;
-            self.accepting = config.settings.accepting();
+            self.receive_boundary = Some(boundary);
+            self.receive_generation = config.receive_generation;
         }
         // A pause and resume can be coalesced by watch while a native operation runs.
         let ids = self

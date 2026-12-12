@@ -8,7 +8,7 @@ pub(crate) trait NetworkPort: Send + Sync {
         input: SendRequest,
         windows: Option<std::collections::BTreeMap<String, ReceiveWindow>>,
     ) -> PortFuture<'_, TransferId>;
-    fn set_accepting(&self, enabled: bool) -> PortFuture<'_, ()>;
+    fn set_accepting(&self, enabled: bool) -> PortFuture<'_, IncomingId>;
     fn set_paused(&self, paused: bool) -> PortFuture<'_, ()>;
     fn cancel_transfer(&self, id: TransferId) -> PortFuture<'_, ()>;
     fn cancel_delivery(&self, peer: String, id: TransferId) -> PortFuture<'_, ()>;

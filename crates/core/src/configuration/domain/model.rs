@@ -113,6 +113,8 @@ pub(crate) struct Configuration {
     pub history_generation: u64,
     #[serde(skip)]
     pub pause_generation: u64,
+    #[serde(skip)]
+    pub receive_generation: u64,
     /// Last activation revision per target, retained across coalesced watch updates.
     #[serde(skip)]
     pub automatic_revisions: BTreeMap<String, u64>,
@@ -128,6 +130,7 @@ impl Configuration {
             revision: 0,
             history_generation: 0,
             pause_generation: 0,
+            receive_generation: 0,
             automatic_revisions: BTreeMap::new(),
         }
     }

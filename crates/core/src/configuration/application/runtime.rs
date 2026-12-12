@@ -124,6 +124,9 @@ impl Runtime {
         if next.settings.paused && !previous.settings.paused {
             next.pause_generation = next.revision;
         }
+        if previous.settings.accepting() != next.settings.accepting() {
+            next.receive_generation = next.revision;
+        }
         if previous.settings.history != next.settings.history {
             next.history_generation = next.revision;
         }

@@ -21,6 +21,17 @@ impl Runtime {
     }
 
     pub(super) async fn receive(&mut self, event: NetworkEvent) -> Result<()> {
+        let config = self.config.current();
+        let id = match &event {
+            NetworkEvent::IncomingOffer { id, .. } | NetworkEvent::ContentReady { id, .. } => *id,
+            _ => return Err(Error::Internal),
+        };
+        if self.receive_generation != config.receive_generation
+            || self.receive_boundary.is_some_and(|last| id <= last)
+        {
+            self.reject_pending(event).await;
+            return Ok(());
+        }
         match event {
             NetworkEvent::IncomingOffer {
                 id,
@@ -29,7 +40,6 @@ impl Runtime {
                 kind,
                 files,
             } => {
-                let config = self.config.current();
                 let directory = config.settings.receive_directory.clone();
                 let accept = config.settings.accepting()
                     && config.peers.contains_key(&peer)
@@ -68,7 +78,6 @@ impl Runtime {
                 peer,
                 content,
             } => {
-                let config = self.config.current();
                 if !config.settings.accepting() || !config.peers.contains_key(&peer) {
                     self.network
                         .complete_incoming(id, ApplicationOutcome::Rejected)

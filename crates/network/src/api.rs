@@ -297,6 +297,13 @@ impl Network {
     }
     /// Controls admission of new incoming content; already admitted work retains its outcome semantics.
     pub async fn set_accepting(&self, accepting: bool) -> Result<()> {
+        self.set_accepting_with_boundary(accepting)
+            .await
+            .map(|_| ())
+    }
+    /// Start a new receive window and return the last incoming ID allocated before it.
+    /// Events with a greater ID belong to this or a later window on this service.
+    pub async fn set_accepting_with_boundary(&self, accepting: bool) -> Result<IncomingId> {
         self.request(&self.transfer, |reply| {
             transfer::runtime::Request::Accepting { accepting, reply }
         })

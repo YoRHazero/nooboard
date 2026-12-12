@@ -61,7 +61,7 @@ impl Runtime {
                             route.outbox.close();
                         }
                     }
-                    let _ = reply.send(Ok(()));
+                    let _ = reply.send(Ok(IncomingId(self.incoming_sequence)));
                 }
             }
         }
