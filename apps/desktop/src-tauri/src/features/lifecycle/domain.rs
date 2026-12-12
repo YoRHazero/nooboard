@@ -80,3 +80,9 @@ impl ExitControl {
 pub fn should_hide(supported: bool, available: bool, enabled: bool, exiting: bool) -> bool {
     supported && available && enabled && !exiting
 }
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingWork {
+    pub total: usize,
+    pub deletions: usize,
+}

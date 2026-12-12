@@ -27,11 +27,14 @@ impl Lifecycle {
         let Some(ticket) = self.control.ask() else {
             return;
         };
-        let count = self.backend.pending_transfers().await;
+        let pending = self.backend.pending_work().await;
         if !self.control.is_asking(ticket) {
             return;
         }
-        if count > 0 && self.confirmation_supported && !self.interaction.confirm(count).await {
+        if pending.total > 0
+            && self.confirmation_supported
+            && !self.interaction.confirm(pending).await
+        {
             self.control.cancel(ticket);
             return;
         }
@@ -88,7 +91,10 @@ mod tests {
     use super::*;
     use crate::{
         error::{Error, Future},
-        features::lifecycle::{domain::Phase, ports::Interaction},
+        features::lifecycle::{
+            domain::{PendingWork, Phase},
+            ports::Interaction,
+        },
     };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use tokio::sync::{mpsc, oneshot};
@@ -105,8 +111,13 @@ mod tests {
                 Ok(())
             })
         }
-        fn pending_transfers(&self) -> Interaction<'_, usize> {
-            Box::pin(async { 1 })
+        fn pending_work(&self) -> Interaction<'_, PendingWork> {
+            Box::pin(async {
+                PendingWork {
+                    total: 1,
+                    deletions: 1,
+                }
+            })
         }
         fn shutdown(&self) -> Future<'_, ()> {
             Box::pin(async {
@@ -125,8 +136,15 @@ mod tests {
         exits: AtomicUsize,
     }
     impl ExitInteraction for Ui {
-        fn confirm(&self, _: usize) -> Interaction<'_, bool> {
-            Box::pin(async {
+        fn confirm(&self, pending: PendingWork) -> Interaction<'_, bool> {
+            Box::pin(async move {
+                assert_eq!(
+                    pending,
+                    PendingWork {
+                        total: 1,
+                        deletions: 1
+                    }
+                );
                 let (tx, rx) = oneshot::channel();
                 self.requests.send(tx).unwrap();
                 rx.await.unwrap()

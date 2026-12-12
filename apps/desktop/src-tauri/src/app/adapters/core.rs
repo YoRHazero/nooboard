@@ -4,7 +4,7 @@ use crate::{
     features::{
         file_selection::ports::SelectedFiles,
         lifecycle::{
-            domain::ExitControl,
+            domain::{ExitControl, PendingWork},
             ports::{BackendControl, Interaction},
         },
         tray::domain::Summary,
@@ -184,12 +184,16 @@ impl BackendControl for Backend {
     fn resume(&self) -> Future<'_, ()> {
         Box::pin(self.ensure_started())
     }
-    fn pending_transfers(&self) -> Interaction<'_, usize> {
+    fn pending_work(&self) -> Interaction<'_, PendingWork> {
         Box::pin(async {
             self.app()
                 .await
-                .map(|app| pending(&app.snapshot()))
-                .unwrap_or(0)
+                .map(|app| {
+                    // Quit must not rely on a potentially lagging UI projection.
+                    let files = app.terminal().snapshot().runs.file_operation_runs;
+                    pending(&app.snapshot(), &files)
+                })
+                .unwrap_or_default()
         })
     }
     fn shutdown(&self) -> Future<'_, ()> {
@@ -228,8 +232,12 @@ impl SelectedFiles for FileTarget<'_> {
         })
     }
 }
-pub fn pending(snapshot: &nooboard_core::AppSnapshot) -> usize {
-    snapshot
+fn pending(
+    snapshot: &nooboard_core::AppSnapshot,
+    files: &[nooboard_core::terminal::FileOperationRun],
+) -> PendingWork {
+    let mut work = pending_files(files);
+    work.total += snapshot
         .content_transfers
         .iter()
         .filter(|t| t.stage.pending())
@@ -239,12 +247,71 @@ pub fn pending(snapshot: &nooboard_core::AppSnapshot) -> usize {
             .transfers
             .iter()
             .filter(|t| t.pending())
-            .count()
+            .count();
+    work
+}
+
+fn pending_files(files: &[nooboard_core::terminal::FileOperationRun]) -> PendingWork {
+    use nooboard_core::terminal::{FileOperationRunState, FileOperationSpec};
+    let mut work = PendingWork::default();
+    for file in files {
+        if matches!(file.state, FileOperationRunState::Ended { .. }) {
+            continue;
+        }
+        work.total += 1;
+        if matches!(file.operation, FileOperationSpec::Delete { .. }) {
+            work.deletions += 1;
+        }
+    }
+    work
 }
 pub fn tray_summary(snapshot: &nooboard_core::AppSnapshot) -> Summary {
     Summary::Running {
         paused: snapshot.status.settings.paused,
         connected: snapshot.status.peers.iter().filter(|p| p.online).count(),
-        transfers: pending(snapshot),
+        transfers: pending(snapshot, &snapshot.terminal.runs.file_operation_runs).total,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nooboard_core::terminal::*;
+    #[test]
+    fn sftp_alone_requires_confirmation_until_finished() {
+        let mut run = FileOperationRun {
+            id: FileOperationRunId::new(),
+            terminal_run_id: TerminalRunId::new(),
+            operation: FileOperationSpec::Delete {
+                paths: vec![RemotePath::new("/test").unwrap()],
+            },
+            state: FileOperationRunState::Running,
+            stop_method: None,
+            progress: Default::default(),
+        };
+        assert_eq!(
+            pending_files(&[run.clone()]),
+            PendingWork {
+                total: 1,
+                deletions: 1
+            }
+        );
+        run.operation = FileOperationSpec::Download {
+            items: vec![],
+            conflict_policy: FileConflictPolicy::Fail,
+        };
+        run.state = FileOperationRunState::Stopping { error: None };
+        assert_eq!(
+            pending_files(&[run.clone()]),
+            PendingWork {
+                total: 1,
+                deletions: 0
+            }
+        );
+        run.state = FileOperationRunState::Ended {
+            result: FileOperationRunResult::Stopped,
+            cleanup_issues: vec![],
+        };
+        assert_eq!(pending_files(&[run]), PendingWork::default());
     }
 }

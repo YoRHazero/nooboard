@@ -1,3 +1,4 @@
+use super::domain::PendingWork;
 use super::ports::{ExitInteraction, Interaction};
 use crate::{
     features::{preferences::application::PreferenceService, window::application::WindowService},
@@ -16,15 +17,20 @@ impl NativeExit {
     }
 }
 impl ExitInteraction for NativeExit {
-    fn confirm(&self, count: usize) -> Interaction<'_, bool> {
+    fn confirm(&self, pending: PendingWork) -> Interaction<'_, bool> {
         Box::pin(async move {
             self.window.show(None);
             let quit = self.text("menuQuit");
             let mut dialog = rfd::AsyncMessageDialog::new()
                 .set_title(self.text("trayQuitTitle"))
                 .set_description(
-                    self.text("trayQuitMessage")
-                        .replace("{{count}}", &count.to_string()),
+                    self.text(if pending.deletions > 0 {
+                        "trayQuitWithDeletes"
+                    } else {
+                        "trayQuitMessage"
+                    })
+                    .replace("{{count}}", &pending.total.to_string())
+                    .replace("{{deletions}}", &pending.deletions.to_string()),
                 )
                 .set_buttons(rfd::MessageButtons::OkCancelCustom(
                     quit.clone(),
