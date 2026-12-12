@@ -59,7 +59,11 @@ fn stop_plan(program: &Program) -> [StopRequest; 2] {
     }
 }
 
-fn prepare(program: &Program, size: Option<TerminalSize>) -> Result<Prepared> {
+fn prepare(
+    program: &Program,
+    size: Option<TerminalSize>,
+    stop: &CancellationToken,
+) -> Result<Prepared> {
     let pair = portable_pty::native_pty_system()
         .openpty(size.map(pty_size).unwrap_or_default())
         .map_err(driver_error)?;
@@ -67,6 +71,9 @@ fn prepare(program: &Program, size: Option<TerminalSize>) -> Result<Prepared> {
     // Acquire all PTY handles before spawning, so allocation errors cannot orphan a child.
     let reader = pair.master.try_clone_reader().map_err(driver_error)?;
     let writer = pair.master.take_writer().map_err(driver_error)?;
+    if stop.is_cancelled() {
+        return Err(TerminalError::cancelled());
+    }
     let mut child = pair.slave.spawn_command(builder).map_err(driver_error)?;
     drop(pair.slave);
     let scope = match ProcessScope::new(&*child) {
@@ -98,7 +105,8 @@ pub(super) async fn run(program: Program, mut context: Context) -> Result<()> {
     let plan = stop_plan(&program);
     let size = *context.size.lock().unwrap();
     // Never discard a pending spawn: cancellation is applied to the child as soon as it is owned.
-    let prepared = tokio::task::spawn_blocking(move || prepare(&program, size))
+    let stop = context.stop.clone();
+    let prepared = tokio::task::spawn_blocking(move || prepare(&program, size, &stop))
         .await
         .map_err(driver_error)??;
     let Prepared {

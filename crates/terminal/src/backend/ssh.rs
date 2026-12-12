@@ -330,23 +330,34 @@ pub(super) async fn run(
     let connection = connect(&target, &context, None).await?;
     let result = async {
         let duration = context.options.io.request_timeout;
-        let mut channel = request(duration, connection.client.channel_open_session()).await?;
+        let mut channel = context
+            .startup_step(request(duration, connection.client.channel_open_session()))
+            .await?;
         let default_size = portable_pty::PtySize::default();
         let size = context.size.lock().unwrap().unwrap_or(TerminalSize {
             rows: default_size.rows, cols: default_size.cols,
         });
-        request(duration, channel.request_pty(
+        context.startup_step(request(duration, channel.request_pty(
             true, "xterm-256color", size.cols as u32, size.rows as u32, 0, 0, &[],
-        )).await?;
-        confirmation(&mut channel, duration, context.output.as_deref()).await?;
-        match program {
-            Program::Shell => request(duration, channel.request_shell(true)).await?,
-            Program::Command(command) => request(duration, channel.exec(true, command)).await?,
+        ))).await?;
+        context.startup_step(confirmation(&mut channel, duration, context.output.as_deref())).await?;
+        context.startup_step(async {
+            match program {
+                Program::Shell => request(duration, channel.request_shell(true)).await,
+                Program::Command(command) => request(duration, channel.exec(true, command)).await,
+            }
+        }).await?;
+        // Once submitted, a stop must also signal the remote process, even before its reply.
+        tokio::select! {
+            biased;
+            _ = context.stop.cancelled() => {}
+            result = confirmation(&mut channel, duration, context.output.as_deref()) => {
+                result?;
+                context.event(DriverEvent::Started {
+                    id: context.id, connection: Some(connection.clone()),
+                });
+            }
         }
-        confirmation(&mut channel, duration, context.output.as_deref()).await?;
-        context.event(DriverEvent::Started {
-            id: context.id, connection: Some(connection.clone()),
-        });
         let mut exit = None;
         loop {
             tokio::select! {

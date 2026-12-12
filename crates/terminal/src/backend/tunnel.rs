@@ -153,10 +153,12 @@ pub(super) async fn run(
                 } else {
                     (None, "dynamic listener timed out")
                 };
-                let listener = timeout(
-                    context.options.io.connect_timeout,
-                    TcpListener::bind((listen.host.as_str(), listen.port)),
-                ).await.map_err(|_| ssh::error(bind_timeout))??;
+                let listener = context.startup_step(async {
+                    timeout(
+                        context.options.io.connect_timeout,
+                        TcpListener::bind((listen.host.as_str(), listen.port)),
+                    ).await.map_err(|_| ssh::error(bind_timeout))?.map_err(Into::into)
+                }).await?;
                 context.event(DriverEvent::Started { id: context.id, connection: Some(connection.clone()) });
                 loop {
                     tokio::select! {
@@ -175,10 +177,10 @@ pub(super) async fn run(
                 }
             }
             TunnelForwardConfig::Remote { listen, destination } => {
-                ssh::request(
+                context.startup_step(ssh::request(
                     context.options.io.request_timeout,
                     connection.client.tcpip_forward(&listen.host, listen.port as u32),
-                ).await?;
+                )).await?;
                 context.event(DriverEvent::Started { id: context.id, connection: Some(connection.clone()) });
                 loop {
                     tokio::select! {

@@ -150,6 +150,13 @@ impl OutputSink {
     }
 }
 impl Context {
+    async fn startup_step<T>(&self, step: impl Future<Output = Result<T>>) -> Result<T> {
+        tokio::select! {
+            biased;
+            _ = self.stop.cancelled() => Err(TerminalError::cancelled()),
+            result = step => result,
+        }
+    }
     pub fn event(&self, event: DriverEvent) {
         let _ = self.events.send(event);
     }

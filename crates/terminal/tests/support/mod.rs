@@ -20,6 +20,7 @@ use tokio::{
 };
 #[derive(Default)]
 pub struct Settings {
+    pub hold_pty: bool,
     pub slow_writes: bool,
     pub atomic_replace: bool,
     pub drop_commit_reply: bool,
@@ -27,6 +28,9 @@ pub struct Settings {
 }
 pub struct Data {
     pub passwords: AtomicUsize,
+    pub pty_pending: tokio::sync::Notify,
+    pub pty_ready: tokio::sync::Notify,
+    pub command_count: AtomicUsize,
     pub transports: AtomicUsize,
     pub subsystems: AtomicUsize,
     pub root: PathBuf,
@@ -64,6 +68,9 @@ impl Server {
         let address = listener.local_addr().unwrap();
         let data = Arc::new(Data {
             passwords: AtomicUsize::new(0),
+            pty_pending: Default::default(),
+            pty_ready: Default::default(),
+            command_count: Default::default(),
             transports: AtomicUsize::new(0),
             subsystems: AtomicUsize::new(0),
             root: directory.path().to_owned(),
@@ -285,6 +292,20 @@ impl server::Handler for Handler {
         _: &[(russh::Pty, u32)],
         session: &mut Session,
     ) -> std::result::Result<(), Self::Error> {
+        if self.data.settings.hold_pty {
+            self.data.pty_pending.notify_one();
+            self.data.pty_ready.notified().await;
+        }
+        session.channel_success(id)?;
+        Ok(())
+    }
+    async fn exec_request(
+        &mut self,
+        id: ChannelId,
+        _: &[u8],
+        session: &mut Session,
+    ) -> std::result::Result<(), Self::Error> {
+        self.data.command_count.fetch_add(1, Ordering::SeqCst);
         session.channel_success(id)?;
         Ok(())
     }

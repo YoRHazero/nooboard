@@ -537,3 +537,52 @@ async fn conflicting_batch_targets_fail_before_writing_even_with_overwrite() {
     }
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn stop_during_pty_confirmation_prevents_exec() {
+    let server = Server::start(Settings {
+        hold_pty: true,
+        ..Default::default()
+    })
+    .await;
+    let (mut service, client, auth) = service(&server, false);
+    let id = client
+        .start_command(
+            StartCommandRequest {
+                command: CommandStartSpec {
+                    config_id: CommandConfigId::new(),
+                    config_name: "test".into(),
+                    target: CommandStartTarget::Ssh(server.target(auth)),
+                    command: "test-command".into(),
+                    auto_inputs: Vec::new(),
+                },
+                reuse_policy: CommandReusePolicy::AlwaysNew,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), server.data.pty_pending.notified())
+        .await
+        .unwrap();
+    let closing = tokio::spawn({
+        let c = client.clone();
+        async move { c.stop_command(id).await }
+    });
+    wait(&client, |s| {
+        s.command_runs
+            .iter()
+            .filter(|r| r.id == id)
+            .all(|r| matches!(r.state, CommandRunState::Stopping { .. }))
+    })
+    .await;
+    assert_eq!(server.data.command_count.load(Ordering::SeqCst), 0);
+    server.data.pty_ready.notify_one();
+    closing.await.unwrap().unwrap();
+    service.shutdown().await.unwrap();
+    assert_eq!(
+        server.data.command_count.load(Ordering::SeqCst),
+        0,
+        "new remote command issued after stopping"
+    );
+}

@@ -48,3 +48,11 @@ fn fixed_commands_find_profile_installed_programs_from_a_gui_environment() {
         "{output}"
     );
 }
+
+#[test]
+fn cancelled_start_does_not_spawn_a_local_command() {
+    let stop = crate::CancellationToken::new();
+    stop.cancel();
+    let result = super::prepare(&Program::Command("exit 0".into()), None, &stop);
+    assert!(matches!(result, Err(e) if e.kind == crate::TerminalErrorKind::Cancelled));
+}
