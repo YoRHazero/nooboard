@@ -28,9 +28,6 @@ export function TerminalPanel() {
     ReadyMarker: t('terminal:readyMarker'),
     ManualContinue: t('terminal:manualContinue'),
   };
-  const commands = new Set(
-    workspace.runs.filter((run) => run.target.kind === 'command').map((run) => run.target.id),
-  );
   const collapsed = new Set(state.collapsed);
   const panels = workspace.runs.filter((r) => !collapsed.has(terminalKey(r.target)));
   const background = workspace.runs.filter((r) => collapsed.has(terminalKey(r.target)));
@@ -117,33 +114,37 @@ export function TerminalPanel() {
           </div>
           {workspace.dependencies
             .filter((dep) => dep.owner.id === run.target.id)
-            .map((dep) => (
-              <div className="terminal-dependency" key={dep.id}>
-                <span>
-                  {workspace.configs.find((c) => c.id === dep.commandId)?.data.name} ·{' '}
-                  {t(`terminal:${dep.gate}`)}
-                  {dep.reason && ` · ${releaseReasons[dep.reason] ?? dep.reason}`}
-                </span>
-                <div>
-                  {dep.runId && commands.has(dep.runId) && (
-                    <Button
-                      variant="quiet"
-                      onClick={() => state.select({ kind: 'command', id: dep.runId! })}
-                    >
-                      {t('terminal:viewOutput')}
-                    </Button>
-                  )}
-                  {dep.gate !== 'released' && dep.gate !== 'failed' && (
-                    <Button
-                      disabled={!dep.runId || !commands.has(dep.runId)}
-                      onClick={() => execute(() => continueMutation.mutateAsync({ id: dep.id }))}
-                    >
-                      {t('terminal:continue')}
-                    </Button>
-                  )}
+            .map((dep) => {
+              const command =
+                dep.runId &&
+                workspace.runs.find(
+                  ({ target }) => target.kind === 'command' && target.id === dep.runId,
+                );
+              return (
+                <div className="terminal-dependency" key={dep.id}>
+                  <span>
+                    {workspace.configs.find((c) => c.id === dep.commandId)?.data.name} ·{' '}
+                    {t(`terminal:${dep.gate}`)}
+                    {dep.reason && ` · ${releaseReasons[dep.reason] ?? dep.reason}`}
+                  </span>
+                  <div>
+                    {command && (
+                      <Button variant="quiet" onClick={() => state.select(command.target)}>
+                        {t('terminal:viewOutput')}
+                      </Button>
+                    )}
+                    {dep.gate !== 'released' && dep.gate !== 'failed' && (
+                      <Button
+                        disabled={!command}
+                        onClick={() => execute(() => continueMutation.mutateAsync({ id: dep.id }))}
+                      >
+                        {t('terminal:continue')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           {run.target.kind === 'tunnel' ? (
             <div className="terminal-tunnel">
               <Cable size={32} />
