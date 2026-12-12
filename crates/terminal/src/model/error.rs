@@ -42,7 +42,12 @@ impl TerminalError {
 }
 impl std::fmt::Display for TerminalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.message.fmt(f)
+        self.message.fmt(f)?;
+        match &self.path {
+            Some(FileOperationPath::Local(path)) => write!(f, " ({})", path.display()),
+            Some(FileOperationPath::Remote(path)) => write!(f, " ({path})"),
+            None => Ok(()),
+        }
     }
 }
 impl std::error::Error for TerminalError {

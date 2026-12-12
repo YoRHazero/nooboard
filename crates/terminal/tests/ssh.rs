@@ -352,19 +352,21 @@ async fn lost_commit_acknowledgement_is_not_reported_as_an_untouched_target() {
         single_upload(source, "/target", FileConflictPolicy::Fail),
     )
     .await;
-    assert!(
-        matches!(
-            result.state,
-            FileOperationRunState::Ended {
-                result: FileOperationRunResult::Failed(TerminalError {
-                    kind: TerminalErrorKind::CommitUnconfirmed,
-                    ..
-                }),
-                ..
-            }
-        ),
-        "{result:?}"
+    let FileOperationRunState::Ended {
+        result: FileOperationRunResult::Failed(error),
+        ..
+    } = &result.state
+    else {
+        panic!("expected an unconfirmed commit: {result:?}");
+    };
+    assert_eq!(error.kind, TerminalErrorKind::CommitUnconfirmed);
+    assert_eq!(
+        error.path,
+        Some(FileOperationPath::Remote(
+            RemotePath::new("/target").unwrap()
+        ))
     );
+    assert!(error.to_string().contains("/target"));
     assert_eq!(
         std::fs::read(server.directory.path().join("target")).unwrap(),
         b"committed"
