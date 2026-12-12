@@ -299,3 +299,76 @@ async fn content_changes_after_click() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn remote_pause_window() {
+    bounded(async {
+        let (a, b) = (Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        pair(&aa, &ab).await;
+        aa.configure_peer(
+            ab.status().noob_id,
+            PeerSettings {
+                address: None,
+                auto_send: true,
+            },
+        )
+        .await
+        .unwrap();
+        aa.set_settings(Settings {
+            mode: Mode::Automatic,
+            ..aa.status().settings
+        })
+        .await
+        .unwrap();
+        wait(&aa, |s| {
+            s.status.effective_revision == s.status.configuration_revision
+        })
+        .await;
+        a.copy(Payload::Text("baseline".into()));
+        wait(&ab, |s| s.current.text.as_deref() == Some("baseline")).await;
+        wait(&aa, |s| s.history_revision > 0).await;
+        let id = aa.history(String::new(), 20, 0).await.unwrap()[0].id;
+        a.block.store(true, Ordering::SeqCst);
+        a.fail.store(true, Ordering::SeqCst);
+        let writer = aa.clone();
+        let work = tokio::spawn(async move { writer.copy_history(id).await });
+        a.entered.notified().await;
+        ab.set_settings(Settings {
+            paused: true,
+            ..ab.status().settings
+        })
+        .await
+        .unwrap();
+        wait(&aa, |s| {
+            s.status.peers[0].paused && !s.status.peers[0].accepting
+        })
+        .await;
+        a.copy(Payload::Text("copied while B paused".into()));
+        ab.set_settings(Settings {
+            paused: false,
+            ..ab.status().settings
+        })
+        .await
+        .unwrap();
+        wait(&aa, |s| {
+            !s.status.peers[0].paused && s.status.peers[0].accepting
+        })
+        .await;
+        a.release.notify_one();
+        assert!(work.await.unwrap().is_err());
+        wait(&aa, |s| {
+            s.current.text.as_deref() == Some("copied while B paused")
+        })
+        .await;
+        assert_eq!(aa.status().transfers.len(), 1);
+        assert_eq!(b.text().as_deref(), Some("baseline"));
+        a.copy(Payload::Text("after resume".into()));
+        wait(&ab, |s| s.current.text.as_deref() == Some("after resume")).await;
+        wait(&aa, |s| s.status.transfers.len() == 2).await;
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+    })
+    .await;
+}

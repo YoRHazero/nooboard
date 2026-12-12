@@ -193,6 +193,7 @@ impl Runtime {
                     connected: self.active.contains_key(id),
                     peer_address: self.active.get(id).map(|s| s.peer_address),
                     accepting: false,
+                    receive_window: None,
                     paused: self.active.get(id).is_some_and(|s| s.paused),
                     unpaired_notice: self.unpaired.get(id).copied(),
                     generation: self.active.get(id).map_or(0, |s| s.generation),

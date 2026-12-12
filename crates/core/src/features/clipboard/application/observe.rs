@@ -38,10 +38,13 @@ impl Runtime {
                     &self.network.status(),
                 )
                 .into_iter()
-                .filter(|id| {
+                .filter_map(|(id, window)| {
                     self.ready
-                        .get(id)
-                        .is_some_and(|baseline| revision > baseline.clipboard_revision)
+                        .get(&id)
+                        .is_some_and(|baseline| {
+                            baseline.window == window && revision > baseline.clipboard_revision
+                        })
+                        .then_some(id)
                 })
                 .collect::<Vec<_>>();
                 if !targets.is_empty() {

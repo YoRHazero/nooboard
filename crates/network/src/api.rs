@@ -16,8 +16,8 @@ pub use crate::{
     runtime::{NetworkStatus, ServiceState},
     transfer::{
         ApplicationOutcome, ContentKind, FileEntry, IncomingId, MAX_TEXT_BYTES, OutgoingContent,
-        QueuePolicy, ReceiveDecision, ReceivedContent, SendRequest, TransferId, TransferStage,
-        TransferStatus,
+        QueuePolicy, ReceiveDecision, ReceiveWindow, ReceivedContent, SendRequest, TransferId,
+        TransferStage, TransferStatus,
     },
 };
 use std::net::SocketAddr;
@@ -207,9 +207,29 @@ impl Network {
     }
     /// Returns an accepted operation ID, not proof of remote delivery/application.
     pub async fn send(&self, input: SendRequest) -> Result<TransferId> {
+        self.submit(input, None).await
+    }
+    /// Guard each automatic text destination against a reconnect or a receive toggle
+    /// between observing the route and actually enqueueing a message.
+    pub async fn send_in_windows(
+        &self,
+        input: SendRequest,
+        windows: std::collections::BTreeMap<String, ReceiveWindow>,
+    ) -> Result<TransferId> {
+        if !matches!(input.content, OutgoingContent::Text(_)) {
+            return Err(Failure::InvalidArgument("expected text").into());
+        }
+        self.submit(input, Some(windows)).await
+    }
+    async fn submit(
+        &self,
+        input: SendRequest,
+        windows: Option<std::collections::BTreeMap<String, ReceiveWindow>>,
+    ) -> Result<TransferId> {
         input.validate()?;
         self.request(&self.transfer, |reply| transfer::runtime::Request::Send {
             input,
+            windows,
             reply,
         })
         .await

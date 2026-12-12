@@ -35,8 +35,7 @@ impl Runtime {
             ready: self
                 .routes
                 .iter()
-                .filter(|(_, r)| r.accepting_epoch().is_some())
-                .map(|(id, r)| (id.clone(), r.generation))
+                .filter_map(|(id, r)| Some((id.clone(), r.window()?)))
                 .collect(),
         });
     }

@@ -126,8 +126,11 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
                 let snapshot = transfers.borrow_and_update();
                 s.transfers = snapshot.rows.clone();
                 for peer in &mut s.connections {
-                    peer.accepting =
-                        peer.connected && snapshot.ready.get(&peer.peer) == Some(&peer.generation);
+                    peer.receive_window =
+                        snapshot.ready.get(&peer.peer).copied().filter(|window| {
+                            peer.connected && window.generation == peer.generation
+                        });
+                    peer.accepting = peer.receive_window.is_some();
                 }
             });
         }

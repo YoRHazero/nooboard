@@ -4,6 +4,7 @@ impl Runtime {
     pub(super) fn send(
         &mut self,
         input: SendRequest,
+        windows: Option<BTreeMap<String, ReceiveWindow>>,
         jobs: &mut JoinSet<Completion>,
     ) -> Result<TransferId> {
         if self.pending() + input.targets.len() > self.limit
@@ -41,7 +42,14 @@ impl Runtime {
                 size,
                 text,
             );
-            let epoch = route.and_then(Route::accepting_epoch);
+            let epoch = route
+                .and_then(Route::window)
+                .filter(|window| {
+                    windows
+                        .as_ref()
+                        .is_none_or(|expected| expected.get(&peer) == Some(window))
+                })
+                .map(|window| window.epoch);
             if epoch.is_none() {
                 row.status.stage = TransferStage::Failed;
                 row.status.error = Some(ErrorKind::Unavailable);

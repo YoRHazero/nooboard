@@ -8,9 +8,13 @@ impl Runtime {
         jobs: &mut JoinSet<Completion>,
     ) -> Result<()> {
         match request {
-            Request::Send { input, reply } => {
+            Request::Send {
+                input,
+                windows,
+                reply,
+            } => {
                 if !reply.is_closed() {
-                    let result = self.send(input, jobs);
+                    let result = self.send(input, windows, jobs);
                     if let Err(Ok(id)) = reply.send(result) {
                         let _ = self.cancel_targets(&id, None);
                     }

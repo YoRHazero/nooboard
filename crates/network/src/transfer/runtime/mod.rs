@@ -33,6 +33,7 @@ use tokio::{
 pub(crate) enum Request {
     Send {
         input: SendRequest,
+        windows: Option<BTreeMap<String, ReceiveWindow>>,
         reply: oneshot::Sender<Result<TransferId>>,
     },
     CancelOutgoing {
@@ -63,7 +64,7 @@ pub(crate) enum Request {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Snapshot {
     pub rows: Vec<TransferStatus>,
-    pub ready: BTreeMap<String, u64>,
+    pub ready: BTreeMap<String, ReceiveWindow>,
 }
 pub(crate) struct Handle {
     pub requests: mpsc::Sender<Request>,
@@ -86,6 +87,12 @@ struct Route {
     offers: HashSet<TransferId>,
 }
 impl Route {
+    fn window(&self) -> Option<ReceiveWindow> {
+        self.accepting_epoch().map(|epoch| ReceiveWindow {
+            generation: self.generation,
+            epoch,
+        })
+    }
     fn accepting_epoch(&self) -> Option<u64> {
         self.remote_epoch
             .filter(|_| self.accepting && !self.outbox.is_closed())
@@ -392,6 +399,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn guarded_text_cannot_enter_a_reopened_route() {
+        let mut runtime = runtime();
+        let peer = "b".repeat(64);
+        let outbox = Outbox::new();
+        runtime
+            .link(LinkEvent::Connected {
+                peer: peer.clone(),
+                generation: 1,
+                outbox: outbox.clone(),
+            })
+            .unwrap();
+        let _ = outbox.next().await;
+        runtime
+            .message(
+                peer.clone(),
+                Message::State {
+                    epoch: 1,
+                    accepting: true,
+                },
+            )
+            .unwrap();
+        let window = runtime.routes[&peer].window().unwrap();
+        runtime
+            .message(
+                peer.clone(),
+                Message::State {
+                    epoch: 2,
+                    accepting: false,
+                },
+            )
+            .unwrap();
+        runtime
+            .message(
+                peer.clone(),
+                Message::State {
+                    epoch: 3,
+                    accepting: true,
+                },
+            )
+            .unwrap();
+        let mut jobs = JoinSet::new();
+        let id = runtime
+            .send(
+                SendRequest::text(vec![peer.clone()], "old"),
+                Some(BTreeMap::from([(peer.clone(), window)])),
+                &mut jobs,
+            )
+            .unwrap();
+        assert_eq!(
+            runtime.rows[&Key {
+                peer,
+                id,
+                incoming: false
+            }]
+                .status
+                .stage,
+            TransferStage::Failed
+        );
+        outbox.control(Message::Ping).unwrap();
+        assert_eq!(outbox.next().await.unwrap(), Message::Ping);
+    }
+
+    #[tokio::test]
     async fn file_workers_serialize_per_connection_until_exit_independently_of_join() {
         fn connect(runtime: &mut Runtime, peer: &str, generation: u64) -> Outbox {
             let outbox = Outbox::new();
@@ -426,6 +496,7 @@ mod tests {
                         content: OutgoingContent::Files(vec![path.into()]),
                         queue: QueuePolicy::Append,
                     },
+                    None,
                     jobs,
                 )
                 .unwrap();

@@ -62,17 +62,36 @@ impl Runtime {
         if latest.settings.paused {
             return Err(Error::Paused);
         }
+        let windows = if automatic {
+            let mut expected = std::collections::BTreeMap::new();
+            for id in &targets {
+                let baseline = self.ready.get(id).ok_or(Error::Offline)?;
+                if !latest.auto_send_enabled(id)
+                    || latest.automatic_revisions.get(id).copied().unwrap_or(0)
+                        != baseline.enabled_revision
+                {
+                    return Err(Error::Paused);
+                }
+                expected.insert(id.clone(), baseline.window);
+            }
+            Some(expected)
+        } else {
+            None
+        };
         let id = self
             .network
-            .send(crate::contracts::network::SendRequest {
-                targets,
-                content,
-                queue: if automatic {
-                    crate::contracts::network::QueuePolicy::ReplaceTail("automatic-text".into())
-                } else {
-                    crate::contracts::network::QueuePolicy::Append
+            .send(
+                crate::contracts::network::SendRequest {
+                    targets,
+                    content,
+                    queue: if automatic {
+                        crate::contracts::network::QueuePolicy::ReplaceTail("automatic-text".into())
+                    } else {
+                        crate::contracts::network::QueuePolicy::Append
+                    },
                 },
-            })
+                windows,
+            )
             .await?;
         self.view.operations.push_front(Operation {
             incoming_peer: None,

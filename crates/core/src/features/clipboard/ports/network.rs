@@ -3,7 +3,11 @@ use tokio::sync::watch;
 pub(crate) trait NetworkPort: Send + Sync {
     fn status(&self) -> NetworkStatus;
     fn subscribe(&self) -> watch::Receiver<NetworkStatus>;
-    fn send(&self, input: SendRequest) -> PortFuture<'_, TransferId>;
+    fn send(
+        &self,
+        input: SendRequest,
+        windows: Option<std::collections::BTreeMap<String, ReceiveWindow>>,
+    ) -> PortFuture<'_, TransferId>;
     fn set_accepting(&self, enabled: bool) -> PortFuture<'_, ()>;
     fn set_paused(&self, paused: bool) -> PortFuture<'_, ()>;
     fn cancel_transfer(&self, id: TransferId) -> PortFuture<'_, ()>;

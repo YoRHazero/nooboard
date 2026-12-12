@@ -24,6 +24,13 @@ impl TransferId {
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
     }
 }
+/// Opaque identity of a peer's uninterrupted ability to receive on this connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReceiveWindow {
+    pub(crate) generation: u64,
+    pub(crate) epoch: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IncomingId(pub(crate) u64);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

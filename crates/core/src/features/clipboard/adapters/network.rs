@@ -13,8 +13,18 @@ impl NetworkPort for NetworkAdapter {
     fn subscribe(&self) -> watch::Receiver<NetworkStatus> {
         self.0.subscribe()
     }
-    fn send(&self, input: SendRequest) -> PortFuture<'_, TransferId> {
-        Box::pin(async move { self.0.send(input).await.map_err(Into::into) })
+    fn send(
+        &self,
+        input: SendRequest,
+        windows: Option<std::collections::BTreeMap<String, ReceiveWindow>>,
+    ) -> PortFuture<'_, TransferId> {
+        Box::pin(async move {
+            match windows {
+                Some(windows) => self.0.send_in_windows(input, windows).await,
+                None => self.0.send(input).await,
+            }
+            .map_err(Into::into)
+        })
     }
     fn set_accepting(&self, enabled: bool) -> PortFuture<'_, ()> {
         Box::pin(async move { self.0.set_accepting(enabled).await.map_err(Into::into) })

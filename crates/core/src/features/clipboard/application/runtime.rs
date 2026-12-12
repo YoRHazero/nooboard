@@ -51,6 +51,7 @@ pub(crate) struct Channels {
     pub state: watch::Receiver<SyncState>,
 }
 struct AutomaticBaseline {
+    window: crate::contracts::network::ReceiveWindow,
     enabled_revision: u64,
     clipboard_revision: u64,
 }
@@ -219,19 +220,21 @@ impl Runtime {
         let enabled_revision =
             |id: &String| config.automatic_revisions.get(id).copied().unwrap_or(0);
         self.ready.retain(|id, baseline| {
-            targets.contains(id) && baseline.enabled_revision == enabled_revision(id)
+            targets.get(id) == Some(&baseline.window)
+                && baseline.enabled_revision == enabled_revision(id)
         });
         let added = targets
             .into_iter()
-            .filter(|id| !self.ready.contains_key(id))
+            .filter(|(id, _)| !self.ready.contains_key(id))
             .collect::<Vec<_>>();
         if !added.is_empty() {
             let baseline = self.clipboard.read().await?.revision;
-            for id in added {
+            for (id, window) in added {
                 let enabled_revision = enabled_revision(&id);
                 self.ready.insert(
                     id,
                     AutomaticBaseline {
+                        window,
                         enabled_revision,
                         clipboard_revision: baseline,
                     },

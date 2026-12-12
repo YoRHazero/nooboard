@@ -3,6 +3,6 @@
 pub(crate) use nooboard_network::{
     ApplicationOutcome, ContentKind, Error, ErrorKind, IncomingId, LocalAddress, NearbyDevice,
     NetworkEvent, NetworkStatus, OutgoingContent, PairingId, PairingStage, PublicIdentity,
-    QueuePolicy, ReceiveDecision, ReceivedContent, Result, SendRequest, ServiceState, TransferId,
-    TransferStage, TransferStatus, TrustedPeer,
+    QueuePolicy, ReceiveDecision, ReceiveWindow, ReceivedContent, Result, SendRequest,
+    ServiceState, TransferId, TransferStage, TransferStatus, TrustedPeer,
 };
