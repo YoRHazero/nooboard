@@ -2,8 +2,8 @@ import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useSendCurrentMutation } from '../transfers/queries/useSendCurrentMutation';
 import { useI18n } from '../../shared/i18n/react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { usePreferenceStore } from '../settings';
+import { AnimatePresence, motion } from 'motion/react';
+import { useWorkspaceMotion } from '../settings';
 import { useRef, useState } from 'react';
 import { Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from 'lucide-react';
 import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
@@ -29,8 +29,7 @@ export function ClipboardPanel({
   const { execute } = useActionFeedback([sendCurrentMutation]);
   const [choosing, setChoosing] = useState(false);
   const [privateView, mask] = useState(false);
-  const systemReduced = useReducedMotion();
-  const reduced = usePreferenceStore((s) => s.appearance.reducedMotion) || systemReduced;
+  const reduced = !useWorkspaceMotion();
   const picker = useRef<HTMLButtonElement>(null);
   const selected = peers.filter((p) => manualTargets.includes(p.noobId));
   const available = selected.filter(canSend).length;
@@ -54,7 +53,12 @@ export function ClipboardPanel({
           ? t('home:partialAvailable', { count: available })
           : null;
   return (
-    <section className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
+    <motion.section
+      layoutId={inline && !reduced ? 'clipboard-sheet' : undefined}
+      layoutDependency="clipboard"
+      transition={{ layout: { duration: 0.46, ease: [0.25, 0.75, 0.2, 1] } }}
+      className={inline ? 'clipboard-card' : 'clipboard-legacy'}
+    >
       <div className="stage-panel__meta">
         {inline && (image ? <Image size={17} /> : files ? <File size={17} /> : <Type size={17} />)}
         <span className="clipboard-source" title={sourceLabel}>
@@ -215,6 +219,6 @@ export function ClipboardPanel({
           </motion.div>
         )}
       </AnimatePresence>
-    </section>
+    </motion.section>
   );
 }

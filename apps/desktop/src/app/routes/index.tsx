@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useWorkspaceMotion } from '../workspaceMotion';
+import { useWorkspaceMotion } from '../../features/settings';
 import { HomePage } from '../../pages/HomePage';
 export const Route = createFileRoute('/')({ component: Home });
 function Home() {

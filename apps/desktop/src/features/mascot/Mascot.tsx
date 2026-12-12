@@ -2,8 +2,9 @@ import { usePreferenceStore } from '../settings';
 import { onBackendEvent } from '../../shared/events';
 import { getBackendSnapshot, subscribeBackendSnapshot } from '../../shared/backend';
 import { useI18n } from '../../shared/i18n/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Playback, type PlaybackState } from './playback';
+import type { Flight } from './perchFlight';
 import type { BirdScene } from './scene';
 import type { TargetLayout } from './targets';
 import { posterTargets } from './poster';
@@ -18,11 +19,13 @@ type Stage = Pick<
 export function Mascot({
   onLayout,
   companion = false,
+  flight,
   onPlayback,
   motionPreview = false,
   interaction,
 }: {
   companion?: boolean;
+  flight?: RefObject<Flight>;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
   motionPreview?: boolean;
@@ -54,7 +57,7 @@ export function Mascot({
     const finish = (serial: number) => control.finish(serial);
     const load = companion
       ? import('./companionScene').then((m) =>
-          m.createCompanion(host.current!, finish, abort.signal),
+          m.createCompanion(host.current!, finish, abort.signal, flight),
         )
       : import('./scene').then((module) =>
           module.createScene(
@@ -152,7 +155,7 @@ export function Mascot({
       scene.current = null;
       controller.current = null;
     };
-  }, [companion, onLayout, onPlayback, motionPreview]);
+  }, [companion, flight, onLayout, onPlayback, motionPreview]);
   useEffect(() => {
     if (
       interaction &&

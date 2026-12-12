@@ -1,7 +1,6 @@
-import { useWorkspaceMotion } from '../workspaceMotion';
+import { useWorkspaceMotion } from '../../features/settings';
 import { contentPending } from '../../shared/types';
 import { useConnection } from '../../shared/store';
-import { usePreferenceStore } from '../../features/settings/store';
 import { useFeedback } from '../../shared/store/index';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
@@ -70,12 +69,14 @@ export function AppShell({
   );
   const viewTransition = useWorkspaceMotion();
   const routeNavigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // Start the flight when the destination is mounted, even on the first lazy load.
+  const pathname = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname ?? state.location.pathname,
+  });
   const page = (Object.keys(paths) as Page[]).find((key) => paths[key] === pathname) ?? 'home';
   const main = useRef<HTMLElement>(null);
   const settings = useSnapshot((s) => s.settings);
   const host = useSnapshot((s) => s.host);
-  const appearance = usePreferenceStore((state) => state.appearance);
   const connectionError = useConnection().error;
   const lastNavigation = useRef<number | null>(null);
   const { execute } = useActionFeedback([
@@ -100,12 +101,14 @@ export function AppShell({
     main.current?.scrollTo({ top: 0 });
     clearError();
   }, [pathname, clearError]);
+  const clipboard = page === 'home' || page === 'history';
   const navigate = (next: Page) => {
-    void routeNavigate({ to: paths[next], viewTransition });
+    // Keep the live WebGL canvas visible during the in-place history transition.
+    const withinClipboard = clipboard && (next === 'home' || next === 'history');
+    void routeNavigate({ to: paths[next], viewTransition: !withinClipboard && viewTransition });
     main.current?.scrollTo({ top: 0 });
     clearError();
   };
-  const clipboard = page === 'home' || page === 'history';
   useEffect(() => {
     if (!clipboard || connectionError) return;
     const shortcut = (event: KeyboardEvent) => {
@@ -124,19 +127,19 @@ export function AppShell({
         event.preventDefault();
         if (page === 'history')
           main.current?.querySelector<HTMLInputElement>('.search-field input')?.select();
-        else void routeNavigate({ to: paths.history, viewTransition });
+        else void routeNavigate({ to: paths.history });
       }
       if (event.key === 'Escape' && page === 'history' && !event.repeat) {
         event.preventDefault();
-        void routeNavigate({ to: paths.home, viewTransition });
+        void routeNavigate({ to: paths.home });
       }
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [clipboard, connectionError, page, routeNavigate, viewTransition]);
+  }, [clipboard, connectionError, page, routeNavigate]);
   const active = clipboard ? 'home' : page;
   return (
-    <MotionConfig reducedMotion={appearance.reducedMotion ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={viewTransition ? 'never' : 'always'}>
       <div className="app-shell">
         <header className="topbar">
           <div className="identity">

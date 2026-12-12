@@ -220,7 +220,7 @@
   }
 }
 @supports not (view-transition-name: sheet) {
-  .page-content > * {
+  .app-main:not(.app-main--clipboard) .page-content > * {
     animation: workspace-in 0.24s ease-out;
   }
 }

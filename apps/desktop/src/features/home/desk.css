@@ -1,14 +1,14 @@
 .companion {
   position: absolute;
-  right: 5%;
+  right: calc(5% + (52% - 150px) * var(--crossing, 0));
   bottom: -6px;
   width: clamp(110px, 19vh, 168px);
   aspect-ratio: 1.07;
   z-index: 2;
-  view-transition-name: companion;
 }
-.app-main--history .companion {
-  right: calc(57% - 150px);
+.companion .mascot__canvas canvas,
+.companion .mascot__poster {
+  transform: translateY(calc(-16% * var(--lift, 0)));
 }
 .perch {
   display: block;
@@ -32,7 +32,8 @@
   width: 78%;
   height: 8%;
   background: radial-gradient(ellipse, #10172138, transparent 67%);
-  opacity: var(--ground, 0.9);
+  opacity: calc(var(--ground, 0.9) * (1 - 0.77 * var(--lift, 0)));
+  transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
   z-index: -1;
 }
 .companion .mascot__poster {
@@ -322,8 +323,10 @@
 .companion {
   transition: translate 0.4s cubic-bezier(0.2, 0.75, 0.2, 1);
 }
-.main-inner:has(.target-tray) .companion {
-  translate: -72px 0;
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .main-inner:has(.target-tray) .companion {
+    translate: -72px 0;
+  }
 }
 @media (max-height: 660px) {
   .clipboard-card .clipboard-sheet {

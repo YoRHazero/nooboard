@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { companionPose, duration } from './companionPose';
+import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
 
 export async function createCompanion(
   host: HTMLElement,
   done: (serial: number) => void,
   signal: AbortSignal,
+  flight?: { readonly current: Flight },
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
   if (!response.ok) throw new Error('Companion unavailable');
@@ -27,6 +29,7 @@ export async function createCompanion(
     body = parts('Balance'),
     curl = parts('Curl');
   const joints = scene.getObjectsByProperty('type', 'Object3D');
+  const feet = joints.filter((j) => j.name.startsWith('Foot'));
   const wings = joints.filter((j) => j.name.startsWith('Wing_joint'));
   const eyes = joints.filter((j) => j.name.startsWith('Blink'));
   if (!root || !body || !curl || wings.length !== 2 || eyes.length !== 2) {
@@ -80,21 +83,36 @@ export async function createCompanion(
   const resetGaze = () => {
     targetX = targetY = 0;
   };
+  let travelling = false;
   function draw() {
     const pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
-    const gaze = !reduced && (clip === 'idle' || clip === 'offline');
+    // The sleeping bird rides the sheet without flapping, even if pause arrives mid-flight.
+    const travel = flightPose(
+      !reduced && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
+    );
+    travelling = travel.weight > 0;
+    const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
     lookX += ((gaze ? targetX : 0) - lookX) * 0.23;
     lookY += ((gaze ? targetY : 0) - lookY) * 0.23;
     const { body, root, curl } = pivots;
-    root.position.y = pose.height;
-    root.rotation.y = -0.17 + pose.yaw + lookX * 0.34;
-    body.scale.set(base.x * (1 - pose.stretch * 0.48), base.y * (1 + pose.stretch), base.z);
-    body.position.y = center + 0.73 * pose.stretch;
-    body.rotation.set(pose.pitch + lookY * 0.14, 0, 0.075 + pose.tilt);
-    curl.rotation.z = pose.curl;
-    for (const wing of wings) wing.rotation.z = Math.sign(wing.position.x) * (0.04 + pose.wing);
+    // Overlay travel on the rig, keeping receipt timing and eye expressions independent.
+    const rest = 1 - travel.weight;
+    const stretch = pose.stretch * rest - 0.095 * travel.crouch + 0.035 * travel.lift;
+    root.position.y = pose.height * rest;
+    root.rotation.y = (-0.17 + pose.yaw + lookX * 0.34) * rest + 0.94 * travel.heading;
+    body.scale.set(base.x * (1 - stretch * 0.48), base.y * (1 + stretch), base.z);
+    body.position.y = center + 0.73 * stretch;
+    body.rotation.set(
+      (pose.pitch + lookY * 0.14) * rest + 0.12 * travel.crouch,
+      0,
+      (0.075 + pose.tilt) * rest - 0.14 * travel.heading,
+    );
+    curl.rotation.z = pose.curl * rest + travel.curl;
+    for (const wing of wings)
+      wing.rotation.z = Math.sign(wing.position.x) * (0.04 + pose.wing * rest + travel.wing);
+    for (const foot of feet) foot.rotation.x = 0.48 * travel.lift;
     for (const eye of eyes) eye.scale.y = 1.035 * pose.eyes;
-    host.style.setProperty('--ground', String(0.95 - pose.height * 2.4));
+    host.style.setProperty('--ground', String(0.95 - root.position.y * 2.4));
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -112,7 +130,11 @@ export async function createCompanion(
   function tick(now: number) {
     raf = 0;
     const delta = now - last;
-    if (delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 45)) {
+    if (
+      travelling ||
+      flight?.current.velocity ||
+      delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 45)
+    ) {
       elapsed += Math.min(0.08, delta / 1000);
       last = now;
       draw();

@@ -6,7 +6,8 @@ import { Dialog } from '../../shared/ui/Dialog';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { Mascot, type Gesture, type PlaybackState } from '../mascot';
 import { useMailbox } from '../mailbox';
-import { usePreferenceStore } from '../settings';
+import { useWorkspaceMotion } from '../settings';
+import { usePerchFlight } from './usePerchFlight';
 import { LocalPanel } from './LocalPanel';
 
 const ignoreLayout = () => {};
@@ -22,7 +23,8 @@ export function Companion({ history, onSettings }: { history: boolean; onSetting
       s.activities.find((a) => a.id === playing.activityId)?.contentKind ??
       (playing.active === 'receive_file' ? 'Files' : 'Text'),
   );
-  const reduce = usePreferenceStore((s) => s.appearance.reducedMotion);
+  const reduce = !useWorkspaceMotion();
+  const { host, flight } = usePerchFlight(history, reduce);
   const anchor = useRef<HTMLButtonElement>(null);
   const icon = useRef<HTMLSpanElement>(null);
   const notify = useCallback(
@@ -37,13 +39,10 @@ export function Companion({ history, onSettings }: { history: boolean; onSetting
     const token = icon.current;
     const clip = playing.active;
     const outgoing = clip === 'send';
-    if (
-      !token ||
-      (!outgoing && clip !== 'receive_text' && clip !== 'receive_file') ||
-      reduce ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
+    if (!token || (!outgoing && clip !== 'receive_text' && clip !== 'receive_file') || reduce)
       return;
+    // Stop an in-progress paper trail on navigation instead of replaying it on the next sheet.
+    if (flight.current.phase !== Number(history) || flight.current.velocity !== 0) return;
     const nav = document.querySelector('[data-workspace="transfers"]')?.getBoundingClientRect();
     const sheet = document
       .querySelector('.clipboard-card, .history-detail')
@@ -68,11 +67,11 @@ export function Companion({ history, onSettings }: { history: boolean; onSetting
       easing: 'cubic-bezier(.35,0,.25,1)',
     });
     return () => animation.cancel();
-  }, [playing, reduce, history]);
+  }, [playing, reduce, history, flight]);
   const react = (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion }));
   return (
     <>
-      <div className="companion">
+      <div ref={host} className="companion">
         <button
           ref={anchor}
           className="perch"
@@ -82,9 +81,17 @@ export function Companion({ history, onSettings }: { history: boolean; onSetting
             react('hop');
             setOpen(true);
           }}
-          onPointerEnter={() => react('curious')}
+          onPointerEnter={() => {
+            if (!flight.current.velocity) react('curious');
+          }}
         >
-          <Mascot companion onLayout={ignoreLayout} onPlayback={notify} interaction={interaction} />
+          <Mascot
+            companion
+            flight={flight}
+            onLayout={ignoreLayout}
+            onPlayback={notify}
+            interaction={interaction}
+          />
         </button>
         {createPortal(
           <span className="parcel" aria-hidden="true" ref={icon}>
