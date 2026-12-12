@@ -177,6 +177,8 @@ pub(crate) fn assemble(
 fn transfer_failure(error: nooboard_network::ErrorKind) -> TransferFailure {
     use nooboard_network::ErrorKind;
     match error {
+        ErrorKind::Directory => TransferFailure::Directory,
+        ErrorKind::FileIo => TransferFailure::Io,
         ErrorKind::TooLarge => TransferFailure::TooLarge,
         ErrorKind::SourceChanged => TransferFailure::SourceChanged,
         ErrorKind::Integrity => TransferFailure::Integrity,

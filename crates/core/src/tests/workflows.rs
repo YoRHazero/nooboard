@@ -431,3 +431,48 @@ async fn history_disabled_and_cleared_during_write() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn receive_directory_failure_labels() {
+    bounded(async {
+        let (a, b) = (Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        pair(&aa, &ab).await;
+        let directory = tempfile::tempdir().unwrap();
+        ab.set_settings(Settings {
+            receive_directory: Some(directory.path().join("missing").join("inbox")),
+            ..ab.status().settings
+        })
+        .await
+        .unwrap();
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), b"example file").unwrap();
+        aa.send_files(vec![source.path().into()]).await.unwrap();
+        for app in [&aa, &ab] {
+            wait(app, |s| {
+                s.content_transfers
+                    .iter()
+                    .any(|r| r.stage == ContentStage::Failed)
+            })
+            .await;
+            assert!(app.status().peers[0].online);
+        }
+        let sender = aa.snapshot().content_transfers[0].error;
+        let receiver = ab.snapshot().content_transfers[0].error;
+        assert_eq!(sender, Some(TransferFailure::Directory));
+        assert_eq!(receiver, Some(TransferFailure::Directory));
+        aa.send_files(vec![directory.path().join("missing-file")])
+            .await
+            .unwrap();
+        wait(&aa, |s| {
+            s.content_transfers
+                .iter()
+                .any(|r| r.error == Some(TransferFailure::Io))
+        })
+        .await;
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+    })
+    .await;
+}

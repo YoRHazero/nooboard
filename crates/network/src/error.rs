@@ -13,6 +13,8 @@ pub enum ErrorKind {
     Protocol,
     Unavailable,
     PairingBind,
+    Directory,
+    FileIo,
     Timeout,
     Cancelled,
     TooLarge,
@@ -53,6 +55,10 @@ impl From<Failure> for Error {
 pub(crate) enum Failure {
     #[error("cannot bind the pairing listener")]
     PairingBind(#[source] std::io::Error),
+    #[error("receive directory unavailable")]
+    Directory,
+    #[error("file I/O failed")]
+    FileIo,
     #[error("network I/O failed")]
     Io(#[from] std::io::Error),
     #[error("TLS configuration failed")]
@@ -92,6 +98,8 @@ impl Failure {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::PairingBind(_) => ErrorKind::PairingBind,
+            Self::Directory => ErrorKind::Directory,
+            Self::FileIo => ErrorKind::FileIo,
             Self::Io(_) | Self::Disconnected => ErrorKind::Unavailable,
             Self::Tls(_) | Self::Identity => ErrorKind::Identity,
             Self::Unpaired => ErrorKind::Unpaired,

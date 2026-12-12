@@ -153,7 +153,9 @@ impl Runtime {
                         )
                     });
                 }
-                (Err(error), _) => self.finish_row(&key, TransferStage::Failed, Some(error.kind())),
+                (Err(error), _) => {
+                    self.finish_row(&key, TransferStage::Failed, Some(transfer_error(error)))
+                }
                 _ => self.finish_row(&key, TransferStage::Failed, Some(ErrorKind::Unavailable)),
             }
         }

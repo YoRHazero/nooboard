@@ -33,13 +33,14 @@ impl IncomingBatch {
         match fs::create_dir(root) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
+            Err(_) => return Err(Error::Directory),
         }
-        let root = root.canonicalize()?;
+        let root = root.canonicalize().map_err(|_| Error::Directory)?;
         if !root.is_dir() {
-            return Err(Error::InvalidArgument("receive directory"));
+            return Err(Error::Directory);
         }
-        let (directory, lease) = staging(&root, ".nooboard-receive-")?;
+        let (directory, lease) =
+            staging(&root, ".nooboard-receive-").map_err(|_| Error::Directory)?;
         let mut used = HashSet::new();
         for spec in &mut specs {
             let base = safe_name(&spec.name);

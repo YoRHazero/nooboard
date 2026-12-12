@@ -181,7 +181,7 @@ impl Context {
             key: self.key.clone(),
             generation: self.generation,
             stage,
-            error: error.map(|e| e.kind()),
+            error: error.as_ref().map(transfer_error),
             done,
             total,
             paths: vec![],
@@ -349,6 +349,15 @@ impl Runtime {
     }
 }
 
+// Workers use the outbox for transport. Raw I/O failures here are from
+// staging, reading or publishing files, not connection failures.
+fn transfer_error(error: &Failure) -> ErrorKind {
+    match error {
+        Failure::Io(_) => ErrorKind::FileIo,
+        _ => error.kind(),
+    }
+}
+
 pub(super) fn receipt(id: &TransferId, stage: TransferStage, error: Option<ErrorKind>) -> Message {
     let result = match stage {
         TransferStage::Applied => ContentResult::Applied,
@@ -358,6 +367,11 @@ pub(super) fn receipt(id: &TransferId, stage: TransferStage, error: Option<Error
         _ => ContentResult::Failed,
     };
     let error = error.map(|e| match e {
+        ErrorKind::Directory => WireError::Directory,
+        ErrorKind::FileIo => WireError::Io,
+        ErrorKind::Unavailable | ErrorKind::Stopped => WireError::Offline,
+        ErrorKind::InvalidInput => WireError::Unsupported,
+        ErrorKind::SourceChanged => WireError::SourceChanged,
         ErrorKind::Timeout => WireError::Timeout,
         ErrorKind::Cancelled => WireError::Cancelled,
         ErrorKind::TooLarge => WireError::TooLarge,
@@ -374,6 +388,9 @@ pub(super) fn receipt(id: &TransferId, stage: TransferStage, error: Option<Error
 }
 pub(super) fn from_wire_error(error: WireError) -> Failure {
     match error {
+        WireError::Directory => Failure::Directory,
+        WireError::Io => Failure::FileIo,
+        WireError::Unsupported => Failure::InvalidArgument("unsupported transfer"),
         WireError::Timeout => Failure::Timeout,
         WireError::Cancelled => Failure::Cancelled,
         WireError::TooLarge => Failure::TooLarge,
