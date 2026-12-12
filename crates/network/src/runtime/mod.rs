@@ -51,7 +51,6 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
         public.device_name.clone(),
         pairing.address,
         connections.address,
-        options.discovery,
         options.queue_capacity,
         stopped.clone(),
     );
@@ -96,7 +95,7 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
         let mut tasks = JoinSet::new();
         tasks.spawn(connections_runtime.run());
         tasks.spawn(pairing_runtime.run());
-        tasks.spawn(discovery_runtime.run());
+        tasks.spawn(discovery_runtime.run(options.discovery));
         tasks.spawn(transfer_runtime.run());
         let mut failure = None;
         loop {

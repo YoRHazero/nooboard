@@ -25,7 +25,6 @@ pub(crate) struct Handle {
 pub(crate) struct Runtime {
     driver: Option<Discovery>,
     create_driver: fn(String) -> std::result::Result<Discovery, String>,
-    start_enabled: bool,
     own_id: String,
     name: String,
     pairing: SocketAddr,
@@ -41,7 +40,6 @@ impl Runtime {
         name: String,
         pairing: SocketAddr,
         sync: SocketAddr,
-        enabled: bool,
         capacity: usize,
         stop: watch::Receiver<bool>,
     ) -> (Self, Handle) {
@@ -50,7 +48,6 @@ impl Runtime {
         let (_, observed) = watch::channel(vec![]);
         let runtime = Self {
             create_driver: Discovery::new,
-            start_enabled: enabled,
             driver: None,
             own_id,
             name,
@@ -99,10 +96,10 @@ impl Runtime {
         };
         self.status.publish(devices);
     }
-    pub async fn run(mut self) -> Result<()> {
+    pub async fn run(mut self, start_enabled: bool) -> Result<()> {
         // Discovery is optional. Keep serving address queries, disable and explicit
         // retries even when daemon creation or registration failed at startup.
-        if self.start_enabled {
+        if start_enabled {
             let _ = self.enable();
         }
         loop {
@@ -159,17 +156,10 @@ mod tests {
     async fn unavailable_mdns_does_not_stop_the_worker_or_block_retries() {
         let (stop, stopped) = watch::channel(false);
         let address = "127.0.0.1:24817".parse().unwrap();
-        let (mut runtime, handle) = Runtime::new(
-            "a".repeat(64),
-            "test".into(),
-            address,
-            address,
-            true,
-            4,
-            stopped,
-        );
+        let (mut runtime, handle) =
+            Runtime::new("a".repeat(64), "test".into(), address, address, 4, stopped);
         runtime.create_driver = |_| Err("unavailable".into());
-        let task = tokio::spawn(runtime.run());
+        let task = tokio::spawn(runtime.run(true));
         for enabled in [true, false, true] {
             let (reply, received) = oneshot::channel();
             handle
