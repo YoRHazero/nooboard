@@ -28,6 +28,20 @@ impl Manager {
                         "file transfer requires nonempty items with absolute local paths",
                     ));
                 }
+                // Overwrite permits replacing an existing file, never another source
+                // of this batch. Check before creating a worker or touching any target.
+                let unique = match &request.operation {
+                    FileOperationSpec::Upload { .. } => {
+                        unique_targets(items.iter().map(|item| &item.remote_path))
+                    }
+                    _ => unique_targets(items.iter().map(|item| &item.local_path)),
+                };
+                if !unique {
+                    return Err(TerminalError::new(
+                        TerminalErrorKind::Conflict,
+                        "multiple selected items have the same destination",
+                    ));
+                }
             }
             FileOperationSpec::Delete { paths } => {
                 if paths.is_empty() {
@@ -187,4 +201,9 @@ impl Manager {
             }
         });
     }
+}
+
+fn unique_targets<T: Eq + std::hash::Hash>(mut items: impl Iterator<Item = T>) -> bool {
+    let mut destinations = std::collections::HashSet::new();
+    items.all(|item| destinations.insert(item))
 }

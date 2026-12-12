@@ -117,6 +117,7 @@
   "overwrite": "Overwrite",
   "deleteFilesQuestion": "Permanently delete {{count}} selected items?",
   "emptyDirectory": "Empty folder",
+  "fileSummary": "{{completed}} completed, {{skipped}} skipped",
   "fileProgress": "{{completed}} / {{total}} items · {{bytes}} bytes",
   "options": "Runtime options",
   "gracefulStopMs": "Graceful stop timeout (ms)",

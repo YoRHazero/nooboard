@@ -503,3 +503,37 @@ async fn cancelling_upload_preserves_existing_target_and_cleans_owned_temporary_
     ));
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn conflicting_batch_targets_fail_before_writing_even_with_overwrite() {
+    let server = Server::start(Settings::default()).await;
+    let (mut service, client, auth) = service(&server, false);
+    let id = terminal(&client, server.target(auth)).await;
+    let local = tempfile::tempdir().unwrap();
+    for policy in [
+        FileConflictPolicy::Overwrite,
+        FileConflictPolicy::Skip,
+        FileConflictPolicy::Fail,
+    ] {
+        let items = ["/one/report.txt", "/two/report.txt"]
+            .into_iter()
+            .map(|remote| FileTransferItem {
+                local_path: local.path().join("report.txt"),
+                remote_path: RemotePath::new(remote).unwrap(),
+            })
+            .collect();
+        let err = client
+            .start_file_operation(StartFileOperationRequest {
+                terminal_run_id: id,
+                operation: FileOperationSpec::Download {
+                    items,
+                    conflict_policy: policy,
+                },
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, TerminalErrorKind::Conflict);
+        assert_eq!(std::fs::read_dir(local.path()).unwrap().count(), 0);
+    }
+    service.shutdown().await.unwrap();
+}

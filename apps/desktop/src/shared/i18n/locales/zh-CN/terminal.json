@@ -117,6 +117,7 @@
   "overwrite": "覆盖",
   "deleteFilesQuestion": "永久删除所选的 {{count}} 个项目？",
   "emptyDirectory": "空目录",
+  "fileSummary": "完成 {{completed}} 项，跳过 {{skipped}} 项",
   "fileProgress": "{{completed}} / {{total}} 项 · {{bytes}} 字节",
   "options": "运行参数",
   "gracefulStopMs": "正常停止超时（毫秒）",

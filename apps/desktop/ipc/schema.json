@@ -3348,6 +3348,12 @@
             "type": "string"
           }
         },
+        "completed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "error": {
           "type": [
             "string",
@@ -3365,6 +3371,12 @@
         },
         "result": {
           "type": "string"
+        },
+        "skipped": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

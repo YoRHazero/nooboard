@@ -277,6 +277,8 @@ pub struct TerminalEnded {
     pub result: String,
     pub error: Option<String>,
     pub cleanup: Vec<String>,
+    pub completed: Option<String>,
+    pub skipped: Option<String>,
 }
 #[derive(Clone, Serialize, JsonSchema)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]

@@ -313,11 +313,13 @@ export type TerminalDirectory = { entries: Array<TerminalDirectoryEntry>; path: 
 export type TerminalDirectoryEntry = { kind: string; name: string; size?: string | null };
 export type TerminalEnded = {
   cleanup: Array<string>;
+  completed?: string | null;
   error?: string | null;
   id: string;
   kind: string;
   name: string;
   result: string;
+  skipped?: string | null;
 };
 export type TerminalFileRun = {
   bytes: string;

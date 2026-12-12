@@ -66,6 +66,9 @@ export function TerminalNotices() {
             : t('terminal:instanceEnded', { name: event.name });
         const id = event.kind === 'file' ? `file:${event.id}` : `ended:${event.kind}:${event.id}`;
         const description = [
+          event.kind === 'file' && event.completed != null && event.skipped != null
+            ? t('terminal:fileSummary', { completed: event.completed, skipped: event.skipped })
+            : null,
           event.error,
           event.cleanup.length ? `${t('terminal:cleanup')}: ${event.cleanup.join(', ')}` : null,
         ]

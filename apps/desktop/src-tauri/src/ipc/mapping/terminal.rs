@@ -382,6 +382,13 @@ pub fn directory(value: core::RemoteDirectoryListing) -> TerminalDirectory {
     }
 }
 pub fn ended(event: core::TerminalEvent) -> TerminalEnded {
+    let (completed, skipped) = match &event {
+        core::TerminalEvent::FileOperationEnded { run } => (
+            Some(run.progress.completed_entries.to_string()),
+            Some(run.progress.skipped_entries.to_string()),
+        ),
+        _ => (None, None),
+    };
     let (kind, id, name, result, error, cleanup) = match event {
         core::TerminalEvent::TerminalEnded { run } => {
             let (result, error) = match run.state {
@@ -486,6 +493,8 @@ pub fn ended(event: core::TerminalEvent) -> TerminalEnded {
         id,
         name,
         result: result.into(),
+        completed,
+        skipped,
         error,
         cleanup,
     }
