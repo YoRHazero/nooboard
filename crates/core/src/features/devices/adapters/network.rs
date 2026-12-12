@@ -31,6 +31,9 @@ impl NetworkPort for NetworkAdapter {
     fn start_pairing(&self, addresses: Vec<std::net::SocketAddr>) -> PortFuture<'_, PairingId> {
         Box::pin(async move { self.0.start_pairing(addresses).await.map_err(Into::into) })
     }
+    fn pairing_active(&self, id: PairingId) -> PortFuture<'_, bool> {
+        Box::pin(async move { self.0.pairing_active(id).await.map_err(Into::into) })
+    }
     fn accept_pairing(&self, id: PairingId) -> PortFuture<'_, ()> {
         Box::pin(async move { self.0.accept_pairing(id).await.map_err(Into::into) })
     }

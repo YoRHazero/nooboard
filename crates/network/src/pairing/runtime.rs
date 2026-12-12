@@ -9,10 +9,17 @@ use crate::{
     publish::Publish,
     random::new_session_id,
 };
-use std::{collections::BTreeMap, net::SocketAddr};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    net::SocketAddr,
+};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub(crate) enum Request {
+    Active {
+        id: PairingId,
+        reply: oneshot::Sender<Result<bool>>,
+    },
     Start {
         addresses: Vec<SocketAddr>,
         reply: oneshot::Sender<Result<PairingId>>,
@@ -76,6 +83,7 @@ pub(crate) struct Runtime {
     stop: watch::Receiver<bool>,
     connections: mpsc::Sender<connections::runtime::Request>,
     sessions: BTreeMap<PairingId, Pairing>,
+    retired: VecDeque<PairingId>,
 }
 impl Runtime {
     pub async fn bind(
@@ -101,6 +109,7 @@ impl Runtime {
                 stop,
                 connections,
                 sessions: BTreeMap::new(),
+                retired: VecDeque::new(),
             },
             Handle {
                 requests: sender,
@@ -149,17 +158,24 @@ impl Runtime {
             Stage::Completed
         };
         session.status.error = error;
+        self.retired.push_back(id.clone());
         while self.sessions.len() > 32 {
-            let Some((old, _)) = self.sessions.iter().find(|(_, s)| s.control.is_none()) else {
+            let Some(old) = self.retired.pop_front() else {
                 break;
             };
-            let old = old.clone();
             self.sessions.remove(&old);
         }
         Ok(())
     }
     async fn request(&mut self, request: Request) {
         match request {
+            Request::Active { id, reply } => {
+                let _ = reply.send(Ok(self
+                    .sessions
+                    .get(&id)
+                    .is_some_and(|session| session.control.is_some())));
+                return;
+            }
             Request::Start { addresses, reply } => {
                 if reply.is_closed() {
                     return;
@@ -478,6 +494,63 @@ mod tests {
                 .count(),
             7
         );
+        runtime.endpoint.shutdown().await.unwrap();
+    }
+    #[tokio::test]
+    async fn completion_order_and_active_state_are_independent_of_random_ids() {
+        let contact = Contact {
+            device_name: "peer".into(),
+            certificate: crate::test_identity::generate().certificate().to_vec(),
+            sync_port: 24816,
+        };
+        let address = "127.0.0.1:0".parse().unwrap();
+        let (_stop, stopped) = watch::channel(false);
+        let (inbox, _events) = mpsc::channel(64);
+        let (connections, _holds) = mpsc::channel(64);
+        let (mut runtime, handle) =
+            Runtime::bind(address, contact.clone(), 1, inbox, stopped, connections)
+                .await
+                .unwrap();
+        let offer = |n| {
+            let (control, _, cancelled) = super::super::control();
+            (
+                Event::Offered {
+                    id: PairingId(format!("{n:032x}")),
+                    peer: contact.clone(),
+                    control,
+                    incoming: true,
+                },
+                cancelled,
+            )
+        };
+
+        for n in (1..=32).chain([0]) {
+            runtime.event(offer(n).0).await;
+            runtime
+                .event(Event::Completed {
+                    id: PairingId(format!("{n:032x}")),
+                })
+                .await;
+        }
+        let fresh = PairingId(format!("{:032x}", 0));
+        let visible = handle.status.borrow().iter().any(|s| s.id == fresh);
+        assert!(visible);
+        let oldest = PairingId(format!("{:032x}", 1));
+        assert!(!handle.status.borrow().iter().any(|s| s.id == oldest));
+        for id in [fresh, oldest] {
+            let (reply, result) = oneshot::channel();
+            runtime.request(Request::Active { id, reply }).await;
+            assert!(!result.await.unwrap().unwrap());
+        }
+        runtime.event(offer(33).0).await;
+        let (reply, result) = oneshot::channel();
+        runtime
+            .request(Request::Active {
+                id: PairingId(format!("{:032x}", 33)),
+                reply,
+            })
+            .await;
+        assert!(result.await.unwrap().unwrap());
         runtime.endpoint.shutdown().await.unwrap();
     }
 }

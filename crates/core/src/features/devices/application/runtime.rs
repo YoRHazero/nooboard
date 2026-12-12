@@ -52,9 +52,6 @@ pub(crate) struct Runtime {
     network: std::sync::Arc<dyn crate::features::devices::ports::network::NetworkPort>,
     config: std::sync::Arc<dyn ConfigurationPort>,
     selected: Option<PairingId>,
-    /// Whether the selected pairing had ended when the network last reported it; the
-    /// network may later drop the record, and this keeps the outcome.
-    selected_terminal: bool,
     expected: Option<String>,
     failure: Option<crate::PairingFailure>,
     expires_at_ms: i64,
@@ -96,7 +93,6 @@ pub(crate) fn create(
             network,
             config,
             selected: None,
-            selected_terminal: false,
             expected: None,
             failure: None,
             expires_at_ms: 0,
@@ -142,7 +138,6 @@ impl Runtime {
                 },
                 changed = status.changed() => {
                     if changed.is_err() { return Err(Error::Stopped); }
-                    self.observe_selected();
                     if let Err(error) = self.refresh_peer_names().await { self.fault(&error); }
                     self.publish();
                 },
@@ -170,41 +165,22 @@ impl Runtime {
     }
     fn select_pairing(&mut self, id: PairingId, expected: Option<String>) {
         self.selected = Some(id);
-        self.selected_terminal = false;
         self.expected = expected;
         self.failure = None;
         self.expires_at_ms = crate::clock::now_ms() + 120_000;
     }
     fn selected(&self, id: &str) -> Result<PairingId> {
-        self.network
-            .status()
-            .pairings
-            .into_iter()
-            .find(|p| p.id.as_str() == id)
-            .map(|p| p.id)
+        self.selected
+            .as_ref()
+            .filter(|selected| selected.as_str() == id)
+            .cloned()
             .ok_or(Error::NotFound)
     }
-    /// Records how the selected pairing ended, as the network reports it.
-    fn observe_selected(&mut self) {
-        if let Some(pairing) = self.selected.as_ref().and_then(|id| {
-            self.network
-                .status()
-                .pairings
-                .into_iter()
-                .find(|p| &p.id == id)
-        }) {
-            self.selected_terminal = pairing_ended(pairing.stage);
+    async fn active(&self) -> Result<bool> {
+        match self.selected.clone() {
+            Some(id) => self.network.pairing_active(id).await,
+            None => Ok(false),
         }
-    }
-    fn active(&self) -> bool {
-        self.selected.as_ref().is_some_and(|id| {
-            self.network
-                .status()
-                .pairings
-                .iter()
-                .find(|p| &p.id == id)
-                .map_or(!self.selected_terminal, |p| !pairing_ended(p.stage))
-        })
     }
     async fn reconcile(&mut self) -> Result<()> {
         let config = self.config.current();
@@ -341,13 +317,17 @@ impl Runtime {
     async fn event(&mut self, event: NetworkEvent) -> Result<()> {
         match event {
             NetworkEvent::PairingOffered { id, .. } => {
-                if self.active() {
+                if self.active().await? {
                     self.network.cancel_pairing(id).await?;
                 } else {
                     self.select_pairing(id, None);
                 }
             }
             NetworkEvent::PairingVerified { id, peer } => {
+                if self.selected.as_ref() != Some(&id) || !self.active().await? {
+                    let _ = self.network.complete_pairing(id, false).await;
+                    return Ok(());
+                }
                 let result = pairing::verified(
                     self.network.as_ref(),
                     self.config.as_ref(),
@@ -388,7 +368,7 @@ impl Runtime {
                 reply,
             } => {
                 let result = async {
-                    if self.active() {
+                    if self.active().await? {
                         return Err(Error::Busy);
                     }
                     if expected.as_ref().is_some_and(|id| {
@@ -427,19 +407,11 @@ impl Runtime {
             Request::Dismiss { id, reply } => {
                 let result = async {
                     let id = self.selected(&id)?;
-                    if self
-                        .network
-                        .status()
-                        .pairings
-                        .iter()
-                        .any(|p| p.id == id && !pairing_ended(p.stage))
-                    {
-                        self.network.cancel_pairing(id.clone()).await?;
+                    if self.active().await? {
+                        self.network.cancel_pairing(id).await?;
                     }
-                    if self.selected.as_ref() == Some(&id) {
-                        self.selected = None;
-                        self.failure = None;
-                    }
+                    self.selected = None;
+                    self.failure = None;
                     Ok(())
                 }
                 .await;

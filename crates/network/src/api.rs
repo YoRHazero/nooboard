@@ -177,6 +177,14 @@ impl Network {
         })
         .await
     }
+    /// Ask the pairing owner directly. Aggregate status may lag or evict old outcomes.
+    pub async fn pairing_active(&self, id: PairingId) -> Result<bool> {
+        self.request(&self.pairing, |reply| pairing::runtime::Request::Active {
+            id,
+            reply,
+        })
+        .await
+    }
     pub async fn accept_pairing(&self, id: PairingId) -> Result<()> {
         self.request(&self.pairing, |reply| pairing::runtime::Request::Accept {
             id,

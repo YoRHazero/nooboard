@@ -9,6 +9,7 @@ pub(crate) trait NetworkPort: Send + Sync {
     fn trust_peer(&self, peer: TrustedPeer) -> PortFuture<'_, ()>;
     fn revoke_peer(&self, peer: String) -> PortFuture<'_, ()>;
     fn start_pairing(&self, addresses: Vec<std::net::SocketAddr>) -> PortFuture<'_, PairingId>;
+    fn pairing_active(&self, id: PairingId) -> PortFuture<'_, bool>;
     fn accept_pairing(&self, id: PairingId) -> PortFuture<'_, ()>;
     fn cancel_pairing(&self, id: PairingId) -> PortFuture<'_, ()>;
     fn submit_pairing_code(&self, id: PairingId, code: String) -> PortFuture<'_, ()>;
