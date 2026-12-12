@@ -232,7 +232,7 @@ impl Runtime {
         &mut self,
     ) -> Result<crate::configuration::domain::model::Configuration> {
         let config = self.config.current();
-        let targets =
+        let mut targets =
             crate::features::clipboard::domain::policy::targets(&config, &self.network.status());
         let enabled_revision =
             |id: &String| config.automatic_revisions.get(id).copied().unwrap_or(0);
@@ -240,13 +240,10 @@ impl Runtime {
             targets.get(id) == Some(&baseline.window)
                 && baseline.enabled_revision == enabled_revision(id)
         });
-        let added = targets
-            .into_iter()
-            .filter(|(id, _)| !self.ready.contains_key(id))
-            .collect::<Vec<_>>();
-        if !added.is_empty() {
+        targets.retain(|id, _| !self.ready.contains_key(id));
+        if !targets.is_empty() {
             let baseline = self.clipboard.read().await?.revision;
-            for (id, window) in added {
+            for (id, window) in targets {
                 let enabled_revision = enabled_revision(&id);
                 self.ready.insert(
                     id,
