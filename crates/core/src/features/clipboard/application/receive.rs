@@ -86,6 +86,7 @@ impl Runtime {
                     Payload::Text(text) => Some(text.clone()),
                     _ => None,
                 };
+                let clear_generation = self.history.clear_generation();
                 let result = self.apply(payload, Some(peer.clone())).await;
                 if result.is_err() && text.is_none() {
                     self.view
@@ -102,9 +103,13 @@ impl Runtime {
                 result?;
                 if let Some(text) = text {
                     let summary = activity_summary(&text);
-                    if let Err(error) =
-                        self.history
-                            .record(text, Some(peer.clone()), &config.settings)
+                    if config.settings.history
+                        && let Err(error) = self.history.record(
+                            text,
+                            Some(peer.clone()),
+                            config.history_generation,
+                            clear_generation,
+                        )
                     {
                         self.fault(&error);
                     }

@@ -121,6 +121,9 @@ impl Runtime {
         next.automatic_revisions
             .retain(|id, _| next.peers.contains_key(id));
         let previous = self.state.borrow();
+        if previous.settings.history != next.settings.history {
+            next.history_generation = next.revision;
+        }
         for id in next.peers.keys() {
             if next.auto_send_enabled(id) && !previous.auto_send_enabled(id) {
                 next.automatic_revisions.insert(id.clone(), next.revision);

@@ -372,3 +372,62 @@ async fn remote_pause_window() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn history_disabled_and_cleared_during_write() {
+    bounded(async {
+        let (a, b) = (Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        pair(&aa, &ab).await;
+        for (disable, clear, enable) in [
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ] {
+            ab.set_settings(Settings {
+                history: true,
+                ..ab.status().settings
+            })
+            .await
+            .unwrap();
+            b.block.store(true, Ordering::SeqCst);
+            let text = format!("in-flight {disable} {clear}");
+            a.copy(Payload::Text(text.clone()));
+            let id = aa.send_current().await.unwrap();
+            b.entered.notified().await;
+            if disable {
+                ab.set_settings(Settings {
+                    history: false,
+                    ..ab.status().settings
+                })
+                .await
+                .unwrap();
+            }
+            if clear {
+                ab.clear_history().await.unwrap();
+            }
+            if enable {
+                ab.set_settings(Settings {
+                    history: true,
+                    ..ab.status().settings
+                })
+                .await
+                .unwrap();
+            }
+            b.release.notify_one();
+            delivered(&aa, &id, DeliveryState::Applied).await;
+            wait(&ab, |s| s.current.text.as_ref() == Some(&text)).await;
+            assert!(ab.history(String::new(), 20, 0).await.unwrap().is_empty());
+        }
+        b.copy(Payload::Text("new".into()));
+        wait(&ab, |s| s.current.text.as_deref() == Some("new")).await;
+        assert_eq!(
+            ab.history(String::new(), 20, 0).await.unwrap()[0].text,
+            "new"
+        );
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+    })
+    .await;
+}

@@ -5,6 +5,7 @@ impl Runtime {
         // A clipboard notification can win the select against a configuration or
         // connection notification. Establish every newly eligible destination's
         // baseline before applying the policy, regardless of notification order.
+        let clear_generation = self.history.clear_generation();
         let config = if allow_send {
             self.refresh_routes().await?
         } else {
@@ -29,7 +30,14 @@ impl Runtime {
                 None,
                 None,
             );
-            if let Err(e) = self.history.record(text.clone(), None, &config.settings) {
+            if config.settings.history
+                && let Err(e) = self.history.record(
+                    text.clone(),
+                    None,
+                    config.history_generation,
+                    clear_generation,
+                )
+            {
                 self.fault(&e);
             }
             if allow_send {

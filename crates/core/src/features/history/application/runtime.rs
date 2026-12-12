@@ -12,7 +12,8 @@ use tokio::sync::{mpsc, watch};
 pub(crate) enum Request {
     Record {
         entry: NewHistoryEntry,
-        retention: crate::contracts::storage::Retention,
+        history_generation: u64,
+        clear_generation: u64,
     },
     Query {
         contains: String,
@@ -44,11 +45,9 @@ impl Handle {
         &self,
         text: String,
         peer: Option<String>,
-        settings: &crate::Settings,
+        history_generation: u64,
+        clear_generation: u64,
     ) -> Result<()> {
-        if !settings.history {
-            return Ok(());
-        }
         let now = crate::clock::now_ms();
         self.requests
             .try_send(Request::Record {
@@ -57,7 +56,8 @@ impl Handle {
                     source: peer.map_or(HistorySource::Local, HistorySource::Remote),
                     copied_at_ms: now,
                 },
-                retention: policy::retention(settings, now),
+                history_generation,
+                clear_generation,
             })
             .map_err(|_| Error::Busy)
     }
@@ -97,13 +97,14 @@ impl Runtime {
         loop {
             tokio::select! {biased;
              _=stop.changed()=>break,
-             value=self.inbox.recv()=>match value{Some(value)=>self.handle(value,storage.as_ref()).await,None=>break},
+             value=self.inbox.recv()=>match value{Some(value)=>self.handle(value,storage.as_ref(),configuration.as_ref()).await,None=>break},
              _=tick.tick()=>{match storage.prune(policy::retention(&configuration.current().settings,crate::clock::now_ms())).await{Ok(n)=>{if n>0{self.changed();}},Err(e)=>self.fault(e.to_string())}}
             }
         }
         self.inbox.close();
         while let Some(value) = self.inbox.recv().await {
-            self.handle(value, storage.as_ref()).await;
+            self.handle(value, storage.as_ref(), configuration.as_ref())
+                .await;
         }
         Ok(())
     }
@@ -123,9 +124,23 @@ impl Runtime {
         &self,
         value: Request,
         storage: &dyn crate::features::history::ports::storage::HistoryStore,
+        configuration: &dyn ConfigurationPort,
     ) {
         match value {
-            Request::Record { entry, retention } => {
+            Request::Record {
+                entry,
+                history_generation,
+                clear_generation,
+            } => {
+                // Serializing this check with Clear closes the check-then-enqueue race.
+                let config = configuration.current();
+                if !config.settings.history
+                    || config.history_generation != history_generation
+                    || self.state.borrow().clear_generation != clear_generation
+                {
+                    return;
+                }
+                let retention = policy::retention(&config.settings, entry.copied_at_ms);
                 match storage.record(RecordHistory { entry, retention }).await {
                     Ok(_) => self.changed(),
                     Err(e) => self.fault(e.to_string()),
@@ -176,7 +191,12 @@ impl Runtime {
                 let _ = reply.send(result);
             }
             Request::Clear { reply } => {
-                let result = storage.clear().await.map(|_| self.changed());
+                let result = storage.clear().await.map(|_| {
+                    self.state.send_modify(|state| {
+                        state.revision += 1;
+                        state.clear_generation = state.revision;
+                    })
+                });
                 let _ = reply.send(result);
             }
         }
