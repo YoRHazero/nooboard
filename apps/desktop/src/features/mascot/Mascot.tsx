@@ -10,12 +10,19 @@ import { posterTargets } from './poster';
 import type { Gesture } from './motions';
 import { previewMotions, type PreviewMotion } from './motionPreview';
 
+type Stage = Pick<
+  BirdScene,
+  'play' | 'sleep' | 'wake' | 'theme' | 'setReduced' | 'dispose' | 'seekPreview'
+>;
+
 export function Mascot({
   onLayout,
+  companion = false,
   onPlayback,
   motionPreview = false,
   interaction,
 }: {
+  companion?: boolean;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
   motionPreview?: boolean;
@@ -24,7 +31,7 @@ export function Mascot({
   const { t } = useI18n();
   const appearance = usePreferenceStore((state) => state.appearance);
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<BirdScene | null>(null);
+  const scene = useRef<Stage | null>(null);
   const controller = useRef<Playback | null>(null);
   const [performing, setPerforming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -44,23 +51,28 @@ export function Mascot({
     });
     fallback.observe(host.current!);
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
-    void import('./scene')
-      .then((module) =>
-        module.createScene(
-          host.current!,
-          (serial) => control.finish(serial),
-          abort.signal,
-          onLayout,
-          motionPreview
-            ? {
-                changed: (name) => {
-                  setMotion(name);
-                  setProgress(0);
-                },
-              }
-            : undefined,
-        ),
-      )
+    const finish = (serial: number) => control.finish(serial);
+    const load = companion
+      ? import('./companionScene').then((m) =>
+          m.createCompanion(host.current!, finish, abort.signal),
+        )
+      : import('./scene').then((module) =>
+          module.createScene(
+            host.current!,
+            finish,
+            abort.signal,
+            onLayout,
+            motionPreview
+              ? {
+                  changed: (name) => {
+                    setMotion(name);
+                    setProgress(0);
+                  },
+                }
+              : undefined,
+          ),
+        );
+    void load
       .then((stage) => {
         if (abort.signal.aborted) {
           stage.dispose();
@@ -140,7 +152,7 @@ export function Mascot({
       scene.current = null;
       controller.current = null;
     };
-  }, [onLayout, onPlayback, motionPreview]);
+  }, [companion, onLayout, onPlayback, motionPreview]);
   useEffect(() => {
     if (
       interaction &&
@@ -164,8 +176,9 @@ export function Mascot({
       data-motion={motion}
       data-performing={motionPreview ? motion !== 'idle' : performing}
     >
-      <span className="sr-only">{t('home:stageDescription')}</span>
-      {!loaded && !motionPreview && (
+      {!companion && <span className="sr-only">{t('home:stageDescription')}</span>}
+      {companion && !loaded && <img className="mascot__poster" src="/mascot/icon.png" alt="" />}
+      {!companion && !loaded && !motionPreview && (
         <picture>
           {appearance.theme !== 'light' && (
             <source

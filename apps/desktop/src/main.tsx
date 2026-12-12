@@ -10,6 +10,7 @@ import './features/history/history.css';
 import './features/devices/devices.css';
 import './features/transfers/transfers.css';
 import './features/settings/settings.css';
+import './features/home/desk.css';
 void bootstrap(document.getElementById('root')!).then((dispose) => {
   if (import.meta.hot) import.meta.hot.dispose(dispose);
 });

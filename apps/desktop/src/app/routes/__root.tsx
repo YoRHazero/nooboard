@@ -7,8 +7,8 @@ export const Route = createRootRouteWithContext<AppRouterContext>()({
   notFoundComponent: NotFound,
 });
 function Root() {
-  const { footer } = Route.useRouteContext();
-  return <AppShell footer={footer} />;
+  const { footer, motionPreview } = Route.useRouteContext();
+  return <AppShell motionPreview={motionPreview} footer={footer} />;
 }
 function NotFound() {
   const { t } = useI18n();

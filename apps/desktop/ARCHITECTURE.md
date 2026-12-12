@@ -14,10 +14,10 @@ src/
     snapshot-projection.ts   协议转换、版本检查、活动提示和 Query 缓存更新
     query-client.ts          Query / mutation 默认配置
     routes/                  路由挂载与搜索参数
-    ui/AppShell.tsx           导航、全局反馈、认证与设备交互
+    ui/AppShell.tsx           顶部工作区导航、剪贴板与历史共享的肥啾、全局反馈、认证与设备交互
   pages/                     平铺的页面文件；只组装功能区域和布局
     TerminalPage.tsx          配置树、终端输出和远程文件区域
-    HomePage.tsx              首页概览和交互场景
+    HomePage.tsx              当前剪贴板、设备选择和最近活动
     DevicesPage.tsx           本机设备和设备列表
     HistoryPage.tsx / TransfersPage.tsx / SettingsPage.tsx
   features/                  按业务功能组织，不区分单页面/跨页面功能

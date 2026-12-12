@@ -1,4 +1,4 @@
-import { HomeOverview, HomeStage } from '../features/home';
+import { Desk, HomeOverview, HomeStage } from '../features/home';
 interface Props {
   onDevices(): void;
   onSettings(): void;
@@ -6,6 +6,7 @@ interface Props {
   motionPreview?: boolean;
 }
 export function HomePage(props: Props) {
+  if (!props.motionPreview) return <Desk {...props} />;
   return (
     <div className="home-page">
       <HomeOverview onDevices={props.onDevices} />

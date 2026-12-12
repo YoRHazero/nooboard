@@ -6,11 +6,17 @@ Asset-maintenance reference. For using the app, see the [user README](../../../.
 
 The approved Q bird illustration is preserved at `apps/desktop/assets/brand/q-bird.png`, with its image-generation prompt alongside it. It is based on the current cream-colored Blender bird. Run `npm run icons:generate` from `apps/desktop` to resize and encode this exact artwork using the installed Tauri CLI. The command updates the shared 256 px `public/mascot/icon.png` and the PNG, macOS ICNS and Windows ICO files in `src-tauri/icons`; it does not redraw or crop the character. Mobile outputs are discarded because this app targets desktops.
 
-The shared transparent icon appears in the startup screen, sidebar, device identity, discovery and pairing dialogs, clipboard panel, and browser favicon. Native window, installer, Dock/taskbar and tray icons use the corresponding bundle assets. macOS uses the icon's alpha silhouette as its menu-bar template; Windows retains the color artwork. Startup breathing stops for connection errors and respects both the operating system and application reduced-motion preferences. Theme and motion preferences apply before the first desktop snapshot, including the startup screen.
+The shared transparent icon appears in the startup screen, top bar, device identity, discovery and pairing dialogs, clipboard panel, and browser favicon. Native window, installer, Dock/taskbar and tray icons use the corresponding bundle assets. macOS uses the icon's alpha silhouette as its menu-bar template; Windows retains the color artwork. Startup breathing stops for connection errors and respects both the operating system and application reduced-motion preferences. Theme and motion preferences apply before the first desktop snapshot, including the startup screen.
 
-## 3D scene
+## Clipboard companion
 
-The default home stage loads the complete `bird-business-19.glb` scene, including the approved bird, board, mailbox and supported paper. It uses authoritative snapshot events through `ActivityCues → Playback → ClipPlayer → BirdScene`. Playback never changes clipboard contents or transfer outcomes.
+The clipboard and history share one transparent WebGL canvas. `companion.glb` contains the bird alone. Its editable Blender 5 source lives in [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF, apply modifiers, use Y up, and turn off animation and UV export. Keep the named Chick, Balance, Curl, Blink and Wing joint pivots. The GLTF loader normalizes spaces and dots in their names.
+
+`Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The document glyph moves between the sheet, bird and transfer navigation. Neither the glyph nor finishing an animation confirms delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
+
+## Legacy animation inspector
+
+The separate inspection scene loads `bird-business-19.glb` including the bird, board, mailbox and paper. The following animation notes and export instructions describe that older asset.
 
 Open `?mascot=business-19`, or choose **Inspect animations / 动画检查** in the browser footer, to inspect all twelve clips manually. The earlier `?mascot=motion-16` URL is an alias. The pose slider stops the selected clip at a chosen percentage; click its button to replay. **Live stage / 业务联动** returns to normal event-driven playback. This review mode does not emit business events.
 

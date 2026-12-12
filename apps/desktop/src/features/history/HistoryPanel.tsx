@@ -5,15 +5,16 @@ import { useCopyHistoryMutation } from './queries/useCopyHistoryMutation';
 import { useDeleteHistoryMutation } from './queries/useDeleteHistoryMutation';
 import { errorText } from '../../shared/i18n/errors';
 import { useI18n } from '../../shared/i18n/react';
-import { useState } from 'react';
-import { ArrowDownLeft, Check, Copy, FileText, History, Search, Trash2, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDownLeft, Copy, FileText, History, Search, Trash2, X } from 'lucide-react';
 import type { EntryId, HistoryQuery } from '../../shared/types';
 import { useHistoryQuery } from './queries/useHistoryQuery';
 import { Button, EmptyState, IconButton } from '../../shared/ui/controls';
 import { Dialog } from '../../shared/ui/Dialog';
 import { characterCount, clockTime, firstLine, fullTime } from '../../shared/ui/text';
 
-export function HistoryPanel() {
+export function HistoryPanel({ onCopied }: { onCopied(): void }) {
+  const panel = useRef<HTMLElement>(null);
   const deleteHistoryMutation = useDeleteHistoryMutation();
   const copyHistoryMutation = useCopyHistoryMutation();
   const clearHistoryMutation = useClearHistoryMutation();
@@ -30,15 +31,15 @@ export function HistoryPanel() {
   const [source, setSource] = useState<HistoryQuery['source']>('all');
   const [selected, setSelected] = useState<EntryId | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
   const { rows, hasMore, loading, error, more, retry } = useHistoryQuery(search, source);
   const item = rows.find((row) => row.id === selected) ?? rows[0];
   return (
-    <section className="history-page">
+    <section className="history-page" ref={panel}>
       <div className="history-toolbar">
         <label className="search-field">
           <Search size={17} />
           <input
+            autoFocus
             aria-label={t('history:searchLabel')}
             placeholder={t('history:searchPlaceholder')}
             value={search}
@@ -50,14 +51,13 @@ export function HistoryPanel() {
             </IconButton>
           )}
         </label>
-        <Button
-          variant="quiet"
+        <IconButton
+          label={t('history:clear')}
           disabled={!rows.length || loading}
           onClick={() => setConfirmClear(true)}
         >
           <Trash2 size={15} />
-          {t('history:clear')}
-        </Button>
+        </IconButton>
       </div>
       <div className="history-filter">
         <div className="text-tabs" aria-label={t('history:source')}>
@@ -110,11 +110,22 @@ export function HistoryPanel() {
             {rows.map((row) => (
               <button
                 key={row.id}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                  e.preventDefault();
+                  const next =
+                    e.key === 'ArrowUp'
+                      ? e.currentTarget.previousElementSibling
+                      : e.currentTarget.nextElementSibling;
+                  if (next instanceof HTMLButtonElement && next.classList.contains('history-row')) {
+                    next.focus();
+                    next.click();
+                  }
+                }}
                 className={`history-row ${item?.id === row.id ? 'is-selected' : ''}`}
                 aria-pressed={item?.id === row.id}
                 onClick={() => {
                   setSelected(row.id);
-                  setCopied(null);
                 }}
               >
                 <span className="history-row__icon">
@@ -150,7 +161,7 @@ export function HistoryPanel() {
                 </span>
                 <time>{fullTime(item.copiedAt)}</time>
               </div>
-              <pre>{item.text}</pre>
+              <pre key={item.id}>{item.text}</pre>
               <footer>
                 <span className="small muted">
                   {t('common:characters', { count: characterCount(item.text) })}
@@ -165,15 +176,16 @@ export function HistoryPanel() {
                   </IconButton>
                   <Button
                     variant="primary"
+                    disabled={copyHistoryMutation.isPending}
                     onClick={() =>
                       execute(async () => {
                         await copyHistoryMutation.mutateAsync([item.id]);
-                        setCopied(item.text);
+                        if (panel.current?.isConnected) onCopied();
                       })
                     }
                   >
-                    {copied === item.text ? <Check size={16} /> : <Copy size={16} />}
-                    {copied === item.text ? t('common:copied') : t('history:copyAgain')}
+                    <Copy size={16} />
+                    {t('history:copyAgain')}
                   </Button>
                 </div>
               </footer>

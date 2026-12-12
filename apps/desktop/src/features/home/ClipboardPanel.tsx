@@ -2,14 +2,22 @@ import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useSendCurrentMutation } from '../transfers/queries/useSendCurrentMutation';
 import { useI18n } from '../../shared/i18n/react';
-import { useState } from 'react';
-import { ArrowUpRight, ChevronDown, File, Image } from 'lucide-react';
-import { canSend, shortNoobId } from '../devices/index';
-import { Button } from '../../shared/ui/controls';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { usePreferenceStore } from '../settings';
+import { useRef, useState } from 'react';
+import { Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from 'lucide-react';
+import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
+import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
 import { TargetPicker } from '../transfers/index';
 
-export function ClipboardPanel() {
+export function ClipboardPanel({
+  inline = false,
+  onDevices,
+}: {
+  inline?: boolean;
+  onDevices?: () => void;
+}) {
   const sendCurrentMutation = useSendCurrentMutation();
 
   const { t } = useI18n();
@@ -20,10 +28,15 @@ export function ClipboardPanel() {
   const settings = useSnapshot((s) => s.settings);
   const { execute } = useActionFeedback([sendCurrentMutation]);
   const [choosing, setChoosing] = useState(false);
+  const [privateView, mask] = useState(false);
+  const systemReduced = useReducedMotion();
+  const reduced = usePreferenceStore((s) => s.appearance.reducedMotion) || systemReduced;
+  const picker = useRef<HTMLButtonElement>(null);
   const selected = peers.filter((p) => manualTargets.includes(p.noobId));
   const available = selected.filter(canSend).length;
   const image = current.kind === 'Image';
   const files = current.kind === 'Files';
+  const text = current.kind === 'Text' ? current.text : '';
   const source = peers.find((p) => p.noobId === current.sourceNoobId);
   const sourceLabel =
     current.source === 'local'
@@ -41,8 +54,9 @@ export function ClipboardPanel() {
           ? t('home:partialAvailable', { count: available })
           : null;
   return (
-    <>
-      <p className="stage-panel__meta">
+    <section className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
+      <div className="stage-panel__meta">
+        {inline && (image ? <Image size={17} /> : files ? <File size={17} /> : <Type size={17} />)}
         <span className="clipboard-source" title={sourceLabel}>
           {sourceLabel} · {clockTime(current.copiedAt)}
         </span>
@@ -51,59 +65,113 @@ export function ClipboardPanel() {
             ? t('transfers:image')
             : files
               ? t('transfers:fileList', { count: current.files?.length ?? 0 })
-              : t('common:characters', { count: characterCount(current.text) })}
+              : t('common:characters', { count: characterCount(text) })}
         </span>
-      </p>
-      {image ? (
-        <div className="clipboard-image">
-          {current.preview ? (
-            <img src={current.preview} alt={t('transfers:imagePreview')} />
-          ) : (
-            <Image size={38} strokeWidth={1} />
-          )}
-          <span>
-            {current.imageWidth && current.imageHeight
-              ? `${current.imageWidth} × ${current.imageHeight}`
-              : t('transfers:image')}
-          </span>
-        </div>
-      ) : files ? (
-        <ul className="clipboard-files" aria-label={t('transfers:files')}>
-          {current.files?.map((name, index) => (
-            <li key={index}>
-              <File size={17} />
-              <span>{name}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <pre className="clipboard-sheet" tabIndex={0} aria-label={t('home:clipboardText')}>
-          {current.text ||
-            (current.kind === 'Sensitive'
-              ? t('home:sensitive')
-              : current.kind === 'Unsupported'
-                ? t('home:unsupported')
-                : current.kind === 'TooLarge'
-                  ? t('home:tooLarge')
-                  : t('common:emptyClipboard'))}
-        </pre>
-      )}
+        {inline && (
+          <IconButton
+            label={privateView ? t('home:show') : t('home:hide')}
+            onClick={() => mask(!privateView)}
+          >
+            {privateView ? <EyeOff size={16} /> : <Eye size={16} />}
+          </IconButton>
+        )}
+      </div>
+      <div key={current.revision} className={`clip-preview ${text.length > 120 ? 'is-long' : ''}`}>
+        {privateView ? (
+          <button type="button" className="text-button unmask" onClick={() => mask(false)}>
+            <EyeOff size={17} />
+            {t('home:show')}
+          </button>
+        ) : image ? (
+          <div className="clipboard-image">
+            {current.preview ? (
+              <img src={current.preview} alt={t('transfers:imagePreview')} />
+            ) : (
+              <Image size={38} strokeWidth={1} />
+            )}
+            <span>
+              {current.imageWidth && current.imageHeight
+                ? `${current.imageWidth} × ${current.imageHeight}`
+                : t('transfers:image')}
+            </span>
+          </div>
+        ) : files ? (
+          <ul className="clipboard-files" aria-label={t('transfers:files')}>
+            {current.files?.map((name, index) => (
+              <li key={index}>
+                <File size={17} />
+                <span>{name}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <pre className="clipboard-sheet" tabIndex={0} aria-label={t('home:clipboardText')}>
+            {text ||
+              (current.kind === 'Sensitive'
+                ? t('home:sensitive')
+                : current.kind === 'Unsupported'
+                  ? t('home:unsupported')
+                  : current.kind === 'TooLarge'
+                    ? t('home:tooLarge')
+                    : t('common:emptyClipboard'))}
+          </pre>
+        )}
+      </div>
       <div className="clipboard-footer">
         <div className="stage-panel__actions">
-          <button
-            className="text-button clipboard-targets"
-            disabled={!peers.length}
-            onClick={() => setChoosing(true)}
-            aria-label={t('home:chooseTargets')}
-          >
-            {selected.length
-              ? t('home:sendTo', { count: selected.length })
-              : t('home:chooseDevices')}
-            <ChevronDown size={13} />
-          </button>
+          {!peers.length && onDevices ? (
+            <Button onClick={onDevices}>
+              <Plus size={16} />
+              {t('devices:add')}
+            </Button>
+          ) : (
+            <button
+              ref={picker}
+              className="text-button clipboard-targets"
+              disabled={!peers.length || choosing}
+              aria-expanded={choosing}
+              onClick={() => setChoosing(true)}
+              aria-label={[
+                t('home:chooseTargets'),
+                ...selected.map(
+                  (peer) => peer.deviceName + ' · ' + shortNoobId(peer.noobId, peers),
+                ),
+              ].join(' ')}
+            >
+              {inline && selected.length > 0 ? (
+                <span className="selected-peers">
+                  {selected.slice(0, 2).map((peer) => (
+                    <motion.span
+                      key={peer.noobId}
+                      className="target-chip"
+                      initial={reduced ? false : { y: 5 }}
+                      animate={{ y: 0 }}
+                      title={peer.deviceName + ' · ' + shortNoobId(peer.noobId, peers)}
+                    >
+                      <DeviceIcon size={16} platform={peer.platform} />
+                      <span className="target-name">{peer.deviceName}</span>
+                      <code>{shortNoobId(peer.noobId, peers)}</code>
+                    </motion.span>
+                  ))}
+                  {selected.length > 2 && <span>+{selected.length - 2}</span>}
+                </span>
+              ) : selected.length ? (
+                t('home:sendTo', { count: selected.length })
+              ) : (
+                t('home:chooseDevices')
+              )}
+              <ChevronDown size={13} />
+            </button>
+          )}
           <Button
             variant="primary"
-            disabled={!available || settings.paused || (!current.text && !image && !files)}
+            disabled={
+              choosing ||
+              sendCurrentMutation.isPending ||
+              !available ||
+              settings.paused ||
+              (!text && !image && !files)
+            }
             onClick={() =>
               execute(() =>
                 sendCurrentMutation.mutateAsync({
@@ -119,7 +187,7 @@ export function ClipboardPanel() {
               : files
                 ? t('transfers:sendFiles')
                 : t('home:sendText')}
-            <ArrowUpRight size={17} />
+            <Send size={16} />
           </Button>
         </div>
         {sendNotice && (
@@ -128,7 +196,25 @@ export function ClipboardPanel() {
           </p>
         )}
       </div>
-      {choosing && <TargetPicker onClose={() => setChoosing(false)} />}
-    </>
+      <AnimatePresence initial={false}>
+        {choosing && (
+          <motion.div
+            className="tray-frame"
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
+            transition={{ duration: reduced ? 0 : 0.24, ease: [0.2, 0.75, 0.2, 1] }}
+          >
+            <TargetPicker
+              inline={inline}
+              onClose={() => {
+                setChoosing(false);
+                requestAnimationFrame(() => picker.current?.focus({ preventScroll: true }));
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   Download,
@@ -32,6 +32,64 @@ import { RemoteFileTree, type FileAction } from './RemoteFileTree';
 import { basenameRemote, joinRemote, parentRemote, topLevelPaths } from './remote-path';
 import './remote-files.css';
 
+// The terminal's existing ResizeObserver fits the PTY to the remaining space.
+function FileDivider() {
+  const { t } = useI18n();
+  const handle = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(340);
+  const [limit, setLimit] = useState(510);
+  useEffect(() => {
+    const parent = handle.current?.closest<HTMLElement>('.terminal-workbench');
+    if (!parent) return;
+    const measure = new ResizeObserver(([entry]) =>
+      setLimit(Math.max(286, Math.min(580, Math.floor(entry.contentRect.width * 0.48)))),
+    );
+    measure.observe(parent);
+    return () => {
+      measure.disconnect();
+      parent.style.removeProperty('--file-width');
+      parent.removeAttribute('data-resizing');
+    };
+  }, []);
+  const width = Math.min(limit, size);
+  useEffect(() => {
+    handle.current
+      ?.closest<HTMLElement>('.terminal-workbench')
+      ?.style.setProperty('--file-width', width + 'px');
+  }, [width]);
+  return (
+    <div
+      ref={handle}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('terminal:resizeFiles')}
+      tabIndex={0}
+      aria-valuenow={width}
+      aria-valuemin={286}
+      aria-valuemax={limit}
+      className="file-divider"
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        setSize(Math.max(286, Math.min(limit, width + (e.key === 'ArrowLeft' ? 20 : -20))));
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.closest('.terminal-workbench')?.setAttribute('data-resizing', 'true');
+      }}
+      onLostPointerCapture={(e) =>
+        e.currentTarget.closest('.terminal-workbench')?.removeAttribute('data-resizing')
+      }
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const rect = e.currentTarget.closest('.terminal-workbench')?.getBoundingClientRect();
+        if (rect) setSize(Math.max(286, Math.min(limit, Math.round(rect.right - e.clientX))));
+      }}
+      onDoubleClick={() => setSize(340)}
+    />
+  );
+}
 export function RemoteFiles({
   id,
   name: targetName,
@@ -106,6 +164,7 @@ export function RemoteFiles({
     });
   return (
     <aside className="terminal-files" aria-label={t('terminal:files')}>
+      <FileDivider />
       <header>
         <div>
           <h2>{t('terminal:files')}</h2>

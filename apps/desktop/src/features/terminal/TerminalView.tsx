@@ -29,10 +29,10 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
         fontSize: 13,
         fontFamily: 'SFMono-Regular, Menlo, Consolas, monospace',
         theme: {
-          background: '#1e231f',
-          foreground: '#e3e7dc',
-          cursor: '#dc9b71',
-          selectionBackground: '#53664c',
+          background: '#19212b',
+          foreground: '#e2e9f2',
+          cursor: '#99cafa',
+          selectionBackground: '#364f68',
         },
       });
       const fit = new FitAddon();

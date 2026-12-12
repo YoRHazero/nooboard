@@ -1,3 +1,5 @@
+import { useWorkspaceMotion } from '../workspaceMotion';
+import { contentPending } from '../../shared/types';
 import { useConnection } from '../../shared/store';
 import { usePreferenceStore } from '../../features/settings/store';
 import { useFeedback } from '../../shared/store/index';
@@ -12,17 +14,17 @@ import { useI18n } from '../../shared/i18n/react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { MotionConfig, motion } from 'motion/react';
 import {
-  House,
+  Clipboard,
   TerminalSquare,
   History,
-  Laptop,
   Monitor,
   Pause,
   Play,
   Settings2,
   ArrowLeftRight,
 } from 'lucide-react';
-import { Button } from '../../shared/ui/controls';
+import { Companion } from '../../features/home';
+import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
 
@@ -39,25 +41,38 @@ const paths = {
 } as const;
 type Page = keyof typeof paths;
 
-export function AppShell({ footer }: { footer?: ReactNode }) {
+export function AppShell({
+  footer,
+  motionPreview,
+}: {
+  footer?: ReactNode;
+  motionPreview?: boolean;
+}) {
   const acknowledgeNavigationMutation = useAcknowledgeNavigationMutation();
   const updateSyncSettingsMutation = useUpdateSyncSettingsMutation();
   const reconnectMutation = useReconnectMutation();
 
   const { t } = useI18n();
   const pages = {
-    home: { title: t('common:home'), icon: House },
+    home: { title: t('home:clipboard'), icon: Clipboard },
     history: { title: t('common:history'), icon: History },
     transfers: { title: t('common:transfers'), icon: ArrowLeftRight },
     terminal: { title: t('terminal:title'), icon: TerminalSquare },
     devices: { title: t('common:devices'), icon: Monitor },
     settings: { title: t('common:settings'), icon: Settings2 },
   };
+  const online = useSnapshot((s) => s.peers.filter((peer) => peer.online).length);
+  const pending = useSnapshot(
+    (s) =>
+      s.contentTransfers.filter((task) => contentPending(task.stage)).length +
+      s.activities.filter((a) => a.kind === 'sent' && !a.contentTask && a.state === 'pending')
+        .length,
+  );
+  const viewTransition = useWorkspaceMotion();
   const routeNavigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const page = (Object.keys(paths) as Page[]).find((key) => paths[key] === pathname) ?? 'home';
   const main = useRef<HTMLElement>(null);
-  const localDevice = useSnapshot((s) => s.localDevice);
   const settings = useSnapshot((s) => s.settings);
   const host = useSnapshot((s) => s.host);
   const appearance = usePreferenceStore((state) => state.appearance);
@@ -86,88 +101,150 @@ export function AppShell({ footer }: { footer?: ReactNode }) {
     clearError();
   }, [pathname, clearError]);
   const navigate = (next: Page) => {
-    void routeNavigate({ to: paths[next] });
+    void routeNavigate({ to: paths[next], viewTransition });
     main.current?.scrollTo({ top: 0 });
     clearError();
   };
+  const clipboard = page === 'home' || page === 'history';
+  useEffect(() => {
+    if (!clipboard || connectionError) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]')
+      )
+        return;
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'f'
+      ) {
+        event.preventDefault();
+        if (page === 'history')
+          main.current?.querySelector<HTMLInputElement>('.search-field input')?.select();
+        else void routeNavigate({ to: paths.history, viewTransition });
+      }
+      if (event.key === 'Escape' && page === 'history' && !event.repeat) {
+        event.preventDefault();
+        void routeNavigate({ to: paths.home, viewTransition });
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [clipboard, connectionError, page, routeNavigate, viewTransition]);
+  const active = clipboard ? 'home' : page;
   return (
     <MotionConfig reducedMotion={appearance.reducedMotion ? 'always' : 'user'}>
       <div className="app-shell">
-        <aside className="sidebar">
-          <a
-            className="brand"
-            href="#"
-            onClick={(event) => {
-              event.preventDefault();
-              navigate('home');
-            }}
-            aria-label={t('common:homeLink')}
-          >
-            <img src="/mascot/icon.png" alt="" />
-            <span>nooboard</span>
-          </a>
+        <header className="topbar">
+          <div className="identity">
+            <button
+              className="brand"
+              onClick={() => navigate('home')}
+              aria-label={t('common:homeLink')}
+            >
+              <img src="/mascot/icon.png" alt="" />
+              <span>nooboard</span>
+            </button>
+            <UpdateNotice />
+          </div>
           <nav aria-label={t('common:navigation')}>
-            {(Object.keys(pages) as Page[]).map((key) => {
+            {(['home', 'transfers', 'terminal'] as const).map((key) => {
               const Icon = pages[key].icon;
               return (
                 <button
                   key={key}
-                  className={`nav-item ${key === page ? 'is-active' : ''} ${key === 'settings' ? 'nav-item--settings' : ''}`}
-                  aria-current={page === key ? 'page' : undefined}
-                  aria-label={pages[key].title}
+                  data-workspace={key}
+                  className="nav-item"
+                  aria-current={key === active ? 'page' : undefined}
                   onClick={() => navigate(key)}
                 >
-                  <Icon size={19} strokeWidth={1.7} />
-                  <span>{pages[key].title}</span>
-                  {key === page && (
+                  {active === key && (
                     <motion.span
                       className="nav-active-marker"
-                      layoutId="nav-marker"
-                      transition={{ duration: 0.2 }}
+                      layoutId="workspace-tab"
+                      transition={{ type: 'spring', stiffness: 480, damping: 38 }}
                     />
+                  )}
+                  <Icon size={16} />
+                  <span>{pages[key].title}</span>
+                  {key === 'transfers' && pending > 0 && (
+                    <span
+                      className="in-flight"
+                      aria-label={t('common:trayStatus', { connected: online, transfers: pending })}
+                    >
+                      {pending}
+                    </span>
                   )}
                 </button>
               );
             })}
           </nav>
-          <div className="sidebar-device">
-            <span className="sidebar-device__icon">
-              <Laptop size={19} />
-            </span>
-            <div>
-              <strong>{localDevice.deviceName}</strong>
-              <span>{t('common:thisDevice')}</span>
-            </div>
+          <div className="utilities">
+            <button
+              className="peers-key"
+              aria-current={page === 'devices' ? 'page' : undefined}
+              title={pages.devices.title}
+              aria-label={pages.devices.title}
+              onClick={() => navigate('devices')}
+            >
+              <Monitor size={17} />
+              <span>{pages.devices.title}</span>
+              <i className={online && !settings.paused ? 'connected' : ''} />
+              {online}
+            </button>
+            <IconButton
+              disabled={!!connectionError}
+              label={settings.paused ? t('common:resume') : t('common:pause')}
+              className={settings.paused ? 'resume-button' : ''}
+              onClick={() =>
+                execute(() =>
+                  updateSyncSettingsMutation.mutateAsync([{ paused: !settings.paused }]),
+                )
+              }
+            >
+              {settings.paused ? <Play size={16} /> : <Pause size={16} />}
+            </IconButton>
+            <IconButton
+              label={pages.settings.title}
+              aria-current={page === 'settings' ? 'page' : undefined}
+              onClick={() => navigate('settings')}
+            >
+              <Settings2 size={18} />
+            </IconButton>
           </div>
-          <div className="sidebar-release">
-            <span className="sidebar-version">nooboard / {host.version ?? appVersion}</span>
-            <UpdateNotice />
-          </div>
-        </aside>
+        </header>
         <main
-          className={`app-main ${page === 'home' ? 'app-main--home' : page === 'terminal' ? 'app-main--terminal' : ''}`}
+          className={`app-main ${clipboard ? 'app-main--clipboard' : ''} app-main--${page}`}
           ref={main}
         >
-          <div className="main-inner">
-            <header className="page-header">
-              <h1>{pages[page].title}</h1>
-              {page !== 'home' && page !== 'terminal' && (
-                <Button
-                  variant="quiet"
-                  disabled={!!connectionError}
-                  className={settings.paused ? 'resume-button' : ''}
-                  onClick={() =>
-                    execute(() =>
-                      updateSyncSettingsMutation.mutateAsync([{ paused: !settings.paused }]),
-                    )
-                  }
-                >
-                  {settings.paused ? <Play size={15} /> : <Pause size={15} />}
-                  {settings.paused ? t('common:resume') : t('common:pause')}
-                </Button>
-              )}
-            </header>
-            <div className="page-content" inert={!!connectionError} key={page}>
+          <div className="main-inner" inert={!!connectionError}>
+            {page !== 'terminal' && (
+              <header className="page-header">
+                <div className="page-title">
+                  <h1>{clipboard ? pages.home.title : pages[page].title}</h1>
+                  {clipboard && (
+                    <button
+                      className="history-key"
+                      aria-pressed={page === 'history'}
+                      onClick={() => navigate(page === 'history' ? 'home' : 'history')}
+                    >
+                      <History size={16} />
+                      {pages.history.title}
+                    </button>
+                  )}
+                </div>
+                {clipboard && !motionPreview && (
+                  <Companion history={page === 'history'} onSettings={() => navigate('settings')} />
+                )}
+                {page === 'settings' && (
+                  <span className="small muted">nooboard · {host.version ?? appVersion}</span>
+                )}
+              </header>
+            )}
+            <div className="page-content">
               <Outlet />
             </div>
           </div>

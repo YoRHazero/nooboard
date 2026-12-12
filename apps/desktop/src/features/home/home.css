@@ -8,9 +8,6 @@
   flex-direction: column;
   flex: 1;
 }
-.app-main--home .page-header {
-  margin-bottom: 25px;
-}
 .home-page {
   display: flex;
   flex-direction: column;

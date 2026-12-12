@@ -5,8 +5,8 @@
   justify-content: center;
   gap: 7px;
   border: 1px solid transparent;
-  border-radius: 7px;
-  font-size: 12px;
+  border-radius: 9px;
+  font-size: 13px;
   font-weight: 550;
   padding: 10px 14px;
   min-height: 36px;
@@ -18,7 +18,7 @@
 }
 .button:not(:disabled):active,
 .icon-button:not(:disabled):active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.98);
 }
 .button--primary {
   color: var(--on-accent);

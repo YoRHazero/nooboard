@@ -68,5 +68,11 @@
   "motion_offline": "离线等待",
   "motion_resume": "恢复唤醒",
   "motionInspect": "停帧检查",
-  "noneConnected": "设备尚未连接"
+  "noneConnected": "设备尚未连接",
+  "clipboard": "剪贴板",
+  "show": "显示预览",
+  "hide": "隐藏预览",
+  "allActivity": "全部活动",
+  "companion": "肥啾 · 同步设置",
+  "recent": "最近活动"
 }

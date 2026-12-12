@@ -110,7 +110,9 @@ function TreeRow({
           <span className="tree-chevron" />
         )}
         <span className="tree-icon">{icon}</span>
-        <span className="tree-name">{label}</span>
+        <span className="tree-name" title={label}>
+          {label}
+        </span>
         <span className="tree-detail">{detail}</span>
         <span className="tree-actions" onClick={(event) => event.stopPropagation()}>
           {actions}
@@ -286,6 +288,8 @@ export function ConfigurationPanel() {
         <header className="terminal-config-header">
           <button
             className="terminal-config-toggle"
+            aria-label={t('terminal:configurations')}
+            title={t('terminal:configurations')}
             aria-expanded={ui.configurationsOpen}
             aria-controls="configuration-tree"
             onClick={ui.toggleConfigurations}
@@ -305,7 +309,7 @@ export function ConfigurationPanel() {
             </IconButton>
           </div>
         </header>
-        {ui.configurationsOpen && (
+        <div className="tree-reveal" inert={!ui.configurationsOpen}>
           <div className="terminal-config-body" id="configuration-tree">
             <ul
               role="tree"
@@ -371,7 +375,7 @@ export function ConfigurationPanel() {
               })}
             </ul>
           </div>
-        )}
+        </div>
       </section>
       {editor &&
         ('kind' in editor ? (

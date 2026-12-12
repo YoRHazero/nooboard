@@ -26,7 +26,7 @@ export function UpdateNotice() {
         <Popover.Content
           className="update-notice"
           aria-label={label}
-          side="top"
+          side="bottom"
           align="start"
           sideOffset={8}
           collisionPadding={12}

@@ -68,5 +68,11 @@
   "motion_offline": "Offline",
   "motion_resume": "Resume",
   "motionInspect": "Inspect pose",
-  "noneConnected": "No devices connected"
+  "noneConnected": "No devices connected",
+  "clipboard": "Clipboard",
+  "show": "Show preview",
+  "hide": "Hide preview",
+  "allActivity": "All activity",
+  "companion": "Bird · Sync controls",
+  "recent": "Recent activity"
 }

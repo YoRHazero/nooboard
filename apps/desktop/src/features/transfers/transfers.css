@@ -331,3 +331,61 @@
     gap: 8px;
   }
 }
+
+.transfers-page .transfer-directory {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 15px 19px;
+}
+.transfers-page .field-note,
+.transfer-directory span,
+.transfer-directory .text-button,
+.content-transfer__state,
+.content-transfer__meta {
+  font-size: 12px;
+}
+.content-transfer__heading strong {
+  font-size: 14px;
+}
+.content-transfer {
+  animation: new-copy 0.23s ease-out;
+}
+.content-transfer__icon {
+  background: var(--paper);
+  border-radius: 11px;
+}
+.content-transfer__progress progress {
+  transition: width 0.18s ease-out;
+}
+
+.content-transfer {
+  align-items: center;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 15px;
+  padding: 18px 12px;
+}
+.content-transfer__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  padding: 0;
+}
+.content-transfer__meta span {
+  overflow-wrap: anywhere;
+}
+.content-transfer__meta time {
+  font-size: 11px;
+}
+.content-transfer__state.is-applied {
+  color: var(--green);
+}
+.content-transfer__state:is(.is-unconfirmed, .is-rejected, .is-partial) {
+  color: var(--danger);
+}
+.content-transfer.is-focused {
+  border-radius: 12px;
+  box-shadow: inset 3px 0 0 var(--accent);
+}

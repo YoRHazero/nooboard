@@ -5,7 +5,18 @@ import { useCancelTransferMutation } from './queries/useCancelTransferMutation';
 import { useSelectReceiveDirectoryMutation } from './queries/useSelectReceiveDirectoryMutation';
 import { useSelectFilesMutation } from './queries/useSelectFilesMutation';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Copy, File, FolderOpen, Image, X } from 'lucide-react';
+import { motion } from 'motion/react';
+import {
+  Type,
+  ChevronRight,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Copy,
+  File,
+  FolderOpen,
+  Image,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../../shared/i18n/react';
 import { canSend, shortNoobId } from '../devices/index';
 import { byteLabel } from './content';
@@ -15,6 +26,9 @@ import { contentPending } from './content';
 import { contentStageLabel } from './content';
 import { Button } from '../../shared/ui/controls';
 import { fullTime } from '../../shared/ui/text';
+import { transferRows, type DirectionFilter } from './timeline';
+import { TransferDialog } from './TransferDialog';
+import { batchSummary } from './deliveries';
 import { TargetPicker } from './TargetPicker';
 
 export function TransfersPanel({ focusKey }: { focusKey?: string }) {
@@ -24,6 +38,9 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
   const copyReceivedMutation = useCopyReceivedMutation();
 
   const { t } = useI18n();
+  const activities = useSnapshot((s) => s.activities);
+  const [details, setDetails] = useState<string | null>(null);
+  const detail = activities.find((a) => a.id === details);
   const contentTransfers = useSnapshot((s) => s.contentTransfers);
   const settings = useSnapshot((s) => s.settings);
   const peers = useSnapshot((s) => s.peers);
@@ -35,24 +52,23 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
     copyReceivedMutation,
   ]);
   const [choosing, setChoosing] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'sending' | 'receiving'>('all');
+  const [filter, setFilter] = useState<DirectionFilter>('all');
   const list = useRef<HTMLUListElement>(null);
   const available = peers.some((p) => manualTargets.includes(p.noobId) && canSend(p));
   useEffect(() => {
     if (focusKey) {
       setFilter('all');
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         const row = Array.from(list.current?.children ?? []).find(
           (el) => (el as HTMLElement).dataset.key === focusKey,
         ) as HTMLElement | undefined;
         row?.scrollIntoView({ block: 'center' });
         row?.focus();
       });
+      return () => cancelAnimationFrame(frame);
     }
   }, [focusKey]);
-  const rows = contentTransfers.filter(
-    (row) => filter === 'all' || (filter === 'receiving' ? row.incoming : !row.incoming),
-  );
+  const rows = transferRows(contentTransfers, activities, filter);
   return (
     <div className="transfers-page">
       <div className="transfers-toolbar">
@@ -94,19 +110,57 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
         ))}
       </div>
       <ul className="content-transfers" ref={list} aria-label={t('common:transfers')}>
-        {rows.map((task) => {
+        {rows.map((row) => {
+          const focused = focusKey === row.key;
+          const Direction = row.incoming ? ArrowDownLeft : ArrowUpRight;
+          const props = {
+            'data-key': row.key,
+            tabIndex: -1,
+            className: `content-transfer ${focused ? 'is-focused' : ''}`,
+            style: { viewTransitionName: focused ? 'transfer-task' : undefined },
+          };
+          if ('activity' in row) {
+            const { activity } = row;
+            const devices =
+              activity.targets
+                ?.map((p) => `${p.deviceName} · ${shortNoobId(p.noobId, peers)}`)
+                .join(', ') || activity.sourceName;
+            return (
+              <motion.li layout="position" key={row.key} {...props}>
+                <span className="content-transfer__icon">
+                  <Type size={20} />
+                </span>
+                <div className="content-transfer__body">
+                  <div className="content-transfer__heading">
+                    <strong title={activity.title}>
+                      {activity.title || t('common:blankText')}
+                    </strong>
+                    <span className={`content-transfer__state is-${activity.state}`}>
+                      {row.incoming ? t('common:received') : batchSummary(activity)}
+                    </span>
+                  </div>
+                  <div className="content-transfer__meta">
+                    <Direction size={14} />
+                    <span>{devices}</span>
+                    <time>{fullTime(row.at)}</time>
+                  </div>
+                </div>
+                {!row.incoming && (
+                  <Button variant="quiet" onClick={() => setDetails(activity.id)}>
+                    {t('transfers:deliveryList')}
+                    <ChevronRight size={14} />
+                  </Button>
+                )}
+              </motion.li>
+            );
+          }
+          const { task } = row;
           const pending = contentPending(task.stage);
           const done = task.completedBytes;
           const Icon = task.kind === 'Image' ? Image : File;
-          const Direction = task.incoming ? ArrowDownLeft : ArrowUpRight;
           const error = contentErrorLabel(task);
           return (
-            <li
-              className={`content-transfer ${focusKey === task.key ? 'is-focused' : ''}`}
-              key={task.key}
-              data-key={task.key}
-              tabIndex={-1}
-            >
+            <motion.li layout="position" key={row.key} {...props}>
               <span className="content-transfer__icon">
                 <Icon size={23} strokeWidth={1.4} />
               </span>
@@ -188,7 +242,7 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
                   </Button>
                 )}
               </div>
-            </li>
+            </motion.li>
           );
         })}
       </ul>
@@ -199,6 +253,7 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
           <span>{t('transfers:emptyHelp')}</span>
         </div>
       )}
+      {detail && <TransferDialog activity={detail} onClose={() => setDetails(null)} />}
       {choosing && <TargetPicker onClose={() => setChoosing(false)} />}
     </div>
   );

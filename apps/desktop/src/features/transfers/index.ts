@@ -5,3 +5,4 @@ export * from './TransferDialog';
 export * from './DeliveryList';
 
 export { TransfersPanel } from './TransfersPanel';
+export { activityKey, recentTransfers } from './timeline';

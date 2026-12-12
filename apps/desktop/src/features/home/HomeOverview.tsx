@@ -3,7 +3,7 @@ import { useActionFeedback } from '../../shared/action-feedback';
 import { useUpdateSyncSettingsMutation } from '../settings/queries/useUpdateSyncSettingsMutation';
 import { useI18n } from '../../shared/i18n/react';
 import { ArrowUpRight } from 'lucide-react';
-import { homeStatus, latestTransfer, transferResult } from './status';
+import { homeStatus } from './status';
 
 export function HomeOverview({ onDevices }: { onDevices: () => void }) {
   const updateSyncSettingsMutation = useUpdateSyncSettingsMutation();
@@ -11,10 +11,8 @@ export function HomeOverview({ onDevices }: { onDevices: () => void }) {
   const { t } = useI18n();
   const settings = useSnapshot((s) => s.settings);
   const peers = useSnapshot((s) => s.peers);
-  const activities = useSnapshot((s) => s.activities);
   const { execute } = useActionFeedback([updateSyncSettingsMutation]);
   const status = homeStatus({ settings, peers });
-  const latest = latestTransfer({ peers, activities });
   return (
     <div className="home-overview">
       <div className="home-overview__status" role="status">
@@ -45,13 +43,7 @@ export function HomeOverview({ onDevices }: { onDevices: () => void }) {
           {t('home:checkConnection')}
           <ArrowUpRight size={14} />
         </button>
-      ) : (
-        latest && (
-          <span className={`home-receipt is-${latest.state}`} role="status">
-            {t('home:recentResult', { result: transferResult(latest) })}
-          </span>
-        )
-      )}
+      ) : null}
     </div>
   );
 }
