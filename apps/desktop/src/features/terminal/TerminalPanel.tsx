@@ -6,6 +6,7 @@ import { useLifetimeMutation } from './queries/useLifetimeMutation';
 import { useStartLocalMutation } from './queries/useStartLocalMutation';
 import { Select, SelectItem } from '../../shared/ui/Select';
 import { Cable, FolderOpen, Layers, Minus, Plus, TerminalSquare } from 'lucide-react';
+import type { TerminalRunView } from '../../shared/types';
 import { terminalKey } from './identity';
 import { useI18n } from '../../shared/i18n/react';
 import { Button, IconButton } from '../../shared/ui/controls';
@@ -33,9 +34,9 @@ export function TerminalPanel() {
   const collapsed = new Set(state.collapsed);
   const panels = workspace.runs.filter((r) => !collapsed.has(terminalKey(r.target)));
   const background = workspace.runs.filter((r) => collapsed.has(terminalKey(r.target)));
-  const run = panels.find(
-    (r) => state.selected && terminalKey(r.target) === terminalKey(state.selected),
-  );
+  const run: TerminalRunView | undefined = state.draining
+    ? { target: state.draining, phase: 'stopping', name: '', readyMarkerReceived: false }
+    : panels.find((r) => state.selected && terminalKey(r.target) === terminalKey(state.selected));
   const local = () => execute(() => startLocalMutation.mutateAsync([t('terminal:localShell')]));
   return (
     <section className="terminal-stage" aria-label={t('terminal:active')}>

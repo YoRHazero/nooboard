@@ -43,6 +43,8 @@ export class TerminalStreams {
       getBackendSnapshot().terminal,
   ) {
     this.stopUi = ui.subscribe((next, previous) => {
+      if (next.draining && next.selectionIntent !== previous.selectionIntent)
+        this.buffer(next.draining)?.dispose();
       if (next.collapsed === previous.collapsed) return;
       for (const key of next.collapsed) {
         this.buffers.get(key)?.dispose();
@@ -167,12 +169,26 @@ export class TerminalStreams {
       });
     }
   }
+  private retire(key: string) {
+    const buffer = this.buffers.get(key);
+    if (!buffer || buffer.draining) return;
+    const selected = this.state.selected;
+    if (selected && terminalKey(selected) === key && buffer.observed && !buffer.closed) {
+      buffer.drain(() => {
+        this.buffers.delete(key);
+        if (this.state.draining === selected) this.publish({ draining: null });
+      });
+      this.publish({ draining: selected });
+    } else {
+      buffer.dispose();
+      this.buffers.delete(key);
+    }
+  }
   ended(event: TerminalEnded) {
     if (event.kind === 'terminal') this.ui.getState().forgetFileView(event.id);
     const key = `${event.kind}:${event.id}`;
     if (this.pending.size) this.endedWhileOpening.add(key);
-    this.buffers.get(key)?.dispose();
-    this.buffers.delete(key);
+    this.retire(key);
     this.knownRunKeys.delete(key);
     if (
       event.kind === 'terminal' ||
@@ -187,8 +203,7 @@ export class TerminalStreams {
     const current = new Set(workspace.runs.map((run) => terminalKey(run.target)));
     for (const key of this.knownRunKeys)
       if (!current.has(key)) {
-        this.buffers.get(key)?.dispose();
-        this.buffers.delete(key);
+        this.retire(key);
         if (key.startsWith('terminal:')) this.ui.getState().forgetFileView(key.slice(9));
         if (this.pending.size) this.endedWhileOpening.add(key);
       }

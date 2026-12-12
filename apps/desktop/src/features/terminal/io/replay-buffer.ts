@@ -7,6 +7,21 @@ export class TerminalBuffer {
   private offset = 0n;
   private listeners = new Set<OutputListener>();
   closed = false;
+  private onDrained?: () => void;
+  get draining() {
+    return !!this.onDrained;
+  }
+  get observed() {
+    return this.listeners.size > 0;
+  }
+  drain(done: () => void) {
+    // An ended event or a snapshot can outrun the separately acknowledged output channel.
+    const timeout = setTimeout(() => this.dispose(), 1500);
+    this.onDrained = () => {
+      clearTimeout(timeout);
+      done();
+    };
+  }
   constructor(
     readonly subscription: string,
     readonly abort: AbortController,
@@ -26,6 +41,7 @@ export class TerminalBuffer {
       closed: this.closed,
       unsubscribe: () => {
         this.listeners.delete(listener);
+        if (this.draining && !this.observed) this.dispose();
       },
     };
   }
@@ -62,6 +78,7 @@ export class TerminalBuffer {
     await Promise.all(
       [...this.listeners].map((listener) => Promise.resolve(listener(frame)).catch(() => {})),
     );
+    if (this.closed && this.draining) this.dispose();
   }
   dispose() {
     this.abort.abort();
@@ -69,5 +86,8 @@ export class TerminalBuffer {
     this.chunks = [];
     this.length = 0;
     this.closed = true;
+    const done = this.onDrained;
+    this.onDrained = undefined;
+    done?.();
   }
 }

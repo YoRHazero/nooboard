@@ -185,3 +185,65 @@ it('resumes replay at a gap and replaces retained bytes on a discontinuous offse
   expect(replay.closed).toBe(true);
   buffer.dispose();
 });
+
+it.each(['snapshot', 'event'] as const)(
+  'delivers trailing output after the %s signals exit',
+  async (first) => {
+    const workspace = terminalFixture();
+    const target: TerminalTarget = { kind: 'command', id: 'fast' };
+    workspace.runs = [run(target)];
+    const ui = createTerminalStore();
+    const pending = pendingTransport();
+    const io = new TerminalStreams(
+      pending.transport,
+      () => true,
+      () => 64,
+      ui,
+      () => workspace,
+    );
+    io.reconcile(workspace);
+    const opening = io.attach(target);
+    pending.finish(target);
+    await opening;
+    const buffer = io.buffer(target)!;
+    const frames: string[] = [];
+    buffer.observe((frame) => {
+      frames.push(frame.type);
+    });
+    const exit = () =>
+      io.ended({
+        kind: target.kind,
+        id: target.id,
+        name: 'fast',
+        result: 'succeeded',
+        cleanup: [],
+      });
+    if (first === 'event') exit();
+    workspace.runs = [];
+    io.reconcile(workspace);
+    if (first === 'snapshot') exit();
+    expect(ui.getState().draining).toEqual(target);
+    expect(pending.aborted()).toBe(false);
+    await buffer.accept({ type: 'data', data: { sequence: '2', offset: '1', bytes: [42] } });
+    await buffer.accept({ type: 'closed' });
+    expect(frames).toEqual(['data', 'closed']);
+    expect(ui.getState().draining).toBeNull();
+    expect(io.buffer(target)).toBeUndefined();
+    expect(pending.aborted()).toBe(true);
+    io.dispose();
+  },
+);
+
+it('releases an ended stream even if the output channel never closes', () => {
+  vi.useFakeTimers();
+  try {
+    const buffer = new TerminalBuffer('lost', new AbortController(), () => 64);
+    const done = vi.fn();
+    buffer.drain(done);
+    vi.runAllTimers();
+    expect(done).toHaveBeenCalledOnce();
+    expect(buffer.abort.signal.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

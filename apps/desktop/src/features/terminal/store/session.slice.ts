@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import type { TerminalTarget, TerminalEnded, TerminalWorkspaceView } from '../../../shared/types';
 export interface TerminalSessionState {
   selected: TerminalTarget | null;
+  draining: TerminalTarget | null;
   collapsed: readonly string[];
   pending: readonly {
     subscription: string;
@@ -26,6 +27,7 @@ export interface SessionSlice extends TerminalSessionState {
 }
 export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice> = (set, get) => ({
   selected: null,
+  draining: null,
   collapsed: [],
   pending: [],
   notice: null,
@@ -94,6 +96,7 @@ export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice
   resetSession: () =>
     set({
       selected: null,
+      draining: null,
       collapsed: [],
       pending: [],
       notice: null,

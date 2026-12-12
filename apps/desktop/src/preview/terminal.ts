@@ -297,6 +297,9 @@ export class PreviewTerminal implements TerminalTransport {
       case 'resize':
         break;
       case 'stop': {
+        for (const stream of this.streams.values()) {
+          if (stream.target.id === action.data.target.id) await stream.receive({ type: 'closed' });
+        }
         const run = this.workspace.runs.find((r) => r.target.id === action.data.target.id);
         this.workspace.runs = this.workspace.runs.filter(
           (r) => r.target.id !== action.data.target.id,

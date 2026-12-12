@@ -47,6 +47,7 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
       emulator.open(element);
       const detachInput = attachTerminalInput(emulator);
       const data = emulator.onData((text) => {
+        if (buffer.draining || buffer.closed) return;
         void execute(() =>
           terminal.request({
             type: 'input',
@@ -65,7 +66,14 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
       });
       let previous = '';
       const resize = () => {
-        if (disposed || !root.current?.clientWidth || !root.current.clientHeight) return;
+        if (
+          disposed ||
+          buffer.draining ||
+          buffer.closed ||
+          !root.current?.clientWidth ||
+          !root.current.clientHeight
+        )
+          return;
         const dimensions = fit.proposeDimensions();
         if (dimensions) emulator.resize(dimensions.cols, dimensions.rows);
         const size = `${emulator.cols}:${emulator.rows}`;
