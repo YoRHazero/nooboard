@@ -38,7 +38,7 @@ pub(crate) fn assemble(
     let transfers = s
         .operations
         .iter()
-        .filter(|op| op.kind.is_none() && op.incoming_peer.is_none())
+        .filter(|op| op.kind.is_none())
         .filter_map(|op| {
             let mut targets = Vec::with_capacity(op.deliveries.len());
             let mut observed = false;
