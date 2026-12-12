@@ -67,6 +67,7 @@ impl Pairing {
                 stage,
                 code: None,
                 attempts_left: 3,
+                expires_at_ms: 0,
                 error: None,
             },
             control: None,
@@ -269,6 +270,7 @@ impl Runtime {
                 peer,
                 control,
                 incoming,
+                expires_at_ms,
             } => {
                 // Ignore stale events from already-cancelled outgoing sessions.
                 match self.sessions.get(&id) {
@@ -292,6 +294,7 @@ impl Runtime {
                     .or_insert_with(|| Pairing::new(id.clone(), incoming, Stage::AwaitingApproval));
                 session.control = Some(control);
                 session.status.peer = Some(public.clone());
+                session.status.expires_at_ms = expires_at_ms;
                 if incoming
                     && self
                         .inbox
@@ -309,11 +312,13 @@ impl Runtime {
                 stage,
                 code,
                 attempts_left,
+                expires_at_ms,
             } => {
                 if let Some(session) = self.sessions.get_mut(&id).filter(|s| s.control.is_some()) {
                     session.status.stage = stage;
                     session.status.code = code;
                     session.status.attempts_left = attempts_left;
+                    session.status.expires_at_ms = expires_at_ms;
                 }
             }
             Event::Verified {
@@ -431,6 +436,7 @@ mod tests {
                     peer: contact.clone(),
                     control,
                     incoming: true,
+                    expires_at_ms: 0,
                 },
                 cancelled,
             )
@@ -519,6 +525,7 @@ mod tests {
                     peer: contact.clone(),
                     control,
                     incoming: true,
+                    expires_at_ms: 0,
                 },
                 cancelled,
             )

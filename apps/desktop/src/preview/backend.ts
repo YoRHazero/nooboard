@@ -294,7 +294,11 @@ export class PreviewBackend implements BackendTransport {
       }
       case 'acceptPairing':
         if (this.snapshot.onboarding.session)
-          Object.assign(this.snapshot.onboarding.session, { stage: 'ShowingCode', code: '123456' });
+          Object.assign(this.snapshot.onboarding.session, {
+            stage: 'ShowingCode',
+            code: '12345678',
+            expiresAt: Date.now() + 120_000,
+          });
         break;
       case 'pairingCode': {
         if (this.snapshot.onboarding.session) this.snapshot.onboarding.session.stage = 'Completed';

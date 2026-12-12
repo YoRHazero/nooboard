@@ -11,7 +11,10 @@ use tokio::{
     sync::{mpsc, oneshot, watch},
 };
 
+const APPROVAL_TIME: Duration = Duration::from_secs(60);
+const CODE_TIME: Duration = Duration::from_secs(120);
 struct Session {
+    expires_at_ms: i64,
     id: PairingId,
     stream: TcpStream,
     peer_address: SocketAddr,
@@ -19,6 +22,16 @@ struct Session {
     actions: mpsc::Receiver<Action>,
 }
 impl Session {
+    // Derive the UI timestamp and the monotonic timeout together, once per phase.
+    // Retrying a code never extends its deadline.
+    fn begin_phase(&mut self, duration: Duration) -> tokio::time::Instant {
+        let deadline = tokio::time::Instant::now() + duration;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        self.expires_at_ms = (now + duration).as_millis() as i64;
+        deadline
+    }
     // While waiting for local input, still notice a peer cancellation or disconnect.
     async fn action(&mut self) -> Result<Action> {
         tokio::select! {
@@ -38,6 +51,7 @@ impl Session {
                 stage,
                 code,
                 attempts_left,
+                expires_at_ms: self.expires_at_ms,
             })
             .await
             .map_err(|_| Error::Cancelled)
@@ -49,6 +63,7 @@ impl Session {
                 peer,
                 control,
                 incoming,
+                expires_at_ms: self.expires_at_ms,
             })
             .await
             .map_err(|_| Error::Cancelled)
@@ -93,9 +108,10 @@ impl Session {
         };
         validate_hello(&a, &local)?;
         wire::write(&mut self.stream, &Packet::Waiting).await?;
+        let deadline = self.begin_phase(APPROVAL_TIME);
         self.offered(a.contact.clone(), control, true).await?;
         if !matches!(
-            tokio::time::timeout(Duration::from_secs(60), self.action())
+            tokio::time::timeout_at(deadline, self.action())
                 .await
                 .map_err(|_| Error::Timeout)??,
             Action::Accept
@@ -103,13 +119,14 @@ impl Session {
             return Err(Error::Protocol);
         }
         let code = super::random_code()?;
+        let deadline = self.begin_phase(CODE_TIME);
         self.progress(Stage::ShowingCode, Some(code.to_string()), 3)
             .await?;
         let b = hello(local)?;
         let id_a = wire::binding(&a)?;
         let id_b = wire::binding(&b)?;
         wire::write(&mut self.stream, &Packet::Ready(b)).await?;
-        tokio::time::timeout(Duration::from_secs(120), async {
+        tokio::time::timeout_at(deadline, async {
             for attempt in 0..3 {
                 let Packet::Pake(bytes) = wire::read(&mut self.stream).await? else {
                     return Err(Error::Protocol);
@@ -161,6 +178,7 @@ impl Session {
             Packet::Waiting => {}
             _ => return Err(Error::Rejected),
         }
+        self.begin_phase(APPROVAL_TIME);
         self.progress(Stage::AwaitingApproval, None, 3).await?;
         let b = match wire::read(&mut self.stream).await? {
             Packet::Ready(b) => b,
@@ -169,8 +187,9 @@ impl Session {
         validate_hello(&b, &own)?;
         let id_b = wire::binding(&b)?;
         self.offered(b.contact.clone(), control, false).await?;
+        let deadline = self.begin_phase(CODE_TIME);
         self.progress(Stage::EnteringCode, None, 3).await?;
-        tokio::time::timeout(Duration::from_secs(120), async {
+        tokio::time::timeout_at(deadline, async {
             for attempt in 0..3 {
                 let Action::Code(code) = self.action().await? else {
                     return Err(Error::Cancelled);
@@ -256,6 +275,7 @@ pub(super) async fn run(
     };
     let _ = stream.set_nodelay(true);
     let mut session = Session {
+        expires_at_ms: 0,
         id: id.clone(),
         stream,
         peer_address,

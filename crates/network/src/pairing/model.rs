@@ -17,6 +17,8 @@ pub struct PairingStatus {
     pub stage: Stage,
     pub code: Option<String>,
     pub attempts_left: u8,
+    /// Unix milliseconds for the active phase, zero before a timed phase.
+    pub expires_at_ms: i64,
     pub error: Option<ErrorKind>,
 }
 impl std::fmt::Debug for PairingStatus {

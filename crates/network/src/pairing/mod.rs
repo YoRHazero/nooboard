@@ -81,12 +81,14 @@ pub enum Event {
         peer: Contact,
         control: Control,
         incoming: bool,
+        expires_at_ms: i64,
     },
     Progress {
         id: PairingId,
         stage: Stage,
         code: Option<String>,
         attempts_left: u8,
+        expires_at_ms: i64,
     },
     Verified {
         id: PairingId,

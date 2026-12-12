@@ -54,7 +54,6 @@ pub(crate) struct Runtime {
     selected: Option<PairingId>,
     expected: Option<String>,
     failure: Option<crate::PairingFailure>,
-    expires_at_ms: i64,
     applied_revision: Option<u64>,
     applied: std::collections::BTreeMap<String, crate::contracts::network::TrustedPeer>,
     local: LocalNetwork,
@@ -95,7 +94,6 @@ pub(crate) fn create(
             selected: None,
             expected: None,
             failure: None,
-            expires_at_ms: 0,
             applied,
             applied_revision: None,
             local: LocalNetwork::default(),
@@ -167,7 +165,6 @@ impl Runtime {
         self.selected = Some(id);
         self.expected = expected;
         self.failure = None;
-        self.expires_at_ms = crate::clock::now_ms() + 120_000;
     }
     fn selected(&self, id: &str) -> Result<PairingId> {
         self.selected
@@ -332,7 +329,7 @@ impl Runtime {
                     noob_id: p.peer.as_ref().map(|p| p.id.clone()),
                     stage: p.stage,
                     code: p.code.clone(),
-                    expires_at_ms: self.expires_at_ms,
+                    expires_at_ms: p.expires_at_ms,
                     attempts_left: p.attempts_left,
                     error: self
                         .failure

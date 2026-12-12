@@ -171,7 +171,9 @@ async fn real_pairing_persists_verified_identity_and_dismiss_does_not_revoke_suc
             .is_some_and(|p| p.stage == PairingStage::AwaitingApproval)
     })
     .await;
-    let bid = ab.snapshot().onboarding.session.unwrap().id;
+    let approval = ab.snapshot().onboarding.session.unwrap();
+    let bid = approval.id;
+    let accepted_at = crate::clock::now_ms();
     ab.accept_pairing(bid.clone()).await.unwrap();
     wait(&ab, |s| {
         s.onboarding
@@ -188,7 +190,36 @@ async fn real_pairing_persists_verified_identity_and_dismiss_does_not_revoke_suc
     })
     .await;
     let aid = aa.snapshot().onboarding.session.unwrap().id;
-    let code = ab.snapshot().onboarding.session.unwrap().code.unwrap();
+    let showing = ab.snapshot().onboarding.session.unwrap();
+    let entering = aa.snapshot().onboarding.session.unwrap();
+    assert!(showing.expires_at_ms >= accepted_at + 120_000);
+    assert!(entering.expires_at_ms >= accepted_at + 120_000);
+    assert!(showing.expires_at_ms > approval.expires_at_ms);
+    let code = showing.code.unwrap();
+    let wrong = if code == "00000000" {
+        "11111111"
+    } else {
+        "00000000"
+    };
+    aa.submit_pairing_code(aid.clone(), wrong.into())
+        .await
+        .unwrap();
+    for (app, expected) in [(&aa, entering.expires_at_ms), (&ab, showing.expires_at_ms)] {
+        wait(app, |s| {
+            s.onboarding.session.as_ref().is_some_and(|p| {
+                p.attempts_left == 2
+                    && matches!(
+                        p.stage,
+                        PairingStage::ShowingCode | PairingStage::EnteringCode
+                    )
+            })
+        })
+        .await;
+        assert_eq!(
+            app.snapshot().onboarding.session.unwrap().expires_at_ms,
+            expected
+        );
+    }
     aa.submit_pairing_code(aid.clone(), code).await.unwrap();
     for app in [&aa, &ab] {
         wait(app, |s| {
