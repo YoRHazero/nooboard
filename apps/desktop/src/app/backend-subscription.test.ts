@@ -1,4 +1,5 @@
 import { copyReceived } from '../features/transfers/queries/useCopyReceivedMutation';
+import { selectTargets } from '../features/transfers/queries/useSelectTargetsMutation';
 import { selectFiles } from '../features/transfers/queries/useSelectFilesMutation';
 import { deleteHistory } from '../features/history/queries/useDeleteHistoryMutation';
 import { configurePeer } from '../features/devices/queries/useConfigurePeerMutation';
@@ -237,4 +238,33 @@ it('disposes preview scenario timers and event subscriptions', async () => {
   await vi.runAllTimersAsync();
   expect(changed).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps recipient selection pending until the saved snapshot reaches the send controls', async () => {
+  const bridge = new PreviewBackend();
+  const connect = bridge.connect.bind(bridge);
+  const frames: Array<() => void> = [];
+  bridge.connect = (receive, signal) =>
+    connect((frame) => frames.push(() => receive(frame)), signal);
+  const runtime = new BackendSubscription(bridge);
+  await runtime.start();
+  try {
+    const [a, b] = getBackendSnapshot().peers;
+    const initial = selectTargets([[a.noobId]]);
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    frames.splice(0).forEach((fn) => fn());
+    await initial;
+    const saved = vi.fn();
+    const change = selectTargets([[b.noobId]]).then(saved);
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(saved).not.toHaveBeenCalled();
+    expect(getBackendSnapshot().manualTargets).toEqual([a.noobId]);
+    frames.splice(0).forEach((fn) => fn());
+    await change;
+    expect(getBackendSnapshot().manualTargets).toEqual([b.noobId]);
+    expect(saved).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.dispose();
+  }
 });

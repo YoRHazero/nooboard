@@ -17,7 +17,12 @@ export function TargetPicker({ onClose }: { onClose: () => void }) {
   const settings = useSnapshot((s) => s.settings);
   const [selected, setSelected] = useState([...manualTargets]);
   const [error, setError] = useState<Problem | null>(null);
+  const saving = selectTargetsMutation.isPending;
+  const close = () => {
+    if (!saving) onClose();
+  };
   const save = async () => {
+    if (saving) return;
     try {
       await selectTargetsMutation.mutateAsync([
         selected.filter((id) => peers.some((p) => p.noobId === id)),
@@ -28,13 +33,14 @@ export function TargetPicker({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Dialog title={t('transfers:targetsTitle')} onClose={onClose}>
+    <Dialog title={t('transfers:targetsTitle')} onClose={close}>
       <ul className="target-picker">
         {peers.map((peer) => (
           <li key={peer.noobId}>
             <label>
               <input
                 type="checkbox"
+                disabled={saving}
                 checked={selected.includes(peer.noobId)}
                 onChange={() =>
                   setSelected((ids) =>
@@ -67,8 +73,10 @@ export function TargetPicker({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <div className="dialog-actions">
-        <Button onClick={onClose}>{t('common:cancel')}</Button>
-        <Button variant="primary" onClick={() => void save()}>
+        <Button disabled={saving} onClick={close}>
+          {t('common:cancel')}
+        </Button>
+        <Button variant="primary" disabled={saving} onClick={() => void save()}>
           {t('transfers:saveSelection')}
         </Button>
       </div>

@@ -32,6 +32,7 @@ pub fn core(error: nooboard_core::Error) -> UiError {
         Error::Stopped => "stopped",
         Error::Offline => "offline",
         Error::NoTargets => "noTargets",
+        Error::TargetsChanged => "targetsChanged",
         Error::Busy => "busy",
         Error::Paused => "paused",
         Error::ClipboardChanged => "clipboardChanged",

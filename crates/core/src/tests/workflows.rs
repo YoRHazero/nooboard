@@ -683,3 +683,42 @@ async fn multi_target_retirement() {
     sc.shutdown().await.unwrap();
     assert_eq!(row.targets.len(), 2);
 }
+
+#[tokio::test]
+async fn stale_target_snapshot_cannot_start_a_desktop_send_or_file_picker() {
+    bounded(async {
+        let (a, b, c) = (Clipboard::new(), Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        let (mut sc, ac) = start(&c).await;
+        pair(&aa, &ab).await;
+        pair(&aa, &ac).await;
+        a.copy(Payload::Text("new recipients".into()));
+        wait(&aa, |s| s.current.text.as_deref() == Some("new recipients")).await;
+        let frame = aa.snapshot();
+        let old = frame.status.manual_targets;
+        assert_eq!(old, [ac.status().noob_id]);
+        let current = vec![ab.status().noob_id];
+        aa.select_targets(current.clone()).await.unwrap();
+        assert!(matches!(
+            aa.send_preview(&frame.session, frame.current.revision, old.clone())
+                .await,
+            Err(Error::TargetsChanged)
+        ));
+        assert!(matches!(
+            aa.prepare_file_send(old),
+            Err(Error::TargetsChanged)
+        ));
+        let id = aa
+            .send_preview(&frame.session, frame.current.revision, current)
+            .await
+            .unwrap();
+        delivered(&aa, &id, DeliveryState::Applied).await;
+        assert_eq!(b.text().as_deref(), Some("new recipients"));
+        assert!(c.text().is_none());
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+        sc.shutdown().await.unwrap();
+    })
+    .await;
+}

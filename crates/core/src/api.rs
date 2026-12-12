@@ -240,7 +240,14 @@ impl App {
         if self.snapshots.borrow().session != session {
             return Err(Error::ClipboardChanged);
         }
+        self.check_selected_targets(&targets)?;
         self.send_revision(revision, targets).await
+    }
+    fn check_selected_targets(&self, targets: &[String]) -> Result<()> {
+        if self.configuration.state.borrow().manual_targets != targets {
+            return Err(Error::TargetsChanged);
+        }
+        Ok(())
     }
     async fn send_revision(&self, revision: u64, targets: Vec<String>) -> Result<MessageId> {
         let pause_generation = self.send_generation()?;
@@ -261,7 +268,7 @@ impl App {
         paths: Vec<std::path::PathBuf>,
         targets: Vec<String>,
     ) -> Result<()> {
-        self.prepare_file_send(targets)?.send(paths).await
+        self.bind_file_send(targets)?.send(paths).await
     }
     fn send_generation(&self) -> Result<u64> {
         let config = self.configuration.state.borrow();
@@ -271,8 +278,12 @@ impl App {
             Ok(config.pause_generation)
         }
     }
-    /// Bind file selection to this service, recipient list and uninterrupted sync period.
+    /// Only open a picker for the saved recipients shown to the user.
     pub fn prepare_file_send(&self, targets: Vec<String>) -> Result<PendingFileSend> {
+        self.check_selected_targets(&targets)?;
+        self.bind_file_send(targets)
+    }
+    fn bind_file_send(&self, targets: Vec<String>) -> Result<PendingFileSend> {
         Ok(PendingFileSend {
             app: self.clone(),
             targets,

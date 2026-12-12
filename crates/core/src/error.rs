@@ -26,6 +26,8 @@ pub enum Error {
     Offline,
     #[error("no send targets selected")]
     NoTargets,
+    #[error("send targets changed since preview")]
+    TargetsChanged,
     #[error("capacity exhausted")]
     Busy,
     #[error("synchronization is paused")]

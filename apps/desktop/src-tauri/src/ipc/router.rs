@@ -73,7 +73,12 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
             routes::settings::peer(runtime, &app, noob_id, patch).await?;
             return Ok(Reply::Done);
         }
-        Request::SelectTargets { targets } => app.select_targets(targets).await,
+        Request::SelectTargets { targets } => {
+            app.select_targets(targets).await.map_err(errors::core)?;
+            return Ok(Reply::Saved {
+                revision: app.status().configuration_revision.to_string(),
+            });
+        }
         Request::Unpair { noob_id } => app.unpair(noob_id).await,
         Request::SendCurrent {
             session,

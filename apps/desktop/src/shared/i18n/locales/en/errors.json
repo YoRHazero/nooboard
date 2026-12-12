@@ -9,6 +9,7 @@
   "save": "Unable to save. Please try again.",
   "backendNotConnected": "The local service isn’t connected.",
   "paused": "Sync is paused. Resume it to continue.",
+  "targetsChanged": "The selected devices changed. Check the recipients before sending again.",
   "clipboardChanged": "The clipboard changed. Review its contents before sending again.",
   "noTargets": "Choose the devices to send to first.",
   "peerRemoved": "This device is no longer paired. Choose another device.",

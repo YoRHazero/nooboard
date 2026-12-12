@@ -200,9 +200,17 @@ export class PreviewBackend implements BackendTransport {
         this.publish();
         return { type: 'saved', data: { revision } };
       }
-      case 'selectTargets':
+      case 'selectTargets': {
         this.snapshot.manualTargets = [...request.data.targets];
-        break;
+        const revision = String(BigInt(this.snapshot.configuration.savedRevision) + 1n);
+        this.snapshot.configuration = {
+          ...this.snapshot.configuration,
+          savedRevision: revision,
+          effectiveRevision: revision,
+        };
+        this.publish();
+        return { type: 'saved', data: { revision } };
+      }
       case 'configurePeer': {
         const peer = this.snapshot.peers.find((p) => p.noobId === request.data.noobId);
         if (!peer) throw fail('offline');
