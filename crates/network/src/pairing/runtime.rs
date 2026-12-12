@@ -52,13 +52,13 @@ struct Pending {
     peer: TrustedPeer,
     saved: oneshot::Sender<bool>,
 }
-struct Pairing {
+struct ActivePairing {
     status: PairingStatus,
-    control: Option<Control>,
+    control: Control,
     pending: Option<Pending>,
 }
-impl Pairing {
-    fn new(id: PairingId, incoming: bool, stage: Stage) -> Self {
+impl ActivePairing {
+    fn new(id: PairingId, incoming: bool, stage: Stage, control: Control) -> Self {
         Self {
             status: PairingStatus {
                 id,
@@ -70,7 +70,7 @@ impl Pairing {
                 expires_at_ms: 0,
                 error: None,
             },
-            control: None,
+            control,
             pending: None,
         }
     }
@@ -83,8 +83,8 @@ pub(crate) struct Runtime {
     inbox: mpsc::Sender<NetworkEvent>,
     stop: watch::Receiver<bool>,
     connections: mpsc::Sender<connections::runtime::Request>,
-    sessions: BTreeMap<PairingId, Pairing>,
-    retired: VecDeque<PairingId>,
+    active: BTreeMap<PairingId, ActivePairing>,
+    finished: VecDeque<PairingStatus>,
 }
 impl Runtime {
     pub async fn bind(
@@ -109,8 +109,8 @@ impl Runtime {
                 inbox,
                 stop,
                 connections,
-                sessions: BTreeMap::new(),
-                retired: VecDeque::new(),
+                active: BTreeMap::new(),
+                finished: VecDeque::new(),
             },
             Handle {
                 requests: sender,
@@ -120,61 +120,59 @@ impl Runtime {
         ))
     }
     fn publish(&self) {
-        self.status
-            .publish(self.sessions.values().map(|s| s.status.clone()).collect());
-    }
-    fn active_count(&self) -> usize {
-        self.sessions
+        // The public order is by ID, independently of completion order.
+        let mut rows: Vec<_> = self
+            .active
             .values()
-            .filter(|s| s.control.is_some())
-            .count()
+            .map(|s| &s.status)
+            .chain(&self.finished)
+            .cloned()
+            .collect();
+        rows.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        self.status.publish(rows);
     }
     fn control(
         &self,
         id: &PairingId,
         allowed: impl FnOnce(&PairingStatus) -> bool,
     ) -> Result<&Control> {
-        let session = self
-            .sessions
+        self.active
             .get(id)
             .filter(|s| allowed(&s.status))
-            .ok_or(Failure::InvalidArgument("pairing stage"))?;
-        session.control.as_ref().ok_or(Failure::NotFound)
+            .map(|s| &s.control)
+            .ok_or(Failure::InvalidArgument("pairing stage"))
     }
     async fn retire(&mut self, id: &PairingId, error: Option<ErrorKind>) -> Result<()> {
-        let session = self.sessions.get_mut(id).ok_or(Failure::NotFound)?;
-        let control = session.control.take().ok_or(Failure::NotFound)?;
+        let ActivePairing {
+            mut status,
+            control,
+            pending,
+        } = self.active.remove(id).ok_or(Failure::NotFound)?;
         control.cancel();
-        session.pending.take();
+        drop(pending);
         // Release the hold after completion or failure, never while the other side
         // is still saving. A failed save can then be reported as unpaired.
         tokio::select! {
             _ = self.stop.changed() => {},
             _ = self.connections.send(connections::runtime::Request::FinishPairing { id: id.clone() }) => {},
         }
-        session.status.code = None;
-        session.status.stage = if error.is_some() {
+        status.code = None;
+        status.stage = if error.is_some() {
             Stage::Failed
         } else {
             Stage::Completed
         };
-        session.status.error = error;
-        self.retired.push_back(id.clone());
-        while self.sessions.len() > 32 {
-            let Some(old) = self.retired.pop_front() else {
-                break;
-            };
-            self.sessions.remove(&old);
+        status.error = error;
+        self.finished.push_back(status);
+        while self.active.len() + self.finished.len() > 32 {
+            self.finished.pop_front();
         }
         Ok(())
     }
     async fn request(&mut self, request: Request) {
         match request {
             Request::Active { id, reply } => {
-                let _ = reply.send(Ok(self
-                    .sessions
-                    .get(&id)
-                    .is_some_and(|session| session.control.is_some())));
+                let _ = reply.send(Ok(self.active.contains_key(&id)));
                 return;
             }
             Request::Start { addresses, reply } => {
@@ -182,7 +180,7 @@ impl Runtime {
                     return;
                 }
                 let result = (|| {
-                    if self.active_count() >= 8 {
+                    if self.active.len() >= 8 {
                         return Err(Failure::Busy);
                     }
                     if addresses.is_empty()
@@ -198,9 +196,8 @@ impl Runtime {
                         .endpoint
                         .connect(id.clone(), addresses)
                         .map_err(convert)?;
-                    let mut session = Pairing::new(id.clone(), false, Stage::Requesting);
-                    session.control = Some(control);
-                    self.sessions.insert(id.clone(), session);
+                    let session = ActivePairing::new(id.clone(), false, Stage::Requesting, control);
+                    self.active.insert(id.clone(), session);
                     Ok(id)
                 })();
                 // A cancelled start must not leave an unobservable pairing running.
@@ -234,7 +231,7 @@ impl Runtime {
                     return;
                 }
                 let result = if let Some(pending) =
-                    self.sessions.get_mut(&id).and_then(|s| s.pending.take())
+                    self.active.get_mut(&id).and_then(|s| s.pending.take())
                 {
                     if saved {
                         let (tx, rx) = oneshot::channel();
@@ -273,26 +270,23 @@ impl Runtime {
                 expires_at_ms,
             } => {
                 // Ignore stale events from already-cancelled outgoing sessions.
-                match self.sessions.get(&id) {
-                    Some(session) if session.control.is_none() => {
-                        control.cancel();
-                        return;
-                    }
-                    None if self.active_count() >= 8 => {
-                        control.cancel();
-                        return;
-                    }
-                    _ => {}
+                if self.finished.iter().any(|s| s.id == id)
+                    || (self.active.len() >= 8 && !self.active.contains_key(&id))
+                {
+                    control.cancel();
+                    return;
                 }
                 let Ok(public) = peer.into_identity() else {
                     control.cancel();
                     return;
                 };
                 let session = self
-                    .sessions
+                    .active
                     .entry(id.clone())
-                    .or_insert_with(|| Pairing::new(id.clone(), incoming, Stage::AwaitingApproval));
-                session.control = Some(control);
+                    .and_modify(|s| s.control = control.clone())
+                    .or_insert_with(|| {
+                        ActivePairing::new(id.clone(), incoming, Stage::AwaitingApproval, control)
+                    });
                 session.status.peer = Some(public.clone());
                 session.status.expires_at_ms = expires_at_ms;
                 if incoming
@@ -314,7 +308,7 @@ impl Runtime {
                 attempts_left,
                 expires_at_ms,
             } => {
-                if let Some(session) = self.sessions.get_mut(&id).filter(|s| s.control.is_some()) {
+                if let Some(session) = self.active.get_mut(&id) {
                     session.status.stage = stage;
                     session.status.code = code;
                     session.status.attempts_left = attempts_left;
@@ -327,8 +321,7 @@ impl Runtime {
                 address,
                 saved,
             } => {
-                let Some(session) = self.sessions.get_mut(&id).filter(|s| s.control.is_some())
-                else {
+                let Some(session) = self.active.get_mut(&id) else {
                     let _ = saved.send(false);
                     return;
                 };
@@ -376,7 +369,7 @@ impl Runtime {
             }
         }
         self.requests.close();
-        for id in self.sessions.keys().cloned().collect::<Vec<_>>() {
+        for id in self.active.keys().cloned().collect::<Vec<_>>() {
             let _ = self.retire(&id, Some(ErrorKind::Stopped)).await;
         }
         self.publish();
@@ -413,6 +406,27 @@ mod tests {
         );
     }
 
+    async fn ask<T>(
+        runtime: &mut Runtime,
+        make: impl FnOnce(oneshot::Sender<Result<T>>) -> Request,
+    ) -> Result<T> {
+        let (reply, result) = oneshot::channel();
+        runtime.request(make(reply)).await;
+        result.await.unwrap()
+    }
+
+    fn offer(contact: &Contact, n: u32) -> (Event, watch::Receiver<bool>) {
+        let (control, _, cancelled) = super::super::control();
+        let event = Event::Offered {
+            id: PairingId(format!("{n:032x}")),
+            peer: contact.clone(),
+            control,
+            incoming: true,
+            expires_at_ms: 0,
+        };
+        (event, cancelled)
+    }
+
     #[tokio::test]
     async fn retired_pairings_release_capacity_and_decline_late_save_requests() {
         let contact = Contact {
@@ -428,27 +442,14 @@ mod tests {
             Runtime::bind(address, contact.clone(), 1, inbox, stopped, connections)
                 .await
                 .unwrap();
-        let offer = |n| {
-            let (control, _, cancelled) = super::super::control();
-            (
-                Event::Offered {
-                    id: PairingId(format!("{n:032x}")),
-                    peer: contact.clone(),
-                    control,
-                    incoming: true,
-                    expires_at_ms: 0,
-                },
-                cancelled,
-            )
-        };
         for n in 0..8 {
-            runtime.event(offer(n).0).await;
+            runtime.event(offer(&contact, n).0).await;
             assert!(matches!(
                 events.try_recv(),
                 Ok(NetworkEvent::PairingOffered { .. })
             ));
         }
-        let (overflow, cancelled) = offer(8);
+        let (overflow, cancelled) = offer(&contact, 8);
         runtime.event(overflow).await;
         assert!(*cancelled.borrow());
         assert_eq!(handle.status.borrow().len(), 8);
@@ -474,7 +475,7 @@ mod tests {
             .await;
         assert!(!response.await.unwrap());
         runtime.event(Event::Completed { id: first.clone() }).await;
-        let (late_offer, cancelled) = offer(0);
+        let (late_offer, cancelled) = offer(&contact, 0);
         runtime.event(late_offer).await;
         assert!(*cancelled.borrow());
         assert_eq!(handle.status.borrow()[0].error, Some(ErrorKind::Timeout));
@@ -483,7 +484,7 @@ mod tests {
 
         // Seven sessions stay active; repeatedly admit and retire an eighth one.
         for n in 8..=32 {
-            runtime.event(offer(n).0).await;
+            runtime.event(offer(&contact, n).0).await;
             runtime
                 .event(Event::Completed {
                     id: PairingId(format!("{n:032x}")),
@@ -491,6 +492,7 @@ mod tests {
                 .await;
         }
         let status = handle.status.borrow();
+        assert!(status.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(status.len(), 32);
         assert!(status.iter().all(|s| s.id != first));
         assert_eq!(
@@ -517,22 +519,9 @@ mod tests {
             Runtime::bind(address, contact.clone(), 1, inbox, stopped, connections)
                 .await
                 .unwrap();
-        let offer = |n| {
-            let (control, _, cancelled) = super::super::control();
-            (
-                Event::Offered {
-                    id: PairingId(format!("{n:032x}")),
-                    peer: contact.clone(),
-                    control,
-                    incoming: true,
-                    expires_at_ms: 0,
-                },
-                cancelled,
-            )
-        };
 
         for n in (1..=32).chain([0]) {
-            runtime.event(offer(n).0).await;
+            runtime.event(offer(&contact, n).0).await;
             runtime
                 .event(Event::Completed {
                     id: PairingId(format!("{n:032x}")),
@@ -540,24 +529,52 @@ mod tests {
                 .await;
         }
         let fresh = PairingId(format!("{:032x}", 0));
-        let visible = handle.status.borrow().iter().any(|s| s.id == fresh);
-        assert!(visible);
+        assert_eq!(handle.status.borrow()[0].id, fresh);
         let oldest = PairingId(format!("{:032x}", 1));
         assert!(!handle.status.borrow().iter().any(|s| s.id == oldest));
         for id in [fresh, oldest] {
-            let (reply, result) = oneshot::channel();
-            runtime.request(Request::Active { id, reply }).await;
-            assert!(!result.await.unwrap().unwrap());
+            assert!(
+                !ask(&mut runtime, |reply| Request::Active { id, reply })
+                    .await
+                    .unwrap()
+            );
         }
-        runtime.event(offer(33).0).await;
-        let (reply, result) = oneshot::channel();
-        runtime
-            .request(Request::Active {
-                id: PairingId(format!("{:032x}", 33)),
-                reply,
+        runtime.event(offer(&contact, 33).0).await;
+        let id = PairingId(format!("{:032x}", 33));
+        let mut status = handle.status;
+        status.borrow_and_update();
+        assert!(
+            ask(&mut runtime, |reply| Request::Active {
+                id: id.clone(),
+                reply
             })
-            .await;
-        assert!(result.await.unwrap().unwrap());
+            .await
+            .unwrap()
+        );
+        assert!(!status.has_changed().unwrap());
+
+        let cancel = |reply| Request::Cancel {
+            id: id.clone(),
+            reply,
+        };
+        ask(&mut runtime, cancel).await.unwrap();
+        assert!(status.has_changed().unwrap());
+        {
+            let rows = status.borrow_and_update();
+            let cancelled = rows.last().unwrap();
+            assert_eq!(cancelled.id, id);
+            assert_eq!(cancelled.stage, Stage::Failed);
+            assert_eq!(cancelled.error, Some(ErrorKind::Cancelled));
+        }
+        assert!(matches!(
+            ask(&mut runtime, cancel).await,
+            Err(Failure::NotFound)
+        ));
+        assert!(matches!(
+            ask(&mut runtime, |reply| Request::Accept { id, reply }).await,
+            Err(Failure::InvalidArgument("pairing stage"))
+        ));
+        assert!(!status.has_changed().unwrap());
         runtime.endpoint.shutdown().await.unwrap();
     }
 }
