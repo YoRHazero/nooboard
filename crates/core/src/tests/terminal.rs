@@ -612,3 +612,44 @@ async fn stale_host_change_cannot_authorize_a_different_target() {
     }
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn concurrent_ssh_prompts_keep_the_active_target_and_queue_order() {
+    let server = ssh::Server::start(Default::default()).await;
+    let (mut service, app) = start(&Clipboard::new()).await;
+    let workspace = app.terminal();
+    let mut order = Vec::new();
+    for _ in 0..5 {
+        let target = ssh_target(&workspace, &server).await;
+        workspace
+            .replace_host_key(target, None, server.key.clone())
+            .await
+            .unwrap();
+        let config = ssh_terminal(&workspace, target).await;
+        workspace.start_terminal(config).await.unwrap();
+        order.push(target);
+        state(&workspace, |s| s.prompts.len() == order.len()).await;
+        let prompts = workspace.snapshot().prompts;
+        assert_eq!(
+            prompts.iter().map(|p| p.target_id).collect::<Vec<_>>(),
+            order
+        );
+    }
+    for index in [2, 0, 0, 0, 0] {
+        let id = workspace.snapshot().prompts[index].id;
+        workspace.cancel_prompt(id).await.unwrap();
+        order.remove(index);
+        state(&workspace, |s| s.prompts.len() == order.len()).await;
+        assert_eq!(
+            workspace
+                .snapshot()
+                .prompts
+                .iter()
+                .map(|p| p.target_id)
+                .collect::<Vec<_>>(),
+            order
+        );
+    }
+    empty(&workspace).await;
+    service.shutdown().await.unwrap();
+}

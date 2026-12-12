@@ -108,7 +108,7 @@ impl Runtime {
         let action = result.as_ref().map(|_| ()).map_err(|e| {
             TerminalError::new(TerminalErrorKind::HostKeyRejected, e.to_string()).into()
         });
-        if let Some(pending) = self.pending.remove(&id)
+        if let Some(pending) = self.pending.shift_remove(&id)
             && let PromptReply::Host(reply) = pending.reply
         {
             let _ = reply.send(result);
@@ -130,7 +130,7 @@ impl Runtime {
             self.cancel(id);
             return Err(cancelled());
         }
-        let pending = self.pending.remove(&id).unwrap();
+        let pending = self.pending.shift_remove(&id).unwrap();
         if let PromptReply::Password(reply) = pending.reply {
             reply
                 .send(Ok(PasswordAnswer { password, remember }))
@@ -139,12 +139,12 @@ impl Runtime {
         Ok(())
     }
     pub(super) fn cancel(&mut self, id: TerminalPromptId) {
-        if let Some(pending) = self.pending.remove(&id) {
+        if let Some(pending) = self.pending.shift_remove(&id) {
             pending.cancel();
         }
     }
     pub(super) fn cancel_all(&mut self) {
-        while let Some((_, pending)) = self.pending.pop_first() {
+        for (_, pending) in self.pending.drain(..) {
             pending.cancel();
         }
     }

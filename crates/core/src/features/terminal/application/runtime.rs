@@ -23,7 +23,8 @@ use crate::{
     },
     publish::{Publish, Revised},
 };
-use std::{collections::BTreeMap, sync::Arc};
+use indexmap::IndexMap;
+use std::sync::Arc;
 use tokio::{
     sync::{mpsc, watch},
     task::JoinSet,
@@ -48,7 +49,7 @@ pub(crate) struct Runtime {
     secrets: Arc<dyn SecretsPort>,
     keys: Arc<dyn PrivateKeyPort>,
     references: References,
-    pending: BTreeMap<TerminalPromptId, Pending>,
+    pending: IndexMap<TerminalPromptId, Pending>,
     tasks: JoinSet<()>,
     prompts: JoinSet<Option<TerminalPromptId>>,
     closing: bool,
@@ -77,7 +78,7 @@ impl Runtime {
             secrets: dependencies.secrets,
             keys: dependencies.keys,
             references: dependencies.references,
-            pending: BTreeMap::new(),
+            pending: IndexMap::new(),
             tasks: JoinSet::new(),
             prompts: JoinSet::new(),
             closing: false,
