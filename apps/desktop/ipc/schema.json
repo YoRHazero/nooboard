@@ -1608,9 +1608,17 @@
             "data": {
               "type": "object",
               "required": [
+                "revision",
+                "session",
                 "targets"
               ],
               "properties": {
+                "revision": {
+                  "type": "string"
+                },
+                "session": {
+                  "type": "string"
+                },
                 "targets": {
                   "type": "array",
                   "items": {

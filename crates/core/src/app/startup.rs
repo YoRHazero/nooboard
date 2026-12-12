@@ -108,6 +108,7 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
             crate::features::devices::adapters::network::port(network.clone()),
             Arc::new(config.clone()),
         );
+        let observed_clipboard = clipboard.subscribe();
         let (sync, sync_runtime) = sync::create(
             clipboard,
             Arc::new(crate::features::clipboard::adapters::content::ContentAdapter),
@@ -145,6 +146,7 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
             configuration: config.clone(),
             devices: device.requests.clone(),
             sync: sync.requests.clone(),
+            clipboard: observed_clipboard,
             history: history.requests.clone(),
             snapshots: receiver,
             events: events.clone(),

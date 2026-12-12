@@ -13,6 +13,7 @@ export function ClipboardPanel() {
   const sendCurrentMutation = useSendCurrentMutation();
 
   const { t } = useI18n();
+  const session = useSnapshot((s) => s.session);
   const current = useSnapshot((s) => s.current);
   const peers = useSnapshot((s) => s.peers);
   const manualTargets = useSnapshot((s) => s.manualTargets);
@@ -103,7 +104,15 @@ export function ClipboardPanel() {
           <Button
             variant="primary"
             disabled={!available || settings.paused || (!current.text && !image && !files)}
-            onClick={() => execute(() => sendCurrentMutation.mutateAsync(manualTargets))}
+            onClick={() =>
+              execute(() =>
+                sendCurrentMutation.mutateAsync({
+                  session,
+                  revision: current.revision,
+                  targets: [...manualTargets],
+                }),
+              )
+            }
           >
             {image
               ? t('transfers:sendImage')

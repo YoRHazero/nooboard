@@ -238,3 +238,64 @@ async fn explicit_target_during_selection_change() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn content_changes_after_click() {
+    bounded(async {
+        let (a, b) = (Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        pair(&aa, &ab).await;
+        let directory = tempfile::tempdir().unwrap();
+        ab.set_settings(Settings {
+            receive_directory: Some(directory.path().into()),
+            ..ab.status().settings
+        })
+        .await
+        .unwrap();
+        a.copy(Payload::Text("previewed text".into()));
+        wait(&aa, |s| s.current.text.as_deref() == Some("previewed text")).await;
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), b"file selected later").unwrap();
+        a.block_read.store(true, Ordering::SeqCst);
+        let sender = aa.clone();
+        let action = tokio::spawn(async move { sender.send_current().await });
+        a.entered.notified().await;
+        a.copy(Payload::Files(vec![source.path().into()]));
+        a.release.notify_one();
+        assert!(matches!(
+            action.await.unwrap(),
+            Err(Error::ClipboardChanged)
+        ));
+        wait(&aa, |s| s.current.kind == ClipboardKind::Files).await;
+        assert!(aa.snapshot().content_transfers.is_empty());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+        let frame = aa.snapshot();
+        assert!(matches!(
+            aa.send_preview(
+                "old-session",
+                frame.current.revision,
+                frame.status.manual_targets.clone()
+            )
+            .await,
+            Err(Error::ClipboardChanged)
+        ));
+        let id = aa
+            .send_preview(
+                &frame.session,
+                frame.current.revision,
+                frame.status.manual_targets,
+            )
+            .await
+            .unwrap();
+        wait(&ab, |s| {
+            s.content_transfers
+                .iter()
+                .any(|r| r.id == id && r.stage == ContentStage::Completed)
+        })
+        .await;
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+    })
+    .await;
+}

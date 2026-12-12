@@ -9,6 +9,7 @@
   "save": "保存未完成。",
   "backendNotConnected": "后端尚未连接。",
   "paused": "同步已暂停，请先恢复。",
+  "clipboardChanged": "剪贴板内容已变化，请重新确认后再发送。",
   "noTargets": "请先选择手动发送的设备。",
   "peerRemoved": "所选设备已解除配对，请重新选择。",
   "invalidTargets": "请选择已配对的设备。",

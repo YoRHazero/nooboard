@@ -83,6 +83,8 @@ pub enum Request {
         noob_id: String,
     },
     SendCurrent {
+        session: String,
+        revision: String,
         targets: Vec<String>,
     },
     SelectFiles {

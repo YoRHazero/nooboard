@@ -101,7 +101,10 @@ it('releases a connection that finishes after the owner is disposed', async () =
   expect(session.close).toHaveBeenCalledOnce();
   expect(useApplicationStore.getState().connection.phase).toBe('disposed');
   await expect(
-    backendRequest({ type: 'sendCurrent', data: { targets: [] } }, 'sent'),
+    backendRequest(
+      { type: 'sendCurrent', data: { session: 'previous', revision: '1', targets: [] } },
+      'sent',
+    ),
   ).rejects.toMatchObject({
     problem: { code: 'stopped' },
   });
@@ -137,7 +140,10 @@ it('latches a stopped stream until reconnect and retains the last snapshot for e
   expect(getBackendSnapshot()).toBe(before);
   expect(useApplicationStore.getState().connection.phase).toBe('offline');
   await expect(
-    backendRequest({ type: 'sendCurrent', data: { targets: [] } }, 'sent'),
+    backendRequest(
+      { type: 'sendCurrent', data: { session: 'previous', revision: '1', targets: [] } },
+      'sent',
+    ),
   ).rejects.toMatchObject({
     problem: { code: 'backendNotConnected' },
   });

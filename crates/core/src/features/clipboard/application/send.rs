@@ -1,8 +1,17 @@
 use super::*;
 use crate::contracts::clipboard::{Payload, ReadState};
 impl Runtime {
-    pub(super) async fn send_current(&mut self, targets: Vec<String>) -> Result<MessageId> {
+    pub(super) async fn send_current(
+        &mut self,
+        revision: u64,
+        targets: Vec<String>,
+    ) -> Result<MessageId> {
         let snapshot = self.clipboard.read().await?;
+        if snapshot.revision != revision {
+            // Refresh the preview without authorizing a different manual send.
+            self.observe(snapshot, true).await?;
+            return Err(Error::ClipboardChanged);
+        }
         self.observe(snapshot.clone(), false).await?;
         let ReadState::Ready(payload) = snapshot.content else {
             return Err(Error::Ineligible);

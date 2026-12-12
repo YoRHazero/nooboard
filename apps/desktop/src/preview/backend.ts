@@ -212,6 +212,11 @@ export class PreviewBackend implements BackendTransport {
         );
         break;
       case 'sendCurrent': {
+        if (
+          request.data.session !== this.snapshot.session ||
+          request.data.revision !== this.snapshot.current.revision
+        )
+          throw fail('clipboardChanged');
         const id = { session: this.snapshot.session, sequence: String(++this.sequence) };
         if (this.snapshot.settings.paused) throw fail('paused');
         if (!request.data.targets.length) throw fail('noTargets');

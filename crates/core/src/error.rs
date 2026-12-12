@@ -30,6 +30,8 @@ pub enum Error {
     Busy,
     #[error("synchronization is paused")]
     Paused,
+    #[error("clipboard changed since preview")]
+    ClipboardChanged,
     #[error("unsupported clipboard content")]
     Ineligible,
     #[error("invalid configuration")]

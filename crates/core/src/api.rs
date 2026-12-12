@@ -95,6 +95,7 @@ pub struct App {
     pub(crate) configuration: configuration::Handle,
     pub(crate) devices: mpsc::Sender<devices::Request>,
     pub(crate) sync: mpsc::Sender<sync::Request>,
+    pub(crate) clipboard: watch::Receiver<Option<crate::contracts::clipboard::Snapshot>>,
     pub(crate) history: mpsc::Sender<history::Request>,
     pub(crate) snapshots: watch::Receiver<AppSnapshot>,
     pub(crate) events: broadcast::Sender<Event>,
@@ -207,7 +208,29 @@ impl App {
     }
     /// One-shot destinations. Only select_targets changes the saved selection.
     pub async fn send_to(&self, targets: Vec<String>) -> Result<MessageId> {
+        let revision = self
+            .clipboard
+            .borrow()
+            .as_ref()
+            .ok_or(Error::Ineligible)?
+            .revision;
+        self.send_revision(revision, targets).await
+    }
+    /// Send only the preview the caller confirmed, even across service restarts.
+    pub async fn send_preview(
+        &self,
+        session: &str,
+        revision: u64,
+        targets: Vec<String>,
+    ) -> Result<MessageId> {
+        if self.snapshots.borrow().session != session {
+            return Err(Error::ClipboardChanged);
+        }
+        self.send_revision(revision, targets).await
+    }
+    async fn send_revision(&self, revision: u64, targets: Vec<String>) -> Result<MessageId> {
         request(&self.sync, &self.stopped, |reply| sync::Request::Send {
+            revision,
             targets,
             reply,
         })

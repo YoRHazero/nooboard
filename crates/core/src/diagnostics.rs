@@ -75,8 +75,22 @@ impl Session {
         }
     }
     pub async fn copy(&self, text: String) -> Result<()> {
-        self.input.write(Payload::Text(text)).await?;
-        Ok(())
+        // The input adapter is an independent pasteboard client. Wait for Core's
+        // preview before accepting an immediate manual send from a diagnostic probe.
+        let mut frames = self.app.subscribe();
+        let previous = frames.borrow().current.revision;
+        self.input.write(Payload::Text(text.clone())).await?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            frames
+                .wait_for(|frame| {
+                    frame.current.revision > previous && frame.current.text.as_ref() == Some(&text)
+                })
+                .await
+                .map(|_| ())
+                .map_err(|_| crate::Error::Stopped)
+        })
+        .await
+        .map_err(|_| crate::Error::Clipboard(nooboard_clipboard::Error::Timeout))?
     }
     pub async fn read(&self) -> Result<Option<String>> {
         Ok(match self.input.read().await?.content {
@@ -182,6 +196,10 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        a.copy("manual after external copy".into()).await.unwrap();
+        a.app.send_current().await.unwrap();
+        wait_for(|| b.app.snapshot().current.text.as_deref() == Some("manual after external copy"))
+            .await;
         a.shutdown().await.unwrap();
         b.shutdown().await.unwrap();
     }

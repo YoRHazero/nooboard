@@ -75,9 +75,19 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
         }
         Request::SelectTargets { targets } => app.select_targets(targets).await,
         Request::Unpair { noob_id } => app.unpair(noob_id).await,
-        Request::SendCurrent { targets } => {
+        Request::SendCurrent {
+            session,
+            revision,
+            targets,
+        } => {
             return app
-                .send_to(targets)
+                .send_preview(
+                    &session,
+                    revision
+                        .parse()
+                        .map_err(|_| errors::ui("clipboardChanged"))?,
+                    targets,
+                )
                 .await
                 .map(|id| Reply::Sent(id.into()))
                 .map_err(errors::core);

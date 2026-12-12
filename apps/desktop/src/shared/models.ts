@@ -49,6 +49,7 @@ export interface TextItem {
   copiedAt: number;
 }
 export interface ClipboardItem extends TextItem {
+  revision: string;
   kind: Wire.ClipboardKind;
   files: readonly string[];
   preview: string | null;

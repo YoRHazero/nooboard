@@ -23,6 +23,7 @@ use tokio::sync::{mpsc, watch};
 type PreviewResult = (u64, crate::Result<(Vec<u8>, u32, u32)>);
 pub(crate) enum Request {
     Send {
+        revision: u64,
         targets: Vec<String>,
         reply: Reply<MessageId>,
     },
@@ -323,8 +324,12 @@ impl Runtime {
     }
     async fn command(&mut self, request: Request) {
         match request {
-            Request::Send { targets, reply } => {
-                let result = self.send_current(targets).await;
+            Request::Send {
+                revision,
+                targets,
+                reply,
+            } => {
+                let result = self.send_current(revision, targets).await;
                 self.reply(reply, result);
             }
             Request::Files {
