@@ -724,6 +724,7 @@
       "type": "object",
       "required": [
         "addresses",
+        "configuredPairingPort",
         "deviceName",
         "fingerprint",
         "noobId",
@@ -747,6 +748,11 @@
           "items": {
             "$ref": "#/definitions/LocalAddress"
           }
+        },
+        "configuredPairingPort": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0.0
         },
         "deviceName": {
           "type": "string"

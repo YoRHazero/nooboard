@@ -69,28 +69,46 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
         let (identity_service, identity) =
             IdentityService::start(input.identity, IdentityOptions::default()).await?;
         services.identity = Some(identity_service);
-        let dependencies =
-            crate::app::adapters::network_identity::network_dependencies(identity.clone())?;
-        let (network_service, network, network_events) = NetworkService::start(
-            nooboard_network::Options {
-                device_name: config.settings.device_name.clone(),
-                listen: config
-                    .settings
-                    .listen_address
-                    .parse()
-                    .map_err(|_| Error::Configuration)?,
-                pairing_listen: config
-                    .settings
-                    .pairing_listen_address
-                    .parse()
-                    .map_err(|_| Error::Configuration)?,
-                discovery: config.settings.discoverable,
-                trusted_peers,
-                ..Default::default()
-            },
-            dependencies,
-        )
-        .await?;
+        let mut options = nooboard_network::Options {
+            device_name: config.settings.device_name.clone(),
+            listen: config
+                .settings
+                .listen_address
+                .parse()
+                .map_err(|_| Error::Configuration)?,
+            pairing_listen: config
+                .settings
+                .pairing_listen_address
+                .parse()
+                .map_err(|_| Error::Configuration)?,
+            discovery: config.settings.discoverable,
+            trusted_peers,
+            ..Default::default()
+        };
+        let mut startup = config.settings.clone();
+        let launch_network = |options| {
+            let identity = identity.clone();
+            async move {
+                let dependencies =
+                    crate::app::adapters::network_identity::network_dependencies(identity)?;
+                Ok::<_, Error>(NetworkService::start(options, dependencies).await?)
+            }
+        };
+        let (network_service, network, network_events) = match launch_network(options.clone()).await
+        {
+            Err(Error::Network(error))
+                if error.kind() == nooboard_network::ErrorKind::PairingBind
+                    && options.pairing_listen.port() != 0 =>
+            {
+                // Preserve the saved preference. Recover only the pairing port on the
+                // same interface so the user can correct it from the device editor.
+                options.pairing_listen.set_port(0);
+                let running = launch_network(options).await?;
+                startup.pairing_listen_address = running.1.status().pairing_address.to_string();
+                running
+            }
+            result => result?,
+        };
         services.network = Some(network_service);
         network.set_accepting(config.settings.accepting()).await?;
         network.set_paused(config.settings.paused).await?;
@@ -101,7 +119,6 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
         let terminal_owner = Arc::new(tokio::sync::Mutex::new(terminal_service));
         let (stop, stopped) = watch::channel(false);
         let (persist_stop, persist_stopped) = watch::channel(false);
-        let startup = config.settings.clone();
         let (config, config_runtime) = configuration::channel(config, stopped.clone());
         let (history, history_runtime) = history::channel(stopped.clone());
         let (device, device_runtime) = devices::create(
@@ -147,6 +164,7 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
             devices: device.requests.clone(),
             sync: sync.requests.clone(),
             clipboard: observed_clipboard,
+            pairing_address: network.status().pairing_address,
             history: history.requests.clone(),
             snapshots: receiver,
             events: events.clone(),

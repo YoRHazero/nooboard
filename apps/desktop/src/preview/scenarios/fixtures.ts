@@ -107,6 +107,7 @@ export function snapshotFixture(): BackendSnapshot {
       platform: 'macOS',
       syncPort: 24816,
       pairingPort: 24817,
+      configuredPairingPort: 24817,
       addresses: [{ interface: 'en0', ip: '192.168.1.24', pairingAddress: '192.168.1.24:24817' }],
       addressError: null,
       noobId: 'a81f2c90d56a97b120030f1ed7916a28c56da0178ebf4913b287e91f384057ca',

@@ -36,6 +36,7 @@ pub fn core(error: nooboard_core::Error) -> UiError {
         Error::Paused => "paused",
         Error::ClipboardChanged => "clipboardChanged",
         Error::Ineligible => "ineligible",
+        Error::PairingPortUnavailable => "portInUse",
         Error::Configuration => "configuration",
         Error::AlreadyPaired => "identityChanged",
         Error::Fingerprint => "fingerprint",

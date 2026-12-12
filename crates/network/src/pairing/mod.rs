@@ -33,6 +33,13 @@ impl Contact {
         crate::peers::certificate::noob_id(&self.certificate).map_err(|_| Error::Protocol)
     }
 }
+pub(crate) async fn check_address(
+    address: std::net::SocketAddr,
+) -> crate::error::InternalResult<()> {
+    drop(Endpoint::listen(address).await?);
+    Ok(())
+}
+
 // Pairing endpoints use the IP, port and scope advertised in their socket address.
 fn endpoint_address(mut address: std::net::SocketAddr) -> std::net::SocketAddr {
     if let std::net::SocketAddr::V6(addr) = &mut address {

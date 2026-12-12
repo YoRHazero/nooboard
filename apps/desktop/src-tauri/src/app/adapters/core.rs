@@ -21,7 +21,7 @@ pub struct Connection {
 #[derive(Clone)]
 pub enum State {
     Starting,
-    Ready(Connection),
+    Ready(Arc<Connection>),
     Failed,
     Stopped,
 }
@@ -115,7 +115,7 @@ impl Backend {
             let connection = backend.connection();
             // Register ownership before yielding to a concurrently requested shutdown.
             *running = Some(backend);
-            self.state.send_replace(State::Ready(connection));
+            self.state.send_replace(State::Ready(Arc::new(connection)));
             if self.exit.exiting() {
                 return Err(Error::Closing);
             }

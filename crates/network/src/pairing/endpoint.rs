@@ -20,12 +20,17 @@ pub struct Endpoint {
     stop: watch::Sender<bool>,
 }
 impl Endpoint {
+    pub(crate) async fn listen(address: SocketAddr) -> crate::error::InternalResult<TcpListener> {
+        TcpListener::bind(endpoint_address(address))
+            .await
+            .map_err(crate::error::Failure::PairingBind)
+    }
     pub async fn bind(
         address: SocketAddr,
         local: Contact,
         events: mpsc::Sender<Event>,
     ) -> crate::error::InternalResult<Self> {
-        let listener = TcpListener::bind(endpoint_address(address)).await?;
+        let listener = Self::listen(address).await?;
         let address = endpoint_address(listener.local_addr()?);
         let mut listener = Listener::new(listener);
         let identity = local;

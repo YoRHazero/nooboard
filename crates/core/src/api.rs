@@ -95,6 +95,7 @@ pub struct App {
     pub(crate) configuration: configuration::Handle,
     pub(crate) devices: mpsc::Sender<devices::Request>,
     pub(crate) sync: mpsc::Sender<sync::Request>,
+    pub(crate) pairing_address: std::net::SocketAddr,
     pub(crate) clipboard: watch::Receiver<Option<crate::contracts::clipboard::Snapshot>>,
     pub(crate) history: mpsc::Sender<history::Request>,
     pub(crate) snapshots: watch::Receiver<AppSnapshot>,
@@ -141,6 +142,19 @@ impl App {
         &self.certificate
     }
     pub async fn set_settings(&self, settings: Settings) -> Result<()> {
+        if settings.pairing_listen_address
+            != self.configuration.current().settings.pairing_listen_address
+        {
+            let address: std::net::SocketAddr = settings
+                .pairing_listen_address
+                .parse()
+                .map_err(|_| Error::Configuration)?;
+            if address.port() != 0 && address != self.pairing_address {
+                nooboard_network::NetworkService::check_pairing_address(address)
+                    .await
+                    .map_err(|_| Error::PairingPortUnavailable)?;
+            }
+        }
         self.configuration
             .change(Change::Settings(settings))
             .await?;

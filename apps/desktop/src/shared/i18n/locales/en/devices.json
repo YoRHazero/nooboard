@@ -31,6 +31,7 @@
   "noAddress": "No address available. Check your connection.",
   "localInfo": "Device info",
   "deviceName": "Device name",
+  "pairingPortPending": "Currently using port {{actual}}. The saved port {{saved}} will be tried on restart.",
   "pairingPort": "Pairing port",
   "identity": "Device identity",
   "localBird": "This device’s bird",

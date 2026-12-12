@@ -38,6 +38,10 @@ pub struct NetworkService {
     task: JoinHandle<InternalResult<()>>,
 }
 impl NetworkService {
+    /// Preflight only. Another process can take the address after the probe.
+    pub async fn check_pairing_address(address: SocketAddr) -> Result<()> {
+        pairing::check_address(address).await.map_err(Into::into)
+    }
     /// Requires a Tokio runtime. Returns the owner, a cloneable request handle and
     /// the single event receiver after identity, listeners and discovery are ready.
     pub async fn start(

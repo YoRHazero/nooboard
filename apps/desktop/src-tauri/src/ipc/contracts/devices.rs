@@ -66,6 +66,7 @@ pub struct LocalDevice {
     pub platform: String,
     pub sync_port: u16,
     pub pairing_port: u16,
+    pub configured_pairing_port: u16,
     pub addresses: Vec<LocalAddress>,
     pub address_error: Option<UiError>,
 }

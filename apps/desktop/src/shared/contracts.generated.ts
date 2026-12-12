@@ -110,6 +110,7 @@ export type LocalAddress = { interface: string; ip: string; pairingAddress: stri
 export type LocalDevice = {
   addressError?: UiError | null;
   addresses: Array<LocalAddress>;
+  configuredPairingPort: number;
   deviceName: string;
   fingerprint: string;
   noobId: string;

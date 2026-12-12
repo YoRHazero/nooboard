@@ -34,6 +34,8 @@ pub enum Error {
     ClipboardChanged,
     #[error("unsupported clipboard content")]
     Ineligible,
+    #[error("pairing port unavailable")]
+    PairingPortUnavailable,
     #[error("invalid configuration")]
     Configuration,
     #[error("peer identity differs")]

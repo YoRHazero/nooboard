@@ -12,6 +12,7 @@ pub enum ErrorKind {
     Persistence,
     Protocol,
     Unavailable,
+    PairingBind,
     Timeout,
     Cancelled,
     TooLarge,
@@ -50,6 +51,8 @@ impl From<Failure> for Error {
 }
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Failure {
+    #[error("cannot bind the pairing listener")]
+    PairingBind(#[source] std::io::Error),
     #[error("network I/O failed")]
     Io(#[from] std::io::Error),
     #[error("TLS configuration failed")]
@@ -88,6 +91,7 @@ pub(crate) enum Failure {
 impl Failure {
     pub fn kind(&self) -> ErrorKind {
         match self {
+            Self::PairingBind(_) => ErrorKind::PairingBind,
             Self::Io(_) | Self::Disconnected => ErrorKind::Unavailable,
             Self::Tls(_) | Self::Identity => ErrorKind::Identity,
             Self::Unpaired => ErrorKind::Unpaired,

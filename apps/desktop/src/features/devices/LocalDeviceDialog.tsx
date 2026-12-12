@@ -17,7 +17,7 @@ export function LocalDeviceDialog({ onClose }: { onClose: () => void }) {
   const localDevice = useSnapshot((s) => s.localDevice);
   const [initial] = useState(localDevice);
   const [deviceName, setDeviceName] = useState(initial.deviceName);
-  const [pairingPort, setPairingPort] = useState(String(initial.pairingPort));
+  const [pairingPort, setPairingPort] = useState(String(initial.configuredPairingPort));
   const [error, setError] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -40,7 +40,7 @@ export function LocalDeviceDialog({ onClose }: { onClose: () => void }) {
       await updateLocalDeviceMutation.mutateAsync([
         {
           deviceName: deviceName.trim(),
-          ...(pairing !== initial.pairingPort ? { pairingPort: pairing } : {}),
+          ...(pairing !== initial.configuredPairingPort ? { pairingPort: pairing } : {}),
         },
       ]);
       onClose();
@@ -59,6 +59,14 @@ export function LocalDeviceDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <LocalAddresses device={localDevice} />
+        {localDevice.pairingPort !== localDevice.configuredPairingPort && (
+          <p role="status" className="field-note">
+            {t('devices:pairingPortPending', {
+              actual: localDevice.pairingPort,
+              saved: localDevice.configuredPairingPort,
+            })}
+          </p>
+        )}
         <div className="local-device-fields">
           <label className="form-field">
             <span>{t('devices:deviceName')}</span>

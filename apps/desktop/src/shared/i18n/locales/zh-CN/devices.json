@@ -31,6 +31,7 @@
   "noAddress": "暂无可用地址，请检查网络连接。",
   "localInfo": "本机信息",
   "deviceName": "设备名称",
+  "pairingPortPending": "当前使用端口 {{actual}}，已保存端口 {{saved}}。重启时会尝试使用已保存的端口。",
   "pairingPort": "配对端口",
   "identity": "设备标识",
   "localBird": "本机肥啾",

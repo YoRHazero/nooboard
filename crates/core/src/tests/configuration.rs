@@ -225,3 +225,40 @@ async fn every_document_format_fills_only_a_missing_receive_directory_and_persis
         }
     }
 }
+
+#[tokio::test]
+async fn unavailable_pairing_port_is_rejected_and_startup_recovers_if_taken_later() {
+    let root = tempfile::tempdir().unwrap();
+    let db = || BackendConfig::Sqlite(SqliteOptions::file(root.path().join("test.db")));
+    let clip = Clipboard::new();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap().to_string();
+    let (mut service, app) = start_with(&clip, db(), settings()).await.unwrap();
+    let requested = Settings {
+        pairing_listen_address: addr.clone(),
+        ..settings()
+    };
+    assert!(matches!(
+        app.set_settings(requested.clone()).await,
+        Err(Error::PairingPortUnavailable)
+    ));
+    assert_eq!(app.status().settings, settings());
+    drop(taken);
+    app.set_settings(requested.clone()).await.unwrap();
+    let _other = std::net::TcpListener::bind(&addr).unwrap();
+    service.shutdown().await.unwrap();
+    let (mut recovered, app) = start_with(&clip, db(), settings()).await.unwrap();
+    wait(&app, |s| s.local_network.pairing_port != 0).await;
+    assert!(app.status().restart_required);
+    assert_eq!(app.status().settings, requested);
+    let active = app.snapshot().onboarding.pairing_address;
+    assert_ne!(active, addr);
+    app.set_settings(Settings {
+        pairing_listen_address: active,
+        ..settings()
+    })
+    .await
+    .unwrap();
+    assert!(!app.status().restart_required);
+    recovered.shutdown().await.unwrap();
+}

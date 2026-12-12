@@ -15,6 +15,14 @@ pub fn local_device(
         .into(),
         sync_port: network.sync_port,
         pairing_port: network.pairing_port,
+        configured_pairing_port: status
+            .settings
+            .pairing_listen_address
+            .parse::<std::net::SocketAddr>()
+            .map(|a| a.port())
+            .ok()
+            .filter(|p| *p != 0)
+            .unwrap_or(network.pairing_port),
         addresses: network
             .addresses
             .into_iter()

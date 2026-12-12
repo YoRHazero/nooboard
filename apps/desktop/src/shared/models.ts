@@ -25,6 +25,7 @@ export type LocalAddress = Wire.LocalAddress;
 export interface LocalDevice extends DeviceIdentity {
   syncPort: number;
   pairingPort: number;
+  configuredPairingPort: number;
   addresses: readonly LocalAddress[];
   addressError: Problem | null;
 }

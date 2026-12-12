@@ -183,12 +183,19 @@ export class PreviewBackend implements BackendTransport {
           Object.entries(request.data.patch).filter(([, v]) => v != null),
         );
         if (request.type === 'updateSyncSettings') Object.assign(this.snapshot.settings, patch);
-        else Object.assign(this.snapshot.localDevice, patch);
+        else {
+          if (patch.deviceName != null)
+            this.snapshot.localDevice.deviceName = String(patch.deviceName);
+          if (patch.pairingPort != null)
+            this.snapshot.localDevice.configuredPairingPort = Number(patch.pairingPort);
+        }
         const revision = String(BigInt(this.snapshot.configuration.savedRevision) + 1n);
         this.snapshot.configuration = {
           savedRevision: revision,
           effectiveRevision: revision,
-          restartRequired: false,
+          restartRequired:
+            this.snapshot.localDevice.configuredPairingPort !==
+            this.snapshot.localDevice.pairingPort,
         };
         this.publish();
         return { type: 'saved', data: { revision } };
