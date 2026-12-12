@@ -141,23 +141,34 @@ struct ConnectionProvider {
 }
 impl SshConnectionProvider for ConnectionProvider {
     fn prepare(&self) -> BoxFuture<'_, std::result::Result<SshConnectOptions, TerminalError>> {
+        Box::pin(async move { Ok(self.prepare_with_fallbacks().await?.0) })
+    }
+    fn prepare_with_fallbacks(
+        &self,
+    ) -> BoxFuture<
+        '_,
+        std::result::Result<(SshConnectOptions, Vec<std::net::SocketAddr>), TerminalError>,
+    > {
         Box::pin(async move {
-            let address = self
+            let (address, fallbacks) = self
                 .services
                 .devices
                 .resolve(self.config.address.clone(), self.config.port)
                 .await
                 .map_err(terminal_error)?;
-            Ok(SshConnectOptions {
-                address,
-                username: self.config.username.clone(),
-                auth_provider: Arc::new(AuthAdapter(AuthSession {
-                    target: self.config.clone(),
-                    secrets: self.services.secrets.clone(),
-                    coordinator: self.services.coordinator.clone(),
-                    password_to_save: Mutex::new(None),
-                })),
-            })
+            Ok((
+                SshConnectOptions {
+                    address,
+                    username: self.config.username.clone(),
+                    auth_provider: Arc::new(AuthAdapter(AuthSession {
+                        target: self.config.clone(),
+                        secrets: self.services.secrets.clone(),
+                        coordinator: self.services.coordinator.clone(),
+                        password_to_save: Mutex::new(None),
+                    })),
+                },
+                fallbacks,
+            ))
         })
     }
 }

@@ -5,7 +5,7 @@ use russh::{
     keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate},
 };
 use std::{
-    net::Shutdown,
+    net::{Shutdown, SocketAddr},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -156,37 +156,67 @@ pub(crate) async fn request<T>(
         .map_err(error)
 }
 
+async fn connect_tcp(
+    first: SocketAddr,
+    fallbacks: Vec<SocketAddr>,
+    budget: Duration,
+    mut trying: impl FnMut(SocketAddr),
+) -> Result<(SocketAddr, TcpStream)> {
+    let start = Instant::now();
+    let mut addresses = std::iter::once(first).chain(fallbacks).peekable();
+    while let Some(address) = addresses.next() {
+        trying(address);
+        let remaining = budget.saturating_sub(start.elapsed());
+        let attempt = if addresses.peek().is_some() {
+            remaining.min(Duration::from_secs(2)).min(remaining / 2)
+        } else {
+            remaining
+        };
+        match timeout(attempt, TcpStream::connect(address)).await {
+            Ok(Ok(stream)) => return Ok((address, stream)),
+            _ if addresses.peek().is_some() && start.elapsed() < budget => continue,
+            Ok(Err(e)) => return Err(error(e)),
+            Err(_) => return Err(error("TCP connection timed out")),
+        }
+    }
+    Err(error("no available SSH endpoint"))
+}
+
 pub(crate) async fn connect(
     target: &SshStartTarget,
     context: &Context,
     incoming: Option<mpsc::Sender<IncomingForward>>,
 ) -> Result<Arc<Connection>> {
-    let options = tokio::select! {
+    let (options, fallbacks) = tokio::select! {
         biased;
         _ = context.stop.cancelled() => return Err(TerminalError::cancelled()),
-        result = timeout(context.options.io.connect_timeout, target.provider.prepare()) => {
+        result = timeout(context.options.io.connect_timeout, target.provider.prepare_with_fallbacks()) => {
             result.map_err(|_| TerminalError::new(
                 TerminalErrorKind::AddressUnavailable, "address preparation timed out",
             ))??
         }
     };
-    if options.username != target.summary.username || options.address.port() != target.summary.port
+    if options.username != target.summary.username
+        || options.address.port() != target.summary.port
+        || fallbacks.iter().any(|a| a.port() != target.summary.port)
     {
         return Err(TerminalError::invalid(
             "connection provider changed the frozen SSH username or port",
         ));
     }
-    context.event(DriverEvent::Resolved {
-        id: context.id,
-        address: options.address,
-    });
-    let stream = tokio::select! {
-        biased;
-        _ = context.stop.cancelled() => return Err(TerminalError::cancelled()),
-        result = timeout(context.options.io.connect_timeout, TcpStream::connect(options.address)) => {
-            result.map_err(|_| error("TCP connection timed out"))?.map_err(error)?
-        }
-    };
+    let (address, stream) = context
+        .startup_step(connect_tcp(
+            options.address,
+            fallbacks,
+            context.options.io.connect_timeout,
+            |address| {
+                context.event(DriverEvent::Resolved {
+                    id: context.id,
+                    address,
+                })
+            },
+        ))
+        .await?;
     let stream = stream.into_std().map_err(error)?;
     let socket = stream.try_clone().map_err(error)?;
     let stream = TcpStream::from_std(stream).map_err(error)?;
@@ -198,7 +228,7 @@ pub(crate) async fn connect(
         request: SshHostVerificationRequest {
             owner_run_id: context.owner(),
             target_config_id: target.config_id,
-            address: options.address,
+            address,
             server_key: SshPublicKey {
                 algorithm: String::new(),
                 bytes: vec![],
@@ -418,4 +448,24 @@ pub(super) async fn run(
     tokio::select! { _ = context.children_drained.cancelled() => {}, _ = context.force.cancelled() => {} }
     connection.close(&context).await;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn tcp_fallback_reports_the_endpoint_that_connected() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live = listener.local_addr().unwrap();
+        let dead = SocketAddr::from(([127, 0, 0, 2], live.port()));
+        let mut attempts = vec![];
+        let (address, stream) = connect_tcp(dead, vec![live], Duration::from_secs(2), |a| {
+            attempts.push(a)
+        })
+        .await
+        .unwrap();
+        assert_eq!(attempts, [dead, live]);
+        assert_eq!(address, live);
+        assert_eq!(stream.peer_addr().unwrap(), live);
+    }
 }

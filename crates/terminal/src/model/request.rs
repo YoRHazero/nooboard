@@ -82,6 +82,13 @@ impl std::fmt::Debug for SshStartTarget {
 }
 pub trait SshConnectionProvider: Send + Sync {
     fn prepare(&self) -> BoxFuture<'_, Result<SshConnectOptions>>;
+
+    /// Alternate endpoints apply only to TCP setup, before host verification.
+    fn prepare_with_fallbacks(
+        &self,
+    ) -> BoxFuture<'_, Result<(SshConnectOptions, Vec<SocketAddr>)>> {
+        Box::pin(async move { Ok((self.prepare().await?, Vec::new())) })
+    }
 }
 
 pub struct SshConnectOptions {
