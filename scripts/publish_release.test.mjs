@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { collectReleaseArtifacts } from './release_artifacts.mjs';
 import { publishRelease } from './publish_release.mjs';
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const keyId = randomBytes(8);
+const rawKey = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+const keyPacket = Buffer.concat([Buffer.from('Ed'), keyId, rawKey]).toString('base64');
+const updaterPublicKey = Buffer.from(`untrusted comment: test key\n${keyPacket}\n`).toString(
+  'base64',
+);
+
+function signature(payload, algorithm = 'ED') {
+  const bytes = readFileSync(payload);
+  const message = algorithm === 'ED' ? createHash('blake2b512').update(bytes).digest() : bytes;
+  const proof = sign(null, message, privateKey);
+  const packet = Buffer.concat([Buffer.from(algorithm), keyId, proof]).toString('base64');
+  const comment = 'timestamp:0';
+  const global = sign(null, Buffer.concat([proof, Buffer.from(comment)]), privateKey);
+  return Buffer.from(
+    `untrusted comment: fixture\n${packet}\ntrusted comment: ${comment}\n${global.toString('base64')}\n`,
+  ).toString('base64');
+}
 
 function installers(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'nooboard-release-'));
@@ -24,9 +45,7 @@ function installers(t) {
     writeFileSync(
       file,
       file.endsWith('.sig')
-        ? Buffer.from(
-            'untrusted comment: test fixture\nsignature\ntrusted comment: timestamp:0\nglobal signature\n',
-          ).toString('base64')
+        ? signature(file.slice(0, -4), file.endsWith('.exe.sig') ? 'Ed' : 'ED')
         : `installer: ${path.basename(file)}`,
     );
   }
@@ -97,6 +116,7 @@ function githubStub(options = {}) {
 function request(root, stub, tag = 'v0.1.0') {
   return {
     github: stub.github,
+    updaterPublicKey,
     repo: { owner: 'example', repo: 'nooboard' },
     tag,
     artifactRoot: root,
@@ -258,6 +278,29 @@ test('missing, mismatched and malformed signatures stop before any API mutation'
     mutation(files.find((file) => file.endsWith('.app.tar.gz.sig')));
     const stub = githubStub();
     await assert.rejects(publishRelease(request(root, stub)), /non-empty|signature/);
+    assert.equal(stub.state.calls.length, 0);
+  }
+});
+
+test('rejects modified updater bytes, comments or signing keys before accessing GitHub', async (t) => {
+  for (const change of ['payload', 'comment', 'key', 'truncated']) {
+    const { root, files } = installers(t);
+    const stub = githubStub();
+    const args = request(root, stub);
+    const file = files.find((name) => name.endsWith('.app.tar.gz'));
+    const proof = file + '.sig';
+    if (change === 'payload') writeFileSync(file, 'different content');
+    if (change === 'key') delete args.updaterPublicKey;
+    if (change === 'comment') {
+      const decoded = Buffer.from(readFileSync(proof, 'utf8'), 'base64').toString('utf8');
+      writeFileSync(
+        proof,
+        Buffer.from(decoded.replace('timestamp:0', 'timestamp:1')).toString('base64'),
+      );
+    }
+    if (change === 'truncated')
+      writeFileSync(proof, Buffer.from('untrusted comment: fixture\n').toString('base64'));
+    await assert.rejects(publishRelease(args), /signature/);
     assert.equal(stub.state.calls.length, 0);
   }
 });

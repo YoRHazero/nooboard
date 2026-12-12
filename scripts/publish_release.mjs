@@ -3,10 +3,10 @@ import { checkReleaseVersion } from './check_release_version.mjs';
 import { collectReleaseArtifacts, createUpdateManifest } from './release_artifacts.mjs';
 
 /** Keep the release private until every installer has been uploaded successfully. */
-export async function publishRelease({ github, repo, tag, artifactRoot, body }) {
+export async function publishRelease({ github, repo, tag, artifactRoot, body, updaterPublicKey }) {
   const { prerelease } = checkReleaseVersion(tag, { release: tag?.slice(1) });
   const assets = collectReleaseArtifacts(artifactRoot);
-  assets.push(createUpdateManifest(artifactRoot, assets, repo, tag));
+  assets.push(createUpdateManifest(artifactRoot, assets, repo, tag, updaterPublicKey));
   const api = github.rest.repos;
   // Listing also finds drafts when resuming a failed publish job.
   const releases = await github.paginate(api.listReleases, {
