@@ -43,7 +43,8 @@ impl NetworkService {
         pairing::check_address(address).await.map_err(Into::into)
     }
     /// Requires a Tokio runtime. Returns the owner, a cloneable request handle and
-    /// the single event receiver after identity, listeners and discovery are ready.
+    /// the single event receiver after identity and listeners are ready. Discovery
+    /// is best-effort. Call enable_discovery(true) to retry and check its result.
     pub async fn start(
         options: Options,
         dependencies: NetworkDependencies,

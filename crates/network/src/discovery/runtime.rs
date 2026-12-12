@@ -24,6 +24,8 @@ pub(crate) struct Handle {
 }
 pub(crate) struct Runtime {
     driver: Option<Discovery>,
+    create_driver: fn(String) -> std::result::Result<Discovery, String>,
+    start_enabled: bool,
     own_id: String,
     name: String,
     pairing: SocketAddr,
@@ -42,11 +44,13 @@ impl Runtime {
         enabled: bool,
         capacity: usize,
         stop: watch::Receiver<bool>,
-    ) -> Result<(Self, Handle)> {
+    ) -> (Self, Handle) {
         let (tx, requests) = mpsc::channel(capacity);
         let (status, rx) = watch::channel(vec![]);
         let (_, observed) = watch::channel(vec![]);
-        let mut runtime = Self {
+        let runtime = Self {
+            create_driver: Discovery::new,
+            start_enabled: enabled,
             driver: None,
             own_id,
             name,
@@ -57,20 +61,18 @@ impl Runtime {
             stop,
             observed,
         };
-        if enabled {
-            runtime.enable()?;
-        }
-        Ok((
+        (
             runtime,
             Handle {
                 requests: tx,
                 status: rx,
             },
-        ))
+        )
     }
     fn enable(&mut self) -> Result<()> {
         if self.driver.is_none() {
-            let mut driver = Discovery::new(self.own_id.clone()).map_err(|_| Failure::Internal)?;
+            let mut driver =
+                (self.create_driver)(self.own_id.clone()).map_err(|_| Failure::Internal)?;
             driver
                 .advertise(&self.name, self.pairing, self.sync.port(), true)
                 .map_err(|_| Failure::Internal)?;
@@ -98,6 +100,11 @@ impl Runtime {
         self.status.publish(devices);
     }
     pub async fn run(mut self) -> Result<()> {
+        // Discovery is optional. Keep serving address queries, disable and explicit
+        // retries even when daemon creation or registration failed at startup.
+        if self.start_enabled {
+            let _ = self.enable();
+        }
         loop {
             if *self.stop.borrow() {
                 break;
@@ -132,12 +139,48 @@ impl Runtime {
                     None => break,
                 },
                 changed = self.observed.changed(), if self.driver.is_some() => {
-                    changed.map_err(|_| Failure::Internal)?;
-                    self.publish();
+                    if changed.is_err() {
+                        let _ = self.disable().await;
+                    } else {
+                        self.publish();
+                    }
                 },
             }
         }
         self.requests.close();
         self.disable().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn unavailable_mdns_does_not_stop_the_worker_or_block_retries() {
+        let (stop, stopped) = watch::channel(false);
+        let address = "127.0.0.1:24817".parse().unwrap();
+        let (mut runtime, handle) = Runtime::new(
+            "a".repeat(64),
+            "test".into(),
+            address,
+            address,
+            true,
+            4,
+            stopped,
+        );
+        runtime.create_driver = |_| Err("unavailable".into());
+        let task = tokio::spawn(runtime.run());
+        for enabled in [true, false, true] {
+            let (reply, received) = oneshot::channel();
+            handle
+                .requests
+                .send(Request::Enable { enabled, reply })
+                .await
+                .unwrap();
+            assert_eq!(received.await.unwrap().is_err(), enabled);
+            assert!(handle.status.borrow().is_empty());
+        }
+        stop.send_replace(true);
+        task.await.unwrap().unwrap();
     }
 }

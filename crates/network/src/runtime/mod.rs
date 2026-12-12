@@ -54,7 +54,7 @@ pub(crate) async fn start(options: Options, dependencies: NetworkDependencies) -
         options.discovery,
         options.queue_capacity,
         stopped.clone(),
-    )?;
+    );
     let (transfer_runtime, transfer) =
         transfer::runtime::Runtime::new(&options, links, events, stopped.clone())?;
     let initial = NetworkStatus {

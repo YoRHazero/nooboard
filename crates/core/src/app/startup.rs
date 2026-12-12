@@ -81,7 +81,8 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
                 .pairing_listen_address
                 .parse()
                 .map_err(|_| Error::Configuration)?,
-            discovery: config.settings.discoverable,
+            // The device owner enables discovery and surfaces any failure in onboarding.
+            discovery: false,
             trusted_peers,
             ..Default::default()
         };

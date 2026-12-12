@@ -80,7 +80,7 @@ src/
 
 `Options + NetworkDependencies` → `NetworkService::start` → 使用调用方身份能力 → 绑定监听器 → 启动各子 runtime → 返回 `(NetworkService, Network, NetworkEvents)`。
 
-服务需要在 Tokio runtime 内运行。默认使用固定监听端口；身份必须通过 `NetworkDependencies { identity: LocalIdentity }` 显式提供。`LocalIdentity::new(certificate, signer)` 接收公开证书和 `Arc<dyn IdentitySigner>`；签名接口是同步、有界的能力，不能依赖当前 TLS 任务所在的执行器继续调度。Core 使用 Identity Service 的独立 worker 实现该接口。测试自行生成临时签名器，关闭发现并使用回环临时端口。
+服务需要在 Tokio runtime 内运行。默认使用固定监听端口。发现驱动异步启动，初始化失败仍可按地址连接，调用 `enable_discovery(true)` 可重试并检查结果。身份必须通过 `NetworkDependencies { identity: LocalIdentity }` 显式提供。`LocalIdentity::new(certificate, signer)` 接收公开证书和 `Arc<dyn IdentitySigner>`；签名接口是同步、有界的能力，不能依赖当前 TLS 任务所在的执行器继续调度。Core 使用 Identity Service 的独立 worker 实现该接口。测试自行生成临时签名器，关闭发现并使用回环临时端口。
 
 Network 不再拥有 `IdentityOptions` 或 `native-credentials` feature。配置中的展示名称及监听地址在启动时确定；更改这些选项需要关闭后重启。关闭顺序为先 Network，后调用方的 Identity Service。
 
