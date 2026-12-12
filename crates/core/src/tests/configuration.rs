@@ -262,3 +262,71 @@ async fn unavailable_pairing_port_is_rejected_and_startup_recovers_if_taken_late
     assert!(!app.status().restart_required);
     recovered.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn bad_saved_address_does_not_prevent_other_peers_from_connecting() {
+    use crate::configuration::domain::change::Change;
+    bounded(async {
+        let (mut owner, app) = start(&Clipboard::new()).await;
+        let (mut b_owner, b) = start(&Clipboard::new()).await;
+        let (mut c_owner, c) = start(&Clipboard::new()).await;
+        let (bad, good) = if b.status().noob_id < c.status().noob_id {
+            (&b, &c)
+        } else {
+            (&c, &b)
+        };
+        for (local, remote) in [(&app, bad), (&app, good), (good, &app)] {
+            let mut passive = fixture(remote);
+            passive.address = None;
+            local.trust_peer(passive).await.unwrap();
+        }
+        let bad_id = bad.status().noob_id;
+        let good_id = good.status().noob_id;
+        // A syntactically valid saved address that resolves to no usable endpoint.
+        app.configuration
+            .change(Change::ConfigurePeer(
+                bad_id.clone(),
+                PeerSettings {
+                    address: Some("0.0.0.0:1".into()),
+                    auto_send: false,
+                },
+            ))
+            .await
+            .unwrap();
+        wait(&app, |s| s.fault.is_some()).await;
+        app.configure_peer(
+            good_id.clone(),
+            PeerSettings {
+                address: Some(good.status().listen_address),
+                auto_send: false,
+            },
+        )
+        .await
+        .unwrap();
+        wait(&app, |s| {
+            s.status
+                .peers
+                .iter()
+                .any(|p| p.noob_id == good_id && p.accepting)
+        })
+        .await;
+        assert!(app.status().effective_revision < app.status().configuration_revision);
+        app.configure_peer(
+            bad_id,
+            PeerSettings {
+                address: None,
+                auto_send: false,
+            },
+        )
+        .await
+        .unwrap();
+        wait(&app, |s| {
+            s.status.configuration_revision == s.status.effective_revision && s.fault.is_none()
+        })
+        .await;
+        owner.shutdown().await.unwrap();
+        b_owner.shutdown().await.unwrap();
+        c_owner.shutdown().await.unwrap();
+    })
+    .await;
+}

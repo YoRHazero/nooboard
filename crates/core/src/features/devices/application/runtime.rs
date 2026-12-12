@@ -187,6 +187,8 @@ impl Runtime {
         if self.applied_revision == Some(config.revision) {
             return Ok(());
         }
+        // Revoke removed identities and update discovery without waiting on DNS.
+        let mut failure = None;
         for id in self
             .applied
             .keys()
@@ -194,17 +196,58 @@ impl Runtime {
             .cloned()
             .collect::<Vec<_>>()
         {
-            self.network.revoke_peer(id.clone()).await?;
-            self.applied.remove(&id);
-        }
-        for (id, peer) in &config.peers {
-            let trusted = pairing::trusted(self.network.as_ref(), peer).await?;
-            if self.applied.get(id) != Some(&trusted) {
-                self.network.trust_peer(trusted.clone()).await?;
-                self.applied.insert(id.clone(), trusted);
+            match self.network.revoke_peer(id.clone()).await {
+                Ok(()) => {
+                    self.applied.remove(&id);
+                }
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
             }
         }
-        self.discover(config.settings.discoverable, false).await?;
+        if let Err(error) = self.discover(config.settings.discoverable, false).await {
+            failure.get_or_insert(error);
+        }
+
+        // There are at most 64 peers. A missing VPN hostname must not serialize
+        // every other lookup behind its timeout. Discard stale work on new settings.
+        let mut changes = self.config.subscribe();
+        if changes.borrow_and_update().revision != config.revision {
+            return Ok(());
+        }
+        let mut lookups = tokio::task::JoinSet::new();
+        for peer in config.peers.into_values() {
+            let network = self.network.clone();
+            lookups.spawn(async move { pairing::trusted(network.as_ref(), &peer).await });
+        }
+        while !lookups.is_empty() {
+            let result = tokio::select! {biased;
+                _ = changes.changed()=>return Ok(()),
+                result=lookups.join_next()=>result.expect("nonempty lookup set").map_err(|_|Error::Internal)?,
+            };
+            match result {
+                Ok(trusted) => {
+                    let id = trusted.identity.id.clone();
+                    if self.applied.get(&id) != Some(&trusted) {
+                        match self.network.trust_peer(trusted.clone()).await {
+                            Ok(()) => {
+                                self.applied.insert(id, trusted);
+                            }
+                            Err(error) => {
+                                failure.get_or_insert(error);
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(error) = failure {
+            // Preserve the previous effective revision until all changes apply.
+            return Err(error);
+        }
         self.applied_revision = Some(config.revision);
         self.fault = None;
         Ok(())
@@ -434,13 +477,22 @@ impl Runtime {
             } => {
                 let result = async {
                     settings.validate()?;
-                    if let Some(address) = &settings.address {
+                    if let Some(address) = &settings.address
+                        && self
+                            .config
+                            .current()
+                            .peers
+                            .get(&id)
+                            .is_none_or(|peer| peer.settings.address != settings.address)
+                    {
                         self.network.resolve(address).await?;
                     }
                     self.config
                         .change(Change::ConfigurePeer(id, settings))
                         .await?;
-                    self.reconcile().await
+                    // Persistence is the command result. The configuration watch
+                    // drives reconciliation and reports failures independently.
+                    Ok(())
                 }
                 .await;
                 self.reply(reply, result);
