@@ -18,7 +18,7 @@ export function peerAddresses(peer: Peer, nearby: readonly NearbyDevice[]) {
   return {
     current,
     discovered,
-    saved: !current && !discovered.length ? peer.settings.address : null,
+    saved: !current && !discovered.length ? (peer.settings.address ?? peer.savedAddress) : null,
   };
 }
 

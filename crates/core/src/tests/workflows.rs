@@ -230,7 +230,15 @@ async fn real_pairing_persists_verified_identity_and_dismiss_does_not_revoke_suc
                 && s.status.peers.len() == 1
         })
         .await;
-        assert!(!app.status().peers[0].settings.auto_send);
+        let status = app.status();
+        let peer = &status.peers[0];
+        assert!(!peer.settings.auto_send);
+        assert!(peer.settings.address.is_none());
+        assert!(
+            peer.saved_address
+                .as_ref()
+                .is_some_and(|a| a.parse::<std::net::SocketAddr>().is_ok())
+        );
     }
     aa.dismiss_pairing(aid).await.unwrap();
     assert_eq!(aa.status().peers.len(), 1);

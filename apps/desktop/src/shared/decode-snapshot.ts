@@ -48,6 +48,7 @@ export function decode(frame: Wire.BackendSnapshot, host: HostState): DesktopSna
     peers: frame.peers.map((p) => ({
       ...p,
       connectionAddress: p.connectionAddress ?? null,
+      savedAddress: p.savedAddress ?? null,
       unpairedNotice: p.unpairedNotice ?? null,
       settings: { ...p.settings, address: p.settings.address ?? null },
     })),

@@ -1035,6 +1035,12 @@
         "paused": {
           "type": "boolean"
         },
+        "savedAddress": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "settings": {
           "$ref": "#/definitions/PeerSettings"
         },

@@ -48,6 +48,7 @@ pub fn peers(peers: Vec<nooboard_core::PeerStatus>) -> Vec<Peer> {
             },
             online: p.online,
             connection_address: p.connection_address,
+            saved_address: p.saved_address,
             accepting: p.accepting,
             connection_state: p.connection_state.into(),
             paused: p.paused,

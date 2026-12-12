@@ -37,6 +37,7 @@ export interface Peer extends DeviceIdentity {
   settings: PeerSettings;
   online: boolean;
   connectionAddress: string | null;
+  savedAddress: string | null;
   accepting: boolean;
   connectionState: Wire.PeerConnectionState;
   paused: boolean;

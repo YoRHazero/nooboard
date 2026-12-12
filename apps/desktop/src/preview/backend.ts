@@ -318,6 +318,7 @@ export class PreviewBackend implements BackendTransport {
             settings: { address: null, autoSend: false },
             connectionState: 'connected',
             connectionAddress: '192.168.1.64:24816',
+            savedAddress: '192.168.1.64:24816',
             paused: false,
             unpairedNotice: null,
             online: true,

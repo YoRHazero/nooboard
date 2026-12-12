@@ -27,6 +27,7 @@ pub struct PeerStatus {
     pub online: bool,
     /// Actual remote socket endpoint, available only while connected.
     pub connection_address: Option<String>,
+    pub saved_address: Option<String>,
     pub accepting: bool,
     pub connection_state: PeerConnectionState,
     /// Whether the remote device has paused synchronization.

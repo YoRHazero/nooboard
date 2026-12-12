@@ -164,6 +164,7 @@ export type Peer = {
   noobId: string;
   online: boolean;
   paused: boolean;
+  savedAddress?: string | null;
   settings: PeerSettings;
   unpairedNotice?: string | null;
 };

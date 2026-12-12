@@ -45,6 +45,7 @@ pub struct Peer {
     pub settings: PeerSettings,
     pub online: bool,
     pub connection_address: Option<String>,
+    pub saved_address: Option<String>,
     pub accepting: bool,
     pub connection_state: PeerConnectionState,
     pub paused: bool,

@@ -98,3 +98,15 @@ it('only presents a saved address as a fallback and never labels it as a live co
     saved: null,
   });
 });
+
+it('shows the pairing address offline without populating the editable address hint', () => {
+  const peer = { ...createSeed().peers[0], online: false, savedAddress: '192.168.0.7:24816' };
+  expect(peerAddresses(peer, []).saved).toEqual(peer.settings.address);
+  const paired = { ...peer, settings: { ...peer.settings, address: null } };
+  expect(peerAddresses(paired, [])).toEqual({
+    current: null,
+    discovered: [],
+    saved: peer.savedAddress,
+  });
+  expect(paired.settings.address).toBeNull();
+});

@@ -106,6 +106,7 @@ pub(crate) fn assemble(
                 fingerprint: p.trusted.identity.fingerprint.clone(),
                 settings: p.settings.clone(),
                 online: live.is_some_and(|v| v.connected),
+                saved_address: p.trusted.addresses.first().map(ToString::to_string),
                 connection_address: live
                     .filter(|v| v.connected)
                     .and_then(|v| v.peer_address)
