@@ -46,8 +46,9 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
       };
       emulator.open(element);
       const detachInput = attachTerminalInput(emulator);
+      const cursor = terminal.outputCursor(target);
       const data = emulator.onData((text) => {
-        if (buffer.draining || buffer.closed) return;
+        if (cursor.replaying || buffer.draining || buffer.closed) return;
         void execute(() =>
           terminal.request({
             type: 'input',
@@ -61,7 +62,8 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
         if (!disposed) emulator.write(bytes);
       };
       const observed = buffer.observe((frame) => {
-        if (frame.type === 'data') write(new Uint8Array(frame.data.bytes));
+        if (frame.type === 'data')
+          cursor.write(BigInt(frame.data.offset), new Uint8Array(frame.data.bytes), write);
         if (frame.type === 'gap') write(`\r\n${t('terminal:outputGap')}\r\n`);
       });
       let previous = '';
@@ -98,7 +100,7 @@ export function TerminalView({ target }: { target: TerminalTarget }) {
       };
       resize();
       if (observed.offset > 0n) write(`${t('terminal:outputGap')}\r\n`);
-      write(observed.bytes);
+      cursor.write(observed.offset, observed.bytes, write);
       setConnecting(false);
       emulator.focus();
     });

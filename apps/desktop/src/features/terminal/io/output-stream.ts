@@ -1,5 +1,5 @@
 import { getBackendSnapshot } from '../../../shared/backend';
-import { TerminalBuffer } from './replay-buffer';
+import { TerminalBuffer, TerminalOutputCursor } from './replay-buffer';
 import { terminalKey } from '../identity';
 import { terminalStore, type TerminalStore } from '../store';
 import type { TerminalSessionState } from '../store/session.slice';
@@ -22,6 +22,7 @@ export class TerminalStreams {
     return this.ui.getState();
   }
   private buffers = new Map<string, TerminalBuffer>();
+  private cursors = new Map<string, TerminalOutputCursor>();
   private pending = new Map<string, TerminalBuffer>();
   private endedWhileOpening = new Set<string>();
   private knownRunKeys = new Set<string>();
@@ -66,6 +67,15 @@ export class TerminalStreams {
     } catch (error) {
       throw new ProblemError(toProblem(error));
     }
+  }
+  outputCursor(target: TerminalTarget) {
+    const key = terminalKey(target);
+    let cursor = this.cursors.get(key);
+    if (!cursor) {
+      cursor = new TerminalOutputCursor();
+      this.cursors.set(key, cursor);
+    }
+    return cursor;
   }
   buffer(target: TerminalTarget) {
     return this.buffers.get(terminalKey(target));
@@ -170,6 +180,7 @@ export class TerminalStreams {
     }
   }
   private retire(key: string) {
+    this.cursors.delete(key);
     const buffer = this.buffers.get(key);
     if (!buffer || buffer.draining) return;
     const selected = this.state.selected;
@@ -217,6 +228,7 @@ export class TerminalStreams {
     this.generation++;
     this.attaching.clear();
     this.knownRunKeys.clear();
+    this.cursors.clear();
     this.buffers.forEach((buffer) => buffer.dispose());
     this.buffers.clear();
     this.pending.forEach((buffer) => buffer.dispose());

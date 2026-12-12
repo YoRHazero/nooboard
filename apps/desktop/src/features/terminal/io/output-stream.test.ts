@@ -247,3 +247,42 @@ it('releases an ended stream even if the output channel never closes', () => {
     vi.useRealTimers();
   }
 });
+
+it('rebuilds the display without sending terminal replies twice after remount or reattach', () => {
+  const workspace = terminalFixture();
+  const target: TerminalTarget = { kind: 'command', id: 'running' };
+  workspace.runs = [run(target)];
+  const ui = createTerminalStore();
+  const io = new TerminalStreams(
+    undefined,
+    () => true,
+    () => 64,
+    ui,
+    () => workspace,
+  );
+  io.reconcile(workspace);
+  const first = io.outputCursor(target);
+  const query = new TextEncoder().encode('\x1b[6n');
+  const offset = 9_007_199_254_740_993n;
+  const replies = vi.fn();
+  const rendered: number[] = [];
+  const render = (chunk: Uint8Array) => {
+    rendered.push(...chunk);
+    if (!first.replaying) replies(chunk);
+  };
+  first.write(offset, query, render);
+  ui.getState().collapse(target, workspace);
+  ui.getState().select(target);
+  const restored = io.outputCursor(target);
+  expect(restored).toBe(first);
+  restored.write(offset, query, render);
+  expect(replies).toHaveBeenCalledTimes(1);
+  rendered.length = 0;
+  restored.write(offset, new Uint8Array([...query, ...query]), render);
+  expect(rendered).toEqual([...query, ...query]);
+  expect(replies).toHaveBeenCalledTimes(2);
+  expect(replies).toHaveBeenLastCalledWith(query);
+  io.reconcile({ ...workspace, runs: [] });
+  expect(io.outputCursor(target)).not.toBe(first);
+  io.dispose();
+});

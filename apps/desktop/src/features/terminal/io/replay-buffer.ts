@@ -91,3 +91,25 @@ export class TerminalBuffer {
     done?.();
   }
 }
+
+/** Parser state is rebuilt on each mount, but replies go to a single live PTY. */
+export class TerminalOutputCursor {
+  private rendered = 0n;
+  replaying = false;
+
+  write(offset: bigint, bytes: Uint8Array, render: (chunk: Uint8Array) => void) {
+    const replay = Math.max(0, Math.min(bytes.length, Number(this.rendered - offset)));
+    if (replay) {
+      this.replaying = true;
+      try {
+        render(bytes.subarray(0, replay));
+      } finally {
+        this.replaying = false;
+      }
+    }
+    if (replay < bytes.length) {
+      render(bytes.subarray(replay));
+      this.rendered = offset + BigInt(bytes.length);
+    }
+  }
+}
