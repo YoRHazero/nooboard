@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { resetHistoryAfterRemoval } from './keys';
+import { QueryClient, InfiniteQueryObserver } from '@tanstack/react-query';
 import { backendRequest } from '../../../shared/backend';
 import { historyQueryOptions } from './useHistoryQuery';
 vi.mock('../../../shared/backend', () => ({ backendRequest: vi.fn() }));
@@ -60,4 +61,23 @@ it('cancels a query without letting late IPC completion populate its cache', asy
   finish(page('late'));
   await result;
   expect(queryClient.getQueryData(options.queryKey)).toBeUndefined();
+});
+
+it('purges active and inactive history when a removal succeeds even if the refresh fails', async () => {
+  const queryClient = client();
+  const active = historyQueryOptions('current', '', 'all');
+  const inactive = historyQueryOptions('current', 'old', 'local');
+  vi.mocked(backendRequest).mockResolvedValue(page('old'));
+  await queryClient.fetchInfiniteQuery(active);
+  await queryClient.fetchInfiniteQuery(inactive);
+  const observer = new InfiniteQueryObserver(queryClient, { ...active, staleTime: Infinity });
+  const release = observer.subscribe(() => {});
+  vi.mocked(backendRequest).mockRejectedValue(new Error('offline'));
+  const reset = resetHistoryAfterRemoval(queryClient);
+  expect(queryClient.getQueryData(inactive.queryKey)).toBeUndefined();
+  expect(observer.getCurrentResult().data).toBeUndefined();
+  await reset;
+  expect(observer.getCurrentResult().isError).toBe(true);
+  expect(observer.getCurrentResult().data).toBeUndefined();
+  release();
 });
