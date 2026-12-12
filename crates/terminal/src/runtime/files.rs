@@ -128,7 +128,6 @@ impl Manager {
                 FileOperationRunResult::Stopped
             }
             Err(error) => FileOperationRunResult::Failed(error),
-            Ok(()) if stopped => FileOperationRunResult::Stopped,
             Ok(()) => FileOperationRunResult::Succeeded,
         };
         file.view.progress = completion.progress;

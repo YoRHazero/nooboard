@@ -586,3 +586,100 @@ async fn stop_during_pty_confirmation_prevents_exec() {
         "new remote command issued after stopping"
     );
 }
+
+enum StopPoint {
+    DeleteCheck,
+    OverwriteCheck,
+    CommitReply,
+}
+
+async fn stop_file_at(point: StopPoint) {
+    let overwrite = !matches!(point, StopPoint::DeleteCheck);
+    let committed = matches!(point, StopPoint::CommitReply);
+    let server = Server::start(Settings {
+        atomic_replace: overwrite,
+        hold_lstat: match point {
+            StopPoint::DeleteCheck => Some(1),
+            StopPoint::OverwriteCheck => Some(2),
+            StopPoint::CommitReply => None,
+        },
+        hold_commit_reply: committed,
+        ..Default::default()
+    })
+    .await;
+    let (mut service, client, auth) = service(&server, false);
+    let parent = terminal(&client, server.target(auth)).await;
+    let target = server.directory.path().join("target");
+    std::fs::write(&target, "before").unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let source = local.path().join("source");
+    std::fs::write(&source, "after").unwrap();
+    let operation = if overwrite {
+        single_upload(source, "/target", FileConflictPolicy::Overwrite)
+    } else {
+        FileOperationSpec::Delete {
+            paths: vec![RemotePath::new("/target").unwrap()],
+        }
+    };
+    let mut events = client.subscribe().events;
+    let id = client
+        .start_file_operation(StartFileOperationRequest {
+            terminal_run_id: parent,
+            operation,
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        server.data.request_pending.notified(),
+    )
+    .await
+    .unwrap();
+    let closing = tokio::spawn({
+        let c = client.clone();
+        async move { c.stop_file_operation(id).await }
+    });
+    wait(&client, |s| {
+        s.file_operation_runs
+            .iter()
+            .any(|r| r.id == id && matches!(r.state, FileOperationRunState::Stopping { .. }))
+    })
+    .await;
+    let expected = if committed { "after" } else { "before" };
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), expected);
+    server.data.request_resume.notify_one();
+    closing.await.unwrap().unwrap();
+    let run = file_end(&mut events, id).await;
+    service.shutdown().await.unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), expected);
+    assert_eq!(
+        std::fs::read_dir(server.directory.path()).unwrap().count(),
+        1
+    );
+    assert_eq!(run.progress.completed_entries, u64::from(committed));
+    if committed {
+        succeeded(&run);
+    } else {
+        assert!(
+            matches!(run.state, FileOperationRunState::Ended {
+            result: FileOperationRunResult::Stopped, ref cleanup_issues
+        } if cleanup_issues.is_empty()),
+            "{run:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn stop_during_lookup_prevents_delete() {
+    stop_file_at(StopPoint::DeleteCheck).await;
+}
+
+#[tokio::test]
+async fn stop_during_final_lookup_prevents_overwrite() {
+    stop_file_at(StopPoint::OverwriteCheck).await;
+}
+
+#[tokio::test]
+async fn stop_during_final_commit_preserves_confirmed_success() {
+    stop_file_at(StopPoint::CommitReply).await;
+}

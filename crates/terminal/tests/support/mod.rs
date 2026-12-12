@@ -21,6 +21,8 @@ use tokio::{
 #[derive(Default)]
 pub struct Settings {
     pub hold_pty: bool,
+    pub hold_lstat: Option<usize>,
+    pub hold_commit_reply: bool,
     pub slow_writes: bool,
     pub atomic_replace: bool,
     pub drop_commit_reply: bool,
@@ -29,6 +31,9 @@ pub struct Settings {
 pub struct Data {
     pub passwords: AtomicUsize,
     pub pty_pending: tokio::sync::Notify,
+    pub request_pending: tokio::sync::Notify,
+    pub request_resume: tokio::sync::Notify,
+    pub metadata_count: AtomicUsize,
     pub pty_ready: tokio::sync::Notify,
     pub command_count: AtomicUsize,
     pub transports: AtomicUsize,
@@ -69,6 +74,9 @@ impl Server {
         let data = Arc::new(Data {
             passwords: AtomicUsize::new(0),
             pty_pending: Default::default(),
+            request_pending: Default::default(),
+            request_resume: Default::default(),
+            metadata_count: Default::default(),
             pty_ready: Default::default(),
             command_count: Default::default(),
             transports: AtomicUsize::new(0),
@@ -464,6 +472,10 @@ impl Files {
         Ok(self.data.root.join(relative))
     }
     async fn committed(&self) {
+        if self.data.settings.hold_commit_reply {
+            self.data.request_pending.notify_one();
+            self.data.request_resume.notified().await;
+        }
         if self.data.settings.drop_commit_reply {
             let _ = self
                 .ssh
@@ -507,6 +519,13 @@ impl russh_sftp::server::Handler for Files {
         })
     }
     async fn lstat(&mut self, id: u32, path: String) -> S<Attrs> {
+        if self.data.settings.hold_lstat.is_some()
+            && self.data.settings.hold_lstat
+                == Some(1 + self.data.metadata_count.fetch_add(1, Ordering::SeqCst))
+        {
+            self.data.request_pending.notify_one();
+            self.data.request_resume.notified().await;
+        }
         Ok(Attrs {
             id,
             attrs: attrs(std::fs::symlink_metadata(self.path(&path)?).map_err(fs_error)?),

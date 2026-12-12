@@ -122,8 +122,10 @@ impl Sftp {
         temp: &RemotePath,
         target: &RemotePath,
         policy: FileConflictPolicy,
+        stop: &CancellationToken,
     ) -> Result<bool> {
         let existing = self.entry_kind(target).await?;
+        check(stop)?;
         if skip_or_fail(existing, false, policy).map_err(|e| remote_error(e, target))? {
             return Ok(false);
         }
@@ -265,6 +267,7 @@ pub(crate) async fn mkdir(
             &path,
         ));
     }
+    check(&stop)?;
     sftp.call(sftp.raw.mkdir(path.as_str(), FileAttributes::default()))
         .await
         .map(|_| ())
@@ -285,6 +288,7 @@ pub(crate) async fn rename(
             &destination,
         ));
     }
+    check(&stop)?;
     match sftp
         .raw_call(sftp.raw.rename(source.as_str(), destination.as_str()))
         .await
@@ -414,6 +418,7 @@ impl Runner<'_> {
             self.progress.skipped_entries += 1;
             return Ok(());
         }
+        check(&self.stop)?;
         let temp = item.remote_path.temporary_sibling()?;
         let mut open = tokio::fs::OpenOptions::new();
         open.read(true);
@@ -432,6 +437,7 @@ impl Runner<'_> {
                 &item.local_path,
             ));
         }
+        check(&self.stop)?;
         let handle = match self
             .sftp
             .raw_call(self.sftp.raw.open(
@@ -465,6 +471,7 @@ impl Runner<'_> {
                 if count == 0 {
                     break;
                 }
+                check(&self.stop)?;
                 self.sftp
                     .call(
                         self.sftp
@@ -483,7 +490,11 @@ impl Runner<'_> {
         result.map_err(|e| remote_error(e, &item.remote_path))?;
         close?;
         check(&self.stop)?;
-        if self.sftp.commit(&temp, &item.remote_path, policy).await? {
+        if self
+            .sftp
+            .commit(&temp, &item.remote_path, policy, &self.stop)
+            .await?
+        {
             self.temporary
                 .retain(|p| !matches!(p, FileOperationPath::Remote(path) if path == &temp));
             self.progress.completed_entries += 1;
@@ -493,8 +504,9 @@ impl Runner<'_> {
         Ok(())
     }
     async fn skip_local_file(&mut self, path: &Path, policy: FileConflictPolicy) -> Result<bool> {
-        let skip = skip_or_fail(local_kind(path).await?, false, policy)
-            .map_err(|e| local_error(e, path))?;
+        let existing = local_kind(path).await?;
+        check(&self.stop)?;
+        let skip = skip_or_fail(existing, false, policy).map_err(|e| local_error(e, path))?;
         if skip {
             self.progress.skipped_entries += 1;
         }
@@ -521,6 +533,7 @@ impl Runner<'_> {
             .await
             .map_err(|e| local_error(e.into(), &temp))?;
         self.temporary.push(FileOperationPath::Local(temp.clone()));
+        check(&self.stop)?;
         let handle = self
             .sftp
             .call(self.sftp.raw.open(
@@ -548,6 +561,7 @@ impl Runner<'_> {
                                 "empty SFTP read without EOF",
                             ));
                         }
+                        check(&self.stop)?;
                         output.write_all(&data.data).await?;
                         offset += data.data.len() as u64;
                         self.progress.transferred_bytes += data.data.len() as u64;
@@ -614,6 +628,7 @@ impl Runner<'_> {
             } else {
                 self.sftp.entry_kind(&item.remote_path).await?
             };
+            check(&self.stop)?;
             match source_kind {
                 Some(RemoteEntryKind::File) => {
                     if upload {
@@ -628,6 +643,7 @@ impl Runner<'_> {
                     } else {
                         local_kind(&item.local_path).await?
                     };
+                    check(&self.stop)?;
                     if skip_or_fail(dest, true, policy).map_err(|error| {
                         if upload {
                             remote_error(error, &item.remote_path)
@@ -655,6 +671,7 @@ impl Runner<'_> {
                                 .map_err(|e| local_error(e.into(), &item.local_path))?;
                         }
                     }
+                    check(&self.stop)?;
                     stack.push(Work::FinishDirectory);
                     if upload {
                         let mut entries = tokio::fs::read_dir(&item.local_path).await?;
@@ -719,6 +736,7 @@ impl Runner<'_> {
                         &path,
                     )
                 })?;
+                check(&self.stop)?;
                 if entry_kind == RemoteEntryKind::Directory {
                     let entries = self.sftp.entries(&path, &self.stop).await?;
                     stack.push((path.clone(), true));
