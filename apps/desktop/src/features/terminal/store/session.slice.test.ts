@@ -65,3 +65,28 @@ it('keeps a just-opened selection until its first snapshot, then clears on autho
   ui.getState().reconcile(workspace);
   expect(ui.getState().selected).toBeNull();
 });
+
+it('returns to the owner when a one-shot dependency exits before its first snapshot', () => {
+  const ui = createTerminalStore();
+  const workspace = terminalFixture();
+  const owner = run('owner');
+  const command = run('setup', 'command');
+  workspace.runs = [owner, run('unrelated')];
+  workspace.dependencies = [
+    {
+      id: 'dependency',
+      owner: owner.target,
+      commandId: 'config',
+      runId: command.target.id,
+      gate: 'released',
+      reason: 'SuccessfulExit',
+    },
+  ];
+  ui.getState().select(command.target);
+  ui.getState().reconcile(workspace);
+  expect(ui.getState().selected).toEqual(owner.target);
+  workspace.runs.push(command);
+  ui.getState().select(command.target);
+  ui.getState().reconcile(workspace);
+  expect(ui.getState().selected).toEqual(command.target);
+});

@@ -56,12 +56,20 @@ export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice
     const current = new Set(currentRuns.map((run) => key(run.target)));
     const collapsed = new Set(state.collapsed.filter((value) => current.has(value)));
     let selected = state.selected;
-    if (
-      selected &&
-      !current.has(key(selected)) &&
-      (state.observedRuns.includes(key(selected)) || (ended && key(selected) === key(ended)))
-    )
-      selected = null;
+    if (selected && !current.has(key(selected))) {
+      const target = selected;
+      const dependency =
+        target.kind === 'command' && dependencies.find((dep) => dep.runId === target.id);
+      if (dependency) {
+        const owner = dependency.owner;
+        selected = current.has(key(owner)) && !collapsed.has(key(owner)) ? owner : null;
+      } else if (
+        state.observedRuns.includes(key(target)) ||
+        (ended && key(target) === key(ended))
+      ) {
+        selected = null;
+      }
+    }
     if (selected && collapsed.has(key(selected))) {
       const owner = dependencies.find((dep) => dep.runId === selected!.id)?.owner;
       selected = owner && current.has(key(owner)) && !collapsed.has(key(owner)) ? owner : null;

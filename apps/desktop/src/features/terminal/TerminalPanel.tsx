@@ -27,6 +27,9 @@ export function TerminalPanel() {
     ReadyMarker: t('terminal:readyMarker'),
     ManualContinue: t('terminal:manualContinue'),
   };
+  const commands = new Set(
+    workspace.runs.filter((run) => run.target.kind === 'command').map((run) => run.target.id),
+  );
   const collapsed = new Set(state.collapsed);
   const panels = workspace.runs.filter((r) => !collapsed.has(terminalKey(r.target)));
   const background = workspace.runs.filter((r) => collapsed.has(terminalKey(r.target)));
@@ -121,7 +124,7 @@ export function TerminalPanel() {
                   {dep.reason && ` · ${releaseReasons[dep.reason] ?? dep.reason}`}
                 </span>
                 <div>
-                  {dep.runId && (
+                  {dep.runId && commands.has(dep.runId) && (
                     <Button
                       variant="quiet"
                       onClick={() => state.select({ kind: 'command', id: dep.runId! })}
@@ -131,7 +134,7 @@ export function TerminalPanel() {
                   )}
                   {dep.gate !== 'released' && dep.gate !== 'failed' && (
                     <Button
-                      disabled={!dep.runId}
+                      disabled={!dep.runId || !commands.has(dep.runId)}
                       onClick={() => execute(() => continueMutation.mutateAsync({ id: dep.id }))}
                     >
                       {t('terminal:continue')}
