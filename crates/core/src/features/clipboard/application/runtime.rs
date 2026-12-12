@@ -23,10 +23,11 @@ use tokio::sync::{mpsc, watch};
 type PreviewResult = (u64, crate::Result<(Vec<u8>, u32, u32)>);
 pub(crate) enum Request {
     Send {
-        targets: Option<Vec<String>>,
+        targets: Vec<String>,
         reply: Reply<MessageId>,
     },
     Files {
+        targets: Vec<String>,
         paths: Vec<std::path::PathBuf>,
         reply: Reply<()>,
     },
@@ -326,12 +327,15 @@ impl Runtime {
                 let result = self.send_current(targets).await;
                 self.reply(reply, result);
             }
-            Request::Files { paths, reply } => {
-                let config = self.config.current();
+            Request::Files {
+                paths,
+                targets,
+                reply,
+            } => {
                 let result = self
                     .send_payload(
                         crate::contracts::clipboard::Payload::Files(paths),
-                        config.manual_targets,
+                        targets,
                         false,
                     )
                     .await

@@ -205,13 +205,14 @@ impl BackendControl for Backend {
     }
 }
 pub struct FileTarget<'a> {
+    pub targets: Vec<String>,
     pub backend: &'a Backend,
     pub app: App,
 }
 impl SelectedFiles for FileTarget<'_> {
     fn send(&self, paths: Vec<PathBuf>) -> Future<'_, ()> {
         Box::pin(async move {
-            self.app.send_files(paths).await?;
+            self.app.send_files_to(paths, self.targets.clone()).await?;
             Ok(())
         })
     }

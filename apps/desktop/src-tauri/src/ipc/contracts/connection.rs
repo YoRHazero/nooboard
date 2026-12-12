@@ -82,8 +82,12 @@ pub enum Request {
         #[serde(rename = "noobId")]
         noob_id: String,
     },
-    SendCurrent,
-    SelectFiles,
+    SendCurrent {
+        targets: Vec<String>,
+    },
+    SelectFiles {
+        targets: Vec<String>,
+    },
     SelectReceiveDirectory,
     CancelTransfer {
         key: String,

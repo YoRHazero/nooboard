@@ -100,7 +100,9 @@ it('releases a connection that finishes after the owner is disposed', async () =
   await start;
   expect(session.close).toHaveBeenCalledOnce();
   expect(useApplicationStore.getState().connection.phase).toBe('disposed');
-  await expect(backendRequest({ type: 'sendCurrent' }, 'sent')).rejects.toMatchObject({
+  await expect(
+    backendRequest({ type: 'sendCurrent', data: { targets: [] } }, 'sent'),
+  ).rejects.toMatchObject({
     problem: { code: 'stopped' },
   });
 });
@@ -134,7 +136,9 @@ it('latches a stopped stream until reconnect and retains the last snapshot for e
   bridge.opens[0].receive({ type: 'snapshot', data: snapshotFixture() });
   expect(getBackendSnapshot()).toBe(before);
   expect(useApplicationStore.getState().connection.phase).toBe('offline');
-  await expect(backendRequest({ type: 'sendCurrent' }, 'sent')).rejects.toMatchObject({
+  await expect(
+    backendRequest({ type: 'sendCurrent', data: { targets: [] } }, 'sent'),
+  ).rejects.toMatchObject({
     problem: { code: 'backendNotConnected' },
   });
   await runtime.dispose();
@@ -195,8 +199,8 @@ it('preserves independent peer patches, native dialog actions and full-width his
     type: 'deleteHistory',
     data: { id: '9223372036854775807' },
   });
-  await selectFiles([]);
-  expect(request).toHaveBeenLastCalledWith({ type: 'selectFiles' });
+  await selectFiles([noobId]);
+  expect(request).toHaveBeenLastCalledWith({ type: 'selectFiles', data: { targets: [noobId] } });
   await copyReceived(['task-key']);
   expect(request).toHaveBeenLastCalledWith({ type: 'copyReceived', data: { key: 'task-key' } });
   await runtime.dispose();

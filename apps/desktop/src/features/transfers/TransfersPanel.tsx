@@ -64,7 +64,7 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
           <Button
             variant="primary"
             disabled={!available || settings.paused}
-            onClick={() => execute(() => selectFilesMutation.mutateAsync([]))}
+            onClick={() => execute(() => selectFilesMutation.mutateAsync(manualTargets))}
           >
             <FolderOpen size={16} />
             {t('transfers:chooseFiles')}

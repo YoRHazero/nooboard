@@ -137,8 +137,9 @@ impl Runtime {
         };
         self.files.download(&target).await
     }
-    pub async fn select_files(&self) -> Result<()> {
+    pub async fn select_files(&self, targets: Vec<String>) -> Result<()> {
         let target = FileTarget {
+            targets,
             backend: &self.backend,
             app: self.backend.app().await?,
         };
@@ -146,6 +147,7 @@ impl Runtime {
     }
     pub async fn select_receive_directory(&self) -> Result<()> {
         let target = FileTarget {
+            targets: Vec::new(),
             backend: &self.backend,
             app: self.backend.app().await?,
         };

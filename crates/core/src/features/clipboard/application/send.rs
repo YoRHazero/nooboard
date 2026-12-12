@@ -1,21 +1,13 @@
 use super::*;
 use crate::contracts::clipboard::{Payload, ReadState};
 impl Runtime {
-    pub(super) async fn send_current(&mut self, targets: Option<Vec<String>>) -> Result<MessageId> {
-        if let Some(targets) = targets {
-            self.config
-                .change(crate::configuration::domain::change::Change::Targets(
-                    targets,
-                ))
-                .await?;
-        }
+    pub(super) async fn send_current(&mut self, targets: Vec<String>) -> Result<MessageId> {
         let snapshot = self.clipboard.read().await?;
         self.observe(snapshot.clone(), false).await?;
         let ReadState::Ready(payload) = snapshot.content else {
             return Err(Error::Ineligible);
         };
-        self.send_payload(payload, self.config.current().manual_targets, false)
-            .await
+        self.send_payload(payload, targets, false).await
     }
     pub(super) async fn send_payload(
         &mut self,
@@ -56,7 +48,9 @@ impl Runtime {
         };
         let content = self.content.outgoing(payload).await?;
         // Recheck policy after potentially expensive image conversion.
-        if self.config.current().settings.paused {
+        let latest = self.config.current();
+        latest.targets(&targets)?;
+        if latest.settings.paused {
             return Err(Error::Paused);
         }
         let id = self

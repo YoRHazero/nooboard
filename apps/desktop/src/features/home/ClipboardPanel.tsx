@@ -103,7 +103,7 @@ export function ClipboardPanel() {
           <Button
             variant="primary"
             disabled={!available || settings.paused || (!current.text && !image && !files)}
-            onClick={() => execute(() => sendCurrentMutation.mutateAsync([]))}
+            onClick={() => execute(() => sendCurrentMutation.mutateAsync(manualTargets))}
           >
             {image
               ? t('transfers:sendImage')

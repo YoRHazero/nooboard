@@ -192,8 +192,8 @@ export type Request =
   | { data: { noobId: string; patch: PeerPatch }; type: 'configurePeer' }
   | { data: { targets: Array<string> }; type: 'selectTargets' }
   | { data: { noobId: string }; type: 'unpair' }
-  | { type: 'sendCurrent' }
-  | { type: 'selectFiles' }
+  | { data: { targets: Array<string> }; type: 'sendCurrent' }
+  | { data: { targets: Array<string> }; type: 'selectFiles' }
   | { type: 'selectReceiveDirectory' }
   | { data: { key: string }; type: 'cancelTransfer' }
   | { data: { key: string }; type: 'copyReceived' }

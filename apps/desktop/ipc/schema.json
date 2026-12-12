@@ -1601,9 +1601,25 @@
         {
           "type": "object",
           "required": [
+            "data",
             "type"
           ],
           "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "targets"
+              ],
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "type": {
               "type": "string",
               "enum": [
@@ -1616,9 +1632,25 @@
         {
           "type": "object",
           "required": [
+            "data",
             "type"
           ],
           "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "targets"
+              ],
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "type": {
               "type": "string",
               "enum": [

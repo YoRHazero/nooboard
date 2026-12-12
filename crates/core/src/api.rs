@@ -202,22 +202,29 @@ impl App {
         self.configuration_visible().await
     }
     pub async fn send_current(&self) -> Result<MessageId> {
-        request(&self.sync, &self.stopped, |reply| sync::Request::Send {
-            targets: None,
-            reply,
-        })
-        .await
+        self.send_to(self.configuration.current().manual_targets)
+            .await
     }
+    /// One-shot destinations. Only select_targets changes the saved selection.
     pub async fn send_to(&self, targets: Vec<String>) -> Result<MessageId> {
         request(&self.sync, &self.stopped, |reply| sync::Request::Send {
-            targets: Some(targets),
+            targets,
             reply,
         })
         .await
     }
     pub async fn send_files(&self, paths: Vec<std::path::PathBuf>) -> Result<()> {
+        self.send_files_to(paths, self.configuration.current().manual_targets)
+            .await
+    }
+    pub async fn send_files_to(
+        &self,
+        paths: Vec<std::path::PathBuf>,
+        targets: Vec<String>,
+    ) -> Result<()> {
         request(&self.sync, &self.stopped, |reply| sync::Request::Files {
             paths,
+            targets,
             reply,
         })
         .await

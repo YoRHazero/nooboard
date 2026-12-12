@@ -18,6 +18,7 @@ pub(crate) struct Clipboard {
     state: Arc<watch::Sender<Option<Snapshot>>>,
     fail: Arc<AtomicBool>,
     block: Arc<AtomicBool>,
+    block_read: Arc<AtomicBool>,
     entered: Arc<Notify>,
     release: Arc<Notify>,
 }
@@ -32,6 +33,7 @@ impl Clipboard {
             state: Arc::new(state),
             fail: Default::default(),
             block: Default::default(),
+            block_read: Default::default(),
             entered: Default::default(),
             release: Default::default(),
         }
@@ -61,7 +63,13 @@ impl ClipboardPort for Clipboard {
         self.state.subscribe()
     }
     fn read(&self) -> ClipboardFuture<'_> {
-        Box::pin(async { Ok(self.state.borrow().clone().unwrap()) })
+        Box::pin(async {
+            if self.block_read.swap(false, Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            Ok(self.state.borrow().clone().unwrap())
+        })
     }
     fn write_content(&self, payload: Payload) -> ClipboardFuture<'_> {
         Box::pin(async move {

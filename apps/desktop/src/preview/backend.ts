@@ -214,12 +214,12 @@ export class PreviewBackend implements BackendTransport {
       case 'sendCurrent': {
         const id = { session: this.snapshot.session, sequence: String(++this.sequence) };
         if (this.snapshot.settings.paused) throw fail('paused');
-        if (!this.snapshot.manualTargets.length) throw fail('noTargets');
+        if (!request.data.targets.length) throw fail('noTargets');
         this.snapshot.transfers.unshift({
           id,
           bytes: 64,
           automatic: false,
-          targets: this.snapshot.manualTargets.map((noobId) => ({
+          targets: request.data.targets.map((noobId) => ({
             noobId,
             deviceName: this.snapshot.peers.find((p) => p.noobId === noobId)?.deviceName ?? noobId,
             state: 'Sending',

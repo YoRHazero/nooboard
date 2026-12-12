@@ -40,8 +40,11 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
                 .map_err(errors::desktop)?;
             return Ok(Reply::Done);
         }
-        Request::SelectFiles => {
-            runtime.select_files().await.map_err(errors::desktop)?;
+        Request::SelectFiles { targets } => {
+            runtime
+                .select_files(targets)
+                .await
+                .map_err(errors::desktop)?;
             return Ok(Reply::Done);
         }
         Request::SelectReceiveDirectory => {
@@ -72,9 +75,9 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
         }
         Request::SelectTargets { targets } => app.select_targets(targets).await,
         Request::Unpair { noob_id } => app.unpair(noob_id).await,
-        Request::SendCurrent => {
+        Request::SendCurrent { targets } => {
             return app
-                .send_current()
+                .send_to(targets)
                 .await
                 .map(|id| Reply::Sent(id.into()))
                 .map_err(errors::core);
@@ -90,7 +93,7 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
         | Request::HostPreferences { .. }
         | Request::AcknowledgeNavigation { .. }
         | Request::Probe { .. }
-        | Request::SelectFiles
+        | Request::SelectFiles { .. }
         | Request::SelectReceiveDirectory => unreachable!("handled at the desktop boundary"),
     }
     .map_err(errors::core)?;

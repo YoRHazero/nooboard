@@ -208,3 +208,33 @@ async fn real_pairing_persists_verified_identity_and_dismiss_does_not_revoke_suc
     sa.shutdown().await.unwrap();
     sb.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn explicit_target_during_selection_change() {
+    bounded(async {
+        let (a, b, c) = (Clipboard::new(), Clipboard::new(), Clipboard::new());
+        let (mut sa, aa) = start(&a).await;
+        let (mut sb, ab) = start(&b).await;
+        let (mut sc, ac) = start(&c).await;
+        pair(&aa, &ab).await;
+        pair(&aa, &ac).await;
+        a.copy(Payload::Text("to B".into()));
+        wait(&aa, |s| s.current.text.as_deref() == Some("to B")).await;
+        a.block_read.store(true, Ordering::SeqCst);
+        let from = aa.clone();
+        let target = ab.status().noob_id;
+        let task = tokio::spawn(async move { from.send_to(vec![target]).await });
+        a.entered.notified().await;
+        aa.select_targets(vec![ac.status().noob_id]).await.unwrap();
+        a.release.notify_one();
+        let id = task.await.unwrap().unwrap();
+        delivered(&aa, &id, DeliveryState::Applied).await;
+        assert_eq!(b.text().as_deref(), Some("to B"));
+        assert!(c.text().is_none());
+        assert_eq!(aa.status().manual_targets, vec![ac.status().noob_id]);
+        sa.shutdown().await.unwrap();
+        sb.shutdown().await.unwrap();
+        sc.shutdown().await.unwrap();
+    })
+    .await;
+}
