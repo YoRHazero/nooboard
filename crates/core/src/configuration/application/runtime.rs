@@ -121,6 +121,9 @@ impl Runtime {
         next.automatic_revisions
             .retain(|id, _| next.peers.contains_key(id));
         let previous = self.state.borrow();
+        if next.settings.paused && !previous.settings.paused {
+            next.pause_generation = next.revision;
+        }
         if previous.settings.history != next.settings.history {
             next.history_generation = next.revision;
         }

@@ -507,3 +507,40 @@ async fn receive_directory_failure_labels() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn pause_resume_during_manual_send() {
+    let (a, b) = (Clipboard::new(), Clipboard::new());
+    let (mut sa, aa) = start(&a).await;
+    let (mut sb, ab) = start(&b).await;
+    pair(&aa, &ab).await;
+    a.copy(Payload::Text("message".into()));
+    wait(&aa, |s| s.current.text.as_deref() == Some("message")).await;
+    a.block_read.store(true, Ordering::SeqCst);
+    let picker = aa.prepare_file_send(vec![ab.status().noob_id]).unwrap();
+    let copy = aa.clone();
+    let sender = tokio::spawn(async move { copy.send_current().await });
+    bounded(a.entered.notified()).await;
+    aa.set_settings(Settings {
+        paused: true,
+        ..aa.status().settings
+    })
+    .await
+    .unwrap();
+    assert!(aa.status().settings.paused);
+    aa.set_settings(Settings {
+        paused: false,
+        ..aa.status().settings
+    })
+    .await
+    .unwrap();
+    assert!(!aa.status().settings.paused);
+    a.release.notify_one();
+    assert!(matches!(sender.await.unwrap(), Err(Error::Paused)));
+    assert!(matches!(picker.send(vec![]).await, Err(Error::Paused)));
+    assert!(b.text().is_none());
+    let id = aa.send_current().await.unwrap();
+    delivered(&aa, &id, DeliveryState::Applied).await;
+    sa.shutdown().await.unwrap();
+    sb.shutdown().await.unwrap();
+}

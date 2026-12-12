@@ -24,10 +24,12 @@ type PreviewResult = (u64, crate::Result<(Vec<u8>, u32, u32)>);
 pub(crate) enum Request {
     Send {
         revision: u64,
+        pause_generation: u64,
         targets: Vec<String>,
         reply: Reply<MessageId>,
     },
     Files {
+        pause_generation: u64,
         targets: Vec<String>,
         paths: Vec<std::path::PathBuf>,
         reply: Reply<()>,
@@ -286,18 +288,23 @@ impl Runtime {
                 .await?;
             self.accepting = config.settings.accepting();
         }
-        if config.settings.paused || config.settings.mode == crate::Mode::Manual {
-            let ids = self
-                .view
-                .operations
-                .iter()
-                .filter(|op| config.settings.paused || op.automatic)
-                .map(|op| op.id.clone())
-                .collect::<Vec<_>>();
-            for id in ids {
-                let _ = self.network.cancel_transfer(id).await;
-            }
-        } else {
+        // A pause and resume can be coalesced by watch while a native operation runs.
+        let ids = self
+            .view
+            .operations
+            .iter()
+            .filter(|op| {
+                op.incoming_peer.is_none()
+                    && (op.pause_generation != config.pause_generation
+                        || config.settings.paused
+                        || (config.settings.mode == crate::Mode::Manual && op.automatic))
+            })
+            .map(|op| op.id.clone())
+            .collect::<Vec<_>>();
+        for id in ids {
+            let _ = self.network.cancel_transfer(id).await;
+        }
+        if !config.settings.paused && config.settings.mode == crate::Mode::Automatic {
             // A per-device opt-out only cancels that device's automatic destinations.
             let rows = self.network.status().transfers;
             for row in rows
@@ -328,14 +335,16 @@ impl Runtime {
     async fn command(&mut self, request: Request) {
         match request {
             Request::Send {
+                pause_generation,
                 revision,
                 targets,
                 reply,
             } => {
-                let result = self.send_current(revision, targets).await;
+                let result = self.send_current(revision, pause_generation, targets).await;
                 self.reply(reply, result);
             }
             Request::Files {
+                pause_generation,
                 paths,
                 targets,
                 reply,
@@ -345,6 +354,7 @@ impl Runtime {
                         crate::contracts::clipboard::Payload::Files(paths),
                         targets,
                         false,
+                        pause_generation,
                     )
                     .await
                     .map(|_| ());

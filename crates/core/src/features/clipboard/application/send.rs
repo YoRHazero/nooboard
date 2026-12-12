@@ -4,6 +4,7 @@ impl Runtime {
     pub(super) async fn send_current(
         &mut self,
         revision: u64,
+        pause_generation: u64,
         targets: Vec<String>,
     ) -> Result<MessageId> {
         let snapshot = self.clipboard.read().await?;
@@ -16,16 +17,18 @@ impl Runtime {
         let ReadState::Ready(payload) = snapshot.content else {
             return Err(Error::Ineligible);
         };
-        self.send_payload(payload, targets, false).await
+        self.send_payload(payload, targets, false, pause_generation)
+            .await
     }
     pub(super) async fn send_payload(
         &mut self,
         payload: Payload,
         targets: Vec<String>,
         automatic: bool,
+        pause_generation: u64,
     ) -> Result<MessageId> {
         let config = self.config.current();
-        if config.settings.paused {
+        if config.settings.paused || config.pause_generation != pause_generation {
             return Err(Error::Paused);
         }
         if targets.is_empty() {
@@ -59,7 +62,7 @@ impl Runtime {
         // Recheck policy after potentially expensive image conversion.
         let latest = self.config.current();
         latest.targets(&targets)?;
-        if latest.settings.paused {
+        if latest.settings.paused || latest.pause_generation != pause_generation {
             return Err(Error::Paused);
         }
         let windows = if automatic {
@@ -97,6 +100,7 @@ impl Runtime {
             incoming_peer: None,
             id: id.clone(),
             automatic,
+            pause_generation,
             bytes,
             names,
             kind,

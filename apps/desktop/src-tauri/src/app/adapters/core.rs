@@ -209,14 +209,18 @@ impl BackendControl for Backend {
     }
 }
 pub struct FileTarget<'a> {
-    pub targets: Vec<String>,
+    pub send: Option<nooboard_core::PendingFileSend>,
     pub backend: &'a Backend,
     pub app: App,
 }
 impl SelectedFiles for FileTarget<'_> {
     fn send(&self, paths: Vec<PathBuf>) -> Future<'_, ()> {
         Box::pin(async move {
-            self.app.send_files_to(paths, self.targets.clone()).await?;
+            self.send
+                .as_ref()
+                .ok_or(nooboard_core::Error::NoTargets)?
+                .send(paths)
+                .await?;
             Ok(())
         })
     }

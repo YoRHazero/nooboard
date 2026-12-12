@@ -56,7 +56,7 @@ impl Runtime {
                 })
                 .collect::<Vec<_>>();
                 if !targets.is_empty() {
-                    self.send_payload(Payload::Text(text), targets, true)
+                    self.send_payload(Payload::Text(text), targets, true, config.pause_generation)
                         .await?;
                 }
             }

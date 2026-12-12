@@ -243,7 +243,9 @@ impl App {
         self.send_revision(revision, targets).await
     }
     async fn send_revision(&self, revision: u64, targets: Vec<String>) -> Result<MessageId> {
+        let pause_generation = self.send_generation()?;
         request(&self.sync, &self.stopped, |reply| sync::Request::Send {
+            pause_generation,
             revision,
             targets,
             reply,
@@ -259,12 +261,23 @@ impl App {
         paths: Vec<std::path::PathBuf>,
         targets: Vec<String>,
     ) -> Result<()> {
-        request(&self.sync, &self.stopped, |reply| sync::Request::Files {
-            paths,
+        self.prepare_file_send(targets)?.send(paths).await
+    }
+    fn send_generation(&self) -> Result<u64> {
+        let config = self.configuration.state.borrow();
+        if config.settings.paused {
+            Err(Error::Paused)
+        } else {
+            Ok(config.pause_generation)
+        }
+    }
+    /// Bind file selection to this service, recipient list and uninterrupted sync period.
+    pub fn prepare_file_send(&self, targets: Vec<String>) -> Result<PendingFileSend> {
+        Ok(PendingFileSend {
+            app: self.clone(),
             targets,
-            reply,
+            pause_generation: self.send_generation()?,
         })
-        .await
     }
     pub async fn cancel_transfer(&self, key: String) -> Result<()> {
         request(&self.sync, &self.stopped, |reply| sync::Request::Cancel {
@@ -327,6 +340,25 @@ impl App {
     pub(crate) async fn trust_peer(&self, fixture: PeerFixture) -> Result<String> {
         request(&self.devices, &self.stopped, |reply| {
             devices::Request::Trust { fixture, reply }
+        })
+        .await
+    }
+}
+
+pub struct PendingFileSend {
+    app: App,
+    targets: Vec<String>,
+    pause_generation: u64,
+}
+impl PendingFileSend {
+    pub async fn send(&self, paths: Vec<std::path::PathBuf>) -> Result<()> {
+        request(&self.app.sync, &self.app.stopped, |reply| {
+            sync::Request::Files {
+                pause_generation: self.pause_generation,
+                paths,
+                targets: self.targets.clone(),
+                reply,
+            }
         })
         .await
     }

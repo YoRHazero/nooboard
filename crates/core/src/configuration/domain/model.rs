@@ -111,6 +111,8 @@ pub(crate) struct Configuration {
     /// Invalidate in-flight records even if a disable/enable cycle is coalesced.
     #[serde(skip)]
     pub history_generation: u64,
+    #[serde(skip)]
+    pub pause_generation: u64,
     /// Last activation revision per target, retained across coalesced watch updates.
     #[serde(skip)]
     pub automatic_revisions: BTreeMap<String, u64>,
@@ -125,6 +127,7 @@ impl Configuration {
             retired_remote: None,
             revision: 0,
             history_generation: 0,
+            pause_generation: 0,
             automatic_revisions: BTreeMap::new(),
         }
     }

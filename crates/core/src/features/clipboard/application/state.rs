@@ -13,6 +13,7 @@ pub(crate) struct Operation {
     pub incoming_peer: Option<String>,
     pub id: crate::MessageId,
     pub automatic: bool,
+    pub pause_generation: u64,
     pub bytes: usize,
     pub names: Vec<String>,
     pub kind: Option<ContentKind>,
