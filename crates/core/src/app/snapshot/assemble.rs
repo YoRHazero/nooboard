@@ -1,30 +1,11 @@
-use crate::features::clipboard::domain::model::{content_stage, transfer_key};
+use crate::features::clipboard::domain::model::{content_stage, delivery, transfer_key};
 use crate::{
     configuration::domain::model::Configuration,
     features::clipboard::application::state::SyncState,
     features::devices::application::state::DeviceState,
     features::history::application::state::HistoryState, *,
 };
-use nooboard_network::{ErrorKind, NetworkStatus, TransferStage};
-fn delivery(stage: TransferStage, error: Option<ErrorKind>) -> DeliveryState {
-    match stage {
-        TransferStage::Preparing | TransferStage::Queued | TransferStage::WaitingForAcceptance => {
-            DeliveryState::Queued
-        }
-        TransferStage::Sending | TransferStage::Receiving => DeliveryState::Sending,
-        TransferStage::WaitingForApplication
-        | TransferStage::AwaitingReceipt
-        | TransferStage::Cancelling => DeliveryState::AwaitingReceipt,
-        TransferStage::Applied => DeliveryState::Applied,
-        TransferStage::Saved | TransferStage::Unconfirmed => DeliveryState::Unconfirmed,
-        TransferStage::Rejected => DeliveryState::Rejected,
-        TransferStage::Cancelled => DeliveryState::Cancelled,
-        TransferStage::Superseded => DeliveryState::Superseded,
-        // A full per-peer text queue is reported as Busy; other failures mean no usable route.
-        TransferStage::Failed if error == Some(ErrorKind::Busy) => DeliveryState::QueueFull,
-        TransferStage::Failed => DeliveryState::Offline,
-    }
-}
+use nooboard_network::NetworkStatus;
 pub(crate) struct Inputs<'a> {
     pub configuration: &'a Configuration,
     pub devices: &'a DeviceState,
@@ -59,17 +40,23 @@ pub(crate) fn assemble(
         .iter()
         .filter(|op| op.kind.is_none() && op.incoming_peer.is_none())
         .filter_map(|op| {
-            let targets = n
-                .transfers
-                .iter()
-                .filter(|r| op.matches(r))
-                .map(|r| Delivery {
-                    noob_id: r.peer.clone(),
-                    device_name: name(&r.peer),
-                    state: delivery(r.stage, r.error),
-                })
-                .collect::<Vec<_>>();
-            (!targets.is_empty()).then(|| Transfer {
+            let mut targets = Vec::with_capacity(op.deliveries.len());
+            let mut observed = false;
+            for (peer, retained) in &op.deliveries {
+                let result = n
+                    .transfers
+                    .iter()
+                    .find(|r| op.matches(r) && &r.peer == peer)
+                    .map(|r| delivery(r.stage, r.error))
+                    .or(*retained);
+                observed |= result.is_some();
+                targets.push(Delivery {
+                    noob_id: peer.clone(),
+                    device_name: name(peer),
+                    state: result.unwrap_or(DeliveryState::Unconfirmed),
+                });
+            }
+            observed.then(|| Transfer {
                 id: op.id.clone(),
                 automatic: op.automatic,
                 bytes: op.bytes,

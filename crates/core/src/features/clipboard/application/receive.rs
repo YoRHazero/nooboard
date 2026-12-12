@@ -38,6 +38,7 @@ impl Runtime {
                     incoming_peer: Some(peer.clone()),
                     id: transfer_id,
                     automatic: false,
+                    deliveries: Default::default(),
                     pause_generation: config.pause_generation,
                     bytes: 0,
                     names: files.iter().map(|f| f.name.clone()).collect(),

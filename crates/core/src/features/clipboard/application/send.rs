@@ -81,6 +81,11 @@ impl Runtime {
         } else {
             None
         };
+        let deliveries = if kind.is_none() {
+            targets.iter().map(|peer| (peer.clone(), None)).collect()
+        } else {
+            Default::default()
+        };
         let id = self
             .network
             .send(
@@ -100,6 +105,7 @@ impl Runtime {
             incoming_peer: None,
             id: id.clone(),
             automatic,
+            deliveries,
             pause_generation,
             bytes,
             names,

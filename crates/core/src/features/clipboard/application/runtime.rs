@@ -256,7 +256,17 @@ impl Runtime {
     fn prune(&mut self) {
         let network = self.network.status();
         let mut ended = 0;
-        self.view.operations.retain(|op| {
+        self.view.operations.retain_mut(|op| {
+            for row in &network.transfers {
+                if row.stage.is_terminal()
+                    && op.matches(row)
+                    && let Some(state) = op.deliveries.get_mut(&row.peer)
+                {
+                    *state = Some(crate::features::clipboard::domain::model::delivery(
+                        row.stage, row.error,
+                    ));
+                }
+            }
             if network
                 .transfers
                 .iter()

@@ -598,3 +598,80 @@ async fn resume_after_read_failure() {
     sa.shutdown().await.unwrap();
     sb.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn multi_target_retirement() {
+    let (a, b, c) = (Clipboard::new(), Clipboard::new(), Clipboard::new());
+    let (mut sa, aa) = start(&a).await;
+    let (mut sb, ab) = start(&b).await;
+    let (mut sc, ac) = start(&c).await;
+    pair(&aa, &ab).await;
+    pair(&aa, &ac).await;
+    let d = Clipboard::new();
+    let (mut sd, ad) = start(&d).await;
+    pair(&aa, &ad).await;
+    b.fail.store(true, Ordering::SeqCst);
+    a.copy(Payload::Text("test".into()));
+    c.block.store(true, Ordering::SeqCst);
+    let first = aa
+        .send_to(vec![ab.status().noob_id, ac.status().noob_id])
+        .await
+        .unwrap();
+    wait(&aa, |s| {
+        s.status
+            .transfers
+            .iter()
+            .find(|t| t.id == first)
+            .is_some_and(|t| t.targets.iter().any(|d| d.state == DeliveryState::Rejected))
+    })
+    .await;
+    c.release.notify_one();
+    wait(&aa, |s| {
+        s.status
+            .transfers
+            .iter()
+            .find(|t| t.id == first)
+            .is_some_and(|t| t.targets.iter().any(|d| d.state == DeliveryState::Applied))
+    })
+    .await;
+    c.block.store(false, Ordering::SeqCst);
+    b.fail.store(false, Ordering::SeqCst);
+    for _ in 0..21 {
+        let next = aa
+            .send_to(vec![
+                ab.status().noob_id,
+                ac.status().noob_id,
+                ad.status().noob_id,
+            ])
+            .await
+            .unwrap();
+        delivered(&aa, &next, DeliveryState::Applied).await;
+    }
+    assert!(
+        aa.snapshot()
+            .activities
+            .iter()
+            .any(|a| a.message_id.as_ref() == Some(&first))
+    );
+    sd.shutdown().await.unwrap();
+    let row = aa
+        .status()
+        .transfers
+        .into_iter()
+        .find(|t| t.id == first)
+        .unwrap();
+    assert!(
+        row.targets
+            .iter()
+            .any(|t| t.state == DeliveryState::Rejected)
+    );
+    assert!(
+        row.targets
+            .iter()
+            .any(|t| t.state == DeliveryState::Applied)
+    );
+    sa.shutdown().await.unwrap();
+    sb.shutdown().await.unwrap();
+    sc.shutdown().await.unwrap();
+    assert_eq!(row.targets.len(), 2);
+}

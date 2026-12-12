@@ -131,3 +131,24 @@ pub(crate) fn content_stage(stage: TransferStage) -> ContentStage {
         TransferStage::Failed | TransferStage::Rejected => ContentStage::Failed,
     }
 }
+
+use crate::contracts::network::ErrorKind;
+pub(crate) fn delivery(stage: TransferStage, error: Option<ErrorKind>) -> DeliveryState {
+    match stage {
+        TransferStage::Preparing | TransferStage::Queued | TransferStage::WaitingForAcceptance => {
+            DeliveryState::Queued
+        }
+        TransferStage::Sending | TransferStage::Receiving => DeliveryState::Sending,
+        TransferStage::WaitingForApplication
+        | TransferStage::AwaitingReceipt
+        | TransferStage::Cancelling => DeliveryState::AwaitingReceipt,
+        TransferStage::Applied => DeliveryState::Applied,
+        TransferStage::Saved | TransferStage::Unconfirmed => DeliveryState::Unconfirmed,
+        TransferStage::Rejected => DeliveryState::Rejected,
+        TransferStage::Cancelled => DeliveryState::Cancelled,
+        TransferStage::Superseded => DeliveryState::Superseded,
+        // A full per-peer text queue is reported as Busy; other failures mean no usable route.
+        TransferStage::Failed if error == Some(ErrorKind::Busy) => DeliveryState::QueueFull,
+        TransferStage::Failed => DeliveryState::Offline,
+    }
+}

@@ -14,6 +14,9 @@ pub(crate) struct Operation {
     pub id: crate::MessageId,
     pub automatic: bool,
     pub pause_generation: u64,
+    /// The network retains individual delivery rows. Keep the original text batch
+    /// and its observed terminal results even when older rows are evicted.
+    pub deliveries: std::collections::BTreeMap<String, Option<crate::DeliveryState>>,
     pub bytes: usize,
     pub names: Vec<String>,
     pub kind: Option<ContentKind>,
