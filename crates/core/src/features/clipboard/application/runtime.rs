@@ -20,6 +20,7 @@ use crate::{
 use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
+use tokio::time::{Duration, Instant, sleep_until};
 type PreviewResult = (u64, crate::Result<(Vec<u8>, u32, u32)>);
 pub(crate) enum Request {
     Send {
@@ -52,6 +53,10 @@ pub(crate) struct Channels {
     pub events: mpsc::Sender<NetworkEvent>,
     pub state: watch::Receiver<SyncState>,
 }
+struct SettingsRetry {
+    deadline: Instant,
+    fault: String,
+}
 struct AutomaticBaseline {
     window: crate::contracts::network::ReceiveWindow,
     enabled_revision: u64,
@@ -70,8 +75,7 @@ pub(crate) struct Runtime {
     activity_stages: std::collections::BTreeMap<String, crate::contracts::network::TransferStage>,
     receive_generation: u64,
     receive_boundary: Option<IncomingId>,
-    retry: Option<tokio::time::Instant>,
-    retry_fault: Option<String>,
+    retry: Option<SettingsRetry>,
     ready: std::collections::BTreeMap<String, AutomaticBaseline>,
     pending_preview: Option<(u64, crate::contracts::clipboard::ImageData)>,
     view: SyncState,
@@ -115,7 +119,6 @@ pub(crate) fn create(
             receive_generation,
             receive_boundary: None,
             retry: None,
-            retry_fault: None,
             activity_stages: Default::default(),
             ready: Default::default(),
             previews: Default::default(),
@@ -165,9 +168,11 @@ impl Runtime {
             self.prune();
             self.content_activities();
             self.publish();
-            let retry = self.retry;
+            let retry = self.retry.as_ref().map(|r| r.deadline);
             tokio::select! {
-                _=async{tokio::time::sleep_until(retry.expect("guarded retry")).await},if retry.is_some()=>self.apply_settings().await,
+                _ = async { sleep_until(retry.expect("guarded retry")).await }, if retry.is_some() => {
+                    self.apply_settings().await;
+                }
                 _ = stop.changed() => break,
                 // All native writes execute through this actor.
                 Some(event) = self.events.recv() => {
@@ -300,19 +305,20 @@ impl Runtime {
         let _ = reply.send(result);
     }
     fn retry_settings(&mut self, error: &Error) {
-        self.fault(error);
-        self.retry_fault = self.view.fault.clone();
-        self.retry
-            .get_or_insert_with(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1));
+        let fault = error.to_string();
+        self.view.fault = Some(fault.clone());
+        let deadline = self.retry.as_ref().map_or_else(
+            || Instant::now() + Duration::from_secs(1),
+            |retry| retry.deadline,
+        );
+        self.retry = Some(SettingsRetry { deadline, fault });
     }
     async fn apply_settings(&mut self) {
-        self.retry = None;
+        let previous = self.retry.take();
         if let Err(error) = self.reconcile().await {
             self.retry_settings(&error);
-        } else if self
-            .retry_fault
-            .take()
-            .is_some_and(|message| self.view.fault.as_ref() == Some(&message))
+        } else if let Some(retry) = previous
+            && self.view.fault.as_ref() == Some(&retry.fault)
         {
             self.view.fault = None;
         }
