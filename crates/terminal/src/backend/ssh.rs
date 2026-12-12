@@ -157,29 +157,30 @@ pub(crate) async fn request<T>(
 }
 
 async fn connect_tcp(
-    first: SocketAddr,
+    mut address: SocketAddr,
     fallbacks: Vec<SocketAddr>,
     budget: Duration,
     mut trying: impl FnMut(SocketAddr),
 ) -> Result<(SocketAddr, TcpStream)> {
     let start = Instant::now();
-    let mut addresses = std::iter::once(first).chain(fallbacks).peekable();
-    while let Some(address) = addresses.next() {
+    let mut rest = fallbacks.into_iter();
+    loop {
         trying(address);
         let remaining = budget.saturating_sub(start.elapsed());
-        let attempt = if addresses.peek().is_some() {
+        let next = rest.next();
+        let attempt = if next.is_some() {
             remaining.min(Duration::from_secs(2)).min(remaining / 2)
         } else {
             remaining
         };
-        match timeout(attempt, TcpStream::connect(address)).await {
-            Ok(Ok(stream)) => return Ok((address, stream)),
-            _ if addresses.peek().is_some() && start.elapsed() < budget => continue,
-            Ok(Err(e)) => return Err(error(e)),
-            Err(_) => return Err(error("TCP connection timed out")),
+        let result = timeout(attempt, TcpStream::connect(address)).await;
+        match (result, next) {
+            (Ok(Ok(stream)), _) => return Ok((address, stream)),
+            (_, Some(candidate)) if start.elapsed() < budget => address = candidate,
+            (Ok(Err(e)), _) => return Err(error(e)),
+            (Err(_), _) => return Err(error("TCP connection timed out")),
         }
     }
-    Err(error("no available SSH endpoint"))
 }
 
 pub(crate) async fn connect(
