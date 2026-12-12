@@ -80,6 +80,30 @@ it('an attachment finishing late does not take focus from another terminal', asy
   io.dispose();
   expect(pending.aborted()).toBe(true);
 });
+it('reveals a minimized Shared command when an explicit start reuses it', async () => {
+  const workspace = terminalFixture();
+  const target: TerminalTarget = { kind: 'command', id: 'existing' };
+  workspace.runs = [run(target)];
+  const ui = createTerminalStore();
+  const pending = pendingTransport();
+  const io = new TerminalStreams(
+    pending.transport,
+    () => true,
+    () => 64,
+    ui,
+    () => workspace,
+  );
+  io.reconcile(workspace);
+  ui.getState().collapse(target, workspace);
+
+  const opening = io.start({ kind: 'command', id: 'config' }, 'shared');
+  pending.finish(target);
+  expect(await opening).toEqual(target);
+  expect(ui.getState().selected).toEqual(target);
+  expect(ui.getState().collapsed).not.toContain('command:existing');
+  expect(io.buffer(target)).toBeDefined();
+  io.dispose();
+});
 it('an ended event received before the start reply cannot resurrect an output subscription', async () => {
   const workspace = terminalFixture();
   const ui = createTerminalStore();
@@ -126,4 +150,38 @@ it('waits for renderer consumption and keeps only the bounded replay window', as
   expect(replay.offset).toBe(2n);
   buffer.dispose();
   expect(buffer.abort.signal.aborted).toBe(true);
+});
+it('resumes replay at a gap and replaces retained bytes on a discontinuous offset', async () => {
+  const buffer = new TerminalBuffer('subscription', new AbortController(), () => 3);
+  const start = 9_007_199_254_740_993n;
+  await buffer.accept({ type: 'data', data: { sequence: '1', offset: '0', bytes: [0] } });
+  await buffer.accept({ type: 'gap', data: { sequence: '2', offset: String(start) } });
+  const gap = buffer.observe(() => {});
+  expect(gap.offset).toBe(start);
+  expect([...gap.bytes]).toEqual([]);
+  gap.unsubscribe();
+
+  await buffer.accept({
+    type: 'data',
+    data: { sequence: '3', offset: String(start), bytes: [1, 2] },
+  });
+  await buffer.accept({
+    type: 'data',
+    data: { sequence: '4', offset: String(start + 2n), bytes: [3, 4] },
+  });
+  const trimmed = buffer.observe(() => {});
+  expect(trimmed.offset).toBe(start + 1n);
+  expect([...trimmed.bytes]).toEqual([2, 3, 4]);
+  trimmed.unsubscribe();
+
+  await buffer.accept({
+    type: 'data',
+    data: { sequence: '5', offset: String(start + 8n), bytes: [5] },
+  });
+  await buffer.accept({ type: 'closed' });
+  const replay = buffer.observe(() => {});
+  expect(replay.offset).toBe(start + 8n);
+  expect([...replay.bytes]).toEqual([5]);
+  expect(replay.closed).toBe(true);
+  buffer.dispose();
 });

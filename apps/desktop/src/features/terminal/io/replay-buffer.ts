@@ -5,7 +5,6 @@ export class TerminalBuffer {
   private chunks: Uint8Array[] = [];
   private length = 0;
   private offset = 0n;
-  private end = 0n;
   private listeners = new Set<OutputListener>();
   closed = false;
   constructor(
@@ -35,11 +34,11 @@ export class TerminalBuffer {
     if (frame.type === 'gap') {
       this.chunks = [];
       this.length = 0;
-      this.offset = this.end = BigInt(frame.data.offset);
+      this.offset = BigInt(frame.data.offset);
     }
     if (frame.type === 'data') {
       const offset = BigInt(frame.data.offset);
-      if (offset !== this.end) {
+      if (offset !== this.offset + BigInt(this.length)) {
         this.chunks = [];
         this.length = 0;
         this.offset = offset;
@@ -47,7 +46,6 @@ export class TerminalBuffer {
       const bytes = new Uint8Array(frame.data.bytes);
       this.chunks.push(bytes);
       this.length += bytes.length;
-      this.end = offset + BigInt(bytes.length);
       const limit = this.limit();
       while (this.length > limit && this.chunks.length) {
         const first = this.chunks[0];

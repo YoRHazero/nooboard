@@ -278,23 +278,13 @@ pub async fn run(
                 let lease = runtime
                     .terminal_io
                     .begin(
-                        &owner,
-                        &subscription,
+                        owner,
+                        subscription,
                         workspace.snapshot().options.control_queue_capacity,
                     )
                     .map_err(|_| Error::Stopped)?;
-                let result = workspace.subscribe_output(io).await;
-                match result {
-                    Ok(stream) => {
-                        runtime
-                            .terminal_io
-                            .pump(owner, subscription, lease, stream, channel)
-                    }
-                    Err(error) => {
-                        runtime.terminal_io.release(&owner, &subscription, lease);
-                        return Err(error);
-                    }
-                }
+                let stream = workspace.subscribe_output(io).await?;
+                tokio::spawn(lease.pump(stream, channel));
                 return Ok(Reply::TerminalOpened { target });
             }
             TerminalAction::Input { target, bytes } => {
@@ -465,76 +455,58 @@ async fn start(
     let lease = runtime
         .terminal_io
         .begin(
-            &owner,
-            &subscription,
+            owner,
+            subscription,
             workspace.snapshot().options.control_queue_capacity,
         )
         .map_err(|_| Error::Stopped)?;
-    let result = async {
-        match source {
-            StartSource::Local(name) => {
-                let (run, stream) = workspace.start_local_terminal_with_output(name).await?;
-                Ok((
-                    mapping::terminal::target(TerminalResourceKind::Terminal, run),
-                    Some(stream),
-                ))
-            }
-            StartSource::Configuration(target, policy) => match target.kind {
-                TerminalResourceKind::Terminal => {
-                    let (run, stream) = workspace
-                        .start_terminal_with_output(id(&target.id)?)
-                        .await?;
-                    Ok((mapping::terminal::target(target.kind, run), Some(stream)))
-                }
-                TerminalResourceKind::Command => {
-                    let (run, stream) = workspace
-                        .start_command_with_output(
-                            id(&target.id)?,
-                            reuse(policy),
-                            lease.token.clone(),
-                        )
-                        .await?;
-                    Ok((mapping::terminal::target(target.kind, run), Some(stream)))
-                }
-                TerminalResourceKind::Tunnel => Ok((
-                    mapping::terminal::target(
-                        target.kind,
-                        workspace.start_tunnel(id(&target.id)?).await?,
-                    ),
-                    None,
-                )),
-                _ => Err(invalid()),
-            },
+    let (target, stream) = match source {
+        StartSource::Local(name) => {
+            let (run, stream) = workspace.start_local_terminal_with_output(name).await?;
+            (
+                mapping::terminal::target(TerminalResourceKind::Terminal, run),
+                Some(stream),
+            )
         }
+        StartSource::Configuration(target, policy) => match target.kind {
+            TerminalResourceKind::Terminal => {
+                let (run, stream) = workspace
+                    .start_terminal_with_output(id(&target.id)?)
+                    .await?;
+                (mapping::terminal::target(target.kind, run), Some(stream))
+            }
+            TerminalResourceKind::Command => {
+                let (run, stream) = workspace
+                    .start_command_with_output(id(&target.id)?, reuse(policy), lease.token.clone())
+                    .await?;
+                (mapping::terminal::target(target.kind, run), Some(stream))
+            }
+            TerminalResourceKind::Tunnel => (
+                mapping::terminal::target(
+                    target.kind,
+                    workspace.start_tunnel(id(&target.id)?).await?,
+                ),
+                None,
+            ),
+            _ => return Err(invalid()),
+        },
+    };
+    if lease.token.is_cancelled() {
+        match target.kind {
+            TerminalResourceKind::Terminal => {
+                let _ = workspace.stop_terminal(id(&target.id)?).await;
+            }
+            TerminalResourceKind::Tunnel => {
+                let _ = workspace.stop_tunnel(id(&target.id)?).await;
+            }
+            _ => {}
+        }
+        return Err(Error::Stopped);
     }
-    .await;
-    match result {
-        Ok((target, stream)) => {
-            if lease.token.is_cancelled() {
-                match target.kind {
-                    TerminalResourceKind::Terminal => {
-                        let _ = workspace.stop_terminal(id(&target.id)?).await;
-                    }
-                    TerminalResourceKind::Tunnel => {
-                        let _ = workspace.stop_tunnel(id(&target.id)?).await;
-                    }
-                    _ => {}
-                }
-                runtime.terminal_io.release(&owner, &subscription, lease);
-                return Err(Error::Stopped);
-            }
-            if let (Some(stream), Some(output)) = (stream, output) {
-                runtime
-                    .terminal_io
-                    .pump(owner, subscription, lease, stream, output);
-            } else {
-                runtime.terminal_io.release(&owner, &subscription, lease);
-            }
-            Ok(Reply::TerminalOpened { target })
-        }
-        Err(error) => {
-            runtime.terminal_io.release(&owner, &subscription, lease);
-            Err(error)
-        }
+    if let Some(stream) = stream
+        && let Some(output) = output
+    {
+        tokio::spawn(lease.pump(stream, output));
     }
+    Ok(Reply::TerminalOpened { target })
 }

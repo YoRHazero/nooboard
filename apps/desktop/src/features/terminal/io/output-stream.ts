@@ -102,7 +102,7 @@ export class TerminalStreams {
     if (!this.online()) throw fail('backendNotConnected');
     if (!this.transport) throw fail('terminalUnavailable');
     const generation = this.generation;
-    const existingRuns = new Set(this.knownRunKeys);
+    const runsAtStart = request.type === 'start' ? new Set(this.knownRunKeys) : undefined;
     const panelIntent = request.type === 'attach' ? this.panelIntent : ++this.panelIntent;
     const subscription = crypto.randomUUID();
     const buffer = new TerminalBuffer(subscription, new AbortController(), this.limit);
@@ -142,8 +142,7 @@ export class TerminalStreams {
       // A user may minimize a new instance before its start reply arrives. Do not
       // reopen it in that case. Explicitly starting an existing Shared run does
       // reveal it, just like selecting it in the background list.
-      const revealExisting =
-        request.type === 'start' && existingRuns.has(key) && panelIntent === this.panelIntent;
+      const revealExisting = runsAtStart?.has(key) === true && panelIntent === this.panelIntent;
       const collapsed = this.state.collapsed.includes(key) && !revealExisting;
       // A snapshot may mount a view before the atomic start subscription returns.
       // Keep whichever live buffer the view already uses; replacing it would

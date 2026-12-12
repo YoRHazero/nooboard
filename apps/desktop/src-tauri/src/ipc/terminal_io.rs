@@ -26,9 +26,21 @@ struct State {
     sequence: u64,
     slots: HashMap<String, Slot>,
 }
+impl State {
+    fn replace_owner(&mut self, owner: Option<String>) {
+        for (_, slot) in self.slots.drain() {
+            slot.token.cancel();
+        }
+        self.owner = owner;
+    }
+}
 #[derive(Clone, Default)]
 pub struct TerminalIo(Arc<Mutex<State>>);
+/// The open request owns the slot until it hands this guard to the output pump.
 pub struct OutputLease {
+    registry: TerminalIo,
+    owner: String,
+    subscription: String,
     pub token: CancellationToken,
     serial: u64,
     ack: watch::Receiver<u64>,
@@ -36,40 +48,34 @@ pub struct OutputLease {
 }
 impl TerminalIo {
     pub fn activate(&self, owner: String) {
-        let mut state = self.0.lock().unwrap();
-        for (_, slot) in state.slots.drain() {
-            slot.token.cancel();
-        }
-        state.owner = Some(owner);
+        self.0.lock().unwrap().replace_owner(Some(owner));
     }
     pub fn deactivate(&self, owner: &str) {
         let mut state = self.0.lock().unwrap();
         if state.owner.as_deref() == Some(owner) {
-            for (_, slot) in state.slots.drain() {
-                slot.token.cancel();
-            }
-            state.owner = None;
+            state.replace_owner(None);
         }
     }
     pub fn clear(&self) {
-        let mut state = self.0.lock().unwrap();
-        for (_, slot) in state.slots.drain() {
-            slot.token.cancel();
-        }
-        state.owner = None;
+        self.0.lock().unwrap().replace_owner(None);
     }
-    pub fn begin(&self, owner: &str, id: &str, capacity: usize) -> Result<OutputLease, UiError> {
+    pub fn begin(
+        &self,
+        owner: String,
+        id: String,
+        capacity: usize,
+    ) -> Result<OutputLease, UiError> {
         if id.is_empty() || id.len() > 128 {
             return Err(errors::ui("subscription"));
         }
         let mut state = self.0.lock().unwrap();
-        if state.owner.as_deref() != Some(owner) {
+        if state.owner.as_ref() != Some(&owner) {
             return Err(errors::ui("stopped"));
         }
         if state.slots.len() >= capacity {
             return Err(errors::ui("busy"));
         }
-        if state.slots.contains_key(id) {
+        if state.slots.contains_key(&id) {
             return Err(errors::ui("subscription"));
         }
         let token = CancellationToken::new();
@@ -78,7 +84,7 @@ impl TerminalIo {
         let (ack, receiver) = watch::channel(0);
         let expected = Arc::new(AtomicU64::new(0));
         state.slots.insert(
-            id.into(),
+            id.clone(),
             Slot {
                 serial,
                 token: token.clone(),
@@ -87,6 +93,9 @@ impl TerminalIo {
             },
         );
         Ok(OutputLease {
+            registry: self.clone(),
+            owner,
+            subscription: id,
             token,
             serial,
             ack: receiver,
@@ -110,97 +119,122 @@ impl TerminalIo {
             slot.token.cancel();
         }
     }
-    fn finish(&self, owner: &str, id: &str, serial: u64) {
-        let mut state = self.0.lock().unwrap();
-        if state.owner.as_deref() == Some(owner)
+}
+impl Drop for OutputLease {
+    fn drop(&mut self) {
+        let mut state = self.registry.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.owner.as_ref() == Some(&self.owner)
             && state
                 .slots
-                .get(id)
-                .is_some_and(|slot| slot.serial == serial)
+                .get(&self.subscription)
+                .is_some_and(|slot| slot.serial == self.serial)
         {
-            state.slots.remove(id);
+            state.slots.remove(&self.subscription);
         }
     }
-    pub fn release(&self, owner: &str, id: &str, lease: OutputLease) {
-        self.finish(owner, id, lease.serial);
-    }
-    pub fn pump(
-        &self,
-        owner: String,
-        id: String,
-        mut lease: OutputLease,
+}
+impl OutputLease {
+    pub async fn pump(
+        self,
         mut output: TerminalOutputSubscription,
         channel: Channel<TerminalOutputFrame>,
     ) {
-        let registry = self.clone();
-        tokio::spawn(async move {
-            let mut sequence = 1u64;
-            let mut frame = TerminalOutputFrame::Data {
-                sequence: sequence.to_string(),
-                offset: output.initial_output.offset.to_string(),
-                bytes: output.initial_output.data,
-            };
-            loop {
-                if lease.token.is_cancelled() {
-                    break;
-                }
-                lease.expected.store(sequence, Ordering::Release);
-                if channel.send(frame).is_err() {
-                    break;
-                }
-                let acknowledged = tokio::select! {_=lease.token.cancelled()=>false,result=lease.ack.wait_for(|value|*value==sequence)=>result.is_ok()};
-                if !acknowledged {
-                    break;
-                }
-                sequence = sequence.wrapping_add(1);
-                let next = tokio::select! {_=lease.token.cancelled()=>break,next=output.stream.next()=>next};
-                frame = match next {
-                    Ok(Some(chunk)) => TerminalOutputFrame::Data {
-                        sequence: sequence.to_string(),
-                        offset: chunk.offset.to_string(),
-                        bytes: chunk.data,
-                    },
-                    Err(nooboard_core::terminal::TerminalOutputError::Lagged {
-                        available_offset,
-                        ..
-                    }) => TerminalOutputFrame::Gap {
-                        sequence: sequence.to_string(),
-                        offset: available_offset.to_string(),
-                    },
-                    Ok(None) => {
-                        let _ = channel.send(TerminalOutputFrame::Closed);
-                        break;
-                    }
-                };
+        // Return the slot before dropping the channel sends its end marker.
+        let mut lease = self;
+        let mut sequence = 1u64;
+        let mut frame = TerminalOutputFrame::Data {
+            sequence: sequence.to_string(),
+            offset: output.initial_output.offset.to_string(),
+            bytes: output.initial_output.data,
+        };
+        loop {
+            if lease.token.is_cancelled() {
+                break;
             }
-            registry.finish(&owner, &id, lease.serial);
-        });
+            lease.expected.store(sequence, Ordering::Release);
+            if channel.send(frame).is_err() {
+                break;
+            }
+            let acknowledged = tokio::select! {
+                _ = lease.token.cancelled() => false,
+                result = lease.ack.wait_for(|value| *value == sequence) => result.is_ok(),
+            };
+            if !acknowledged {
+                break;
+            }
+            sequence = sequence.wrapping_add(1);
+            let next = tokio::select! {
+                _ = lease.token.cancelled() => break,
+                next = output.stream.next() => next,
+            };
+            frame = match next {
+                Ok(Some(chunk)) => TerminalOutputFrame::Data {
+                    sequence: sequence.to_string(),
+                    offset: chunk.offset.to_string(),
+                    bytes: chunk.data,
+                },
+                Err(nooboard_core::terminal::TerminalOutputError::Lagged {
+                    available_offset,
+                    ..
+                }) => TerminalOutputFrame::Gap {
+                    sequence: sequence.to_string(),
+                    offset: available_offset.to_string(),
+                },
+                Ok(None) => {
+                    let _ = channel.send(TerminalOutputFrame::Closed);
+                    break;
+                }
+            };
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn dropping_a_pending_open_returns_its_slot() {
+        let io = TerminalIo::default();
+        io.activate("view".into());
+        let (registered, ready) = tokio::sync::oneshot::channel();
+        let opening = tokio::spawn({
+            let io = io.clone();
+            async move {
+                let _lease = io.begin("view".into(), "output".into(), 1).unwrap();
+                registered.send(()).unwrap();
+                std::future::pending::<()>().await;
+            }
+        });
+        ready.await.unwrap();
+        assert!(io.begin("view".into(), "next".into(), 1).is_err());
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        assert!(io.begin("view".into(), "next".into(), 1).is_ok());
+    }
+
     #[test]
     fn replacing_view_cancels_old_streams_but_stale_disconnect_keeps_new_owner() {
         let io = TerminalIo::default();
         io.activate("old".into());
-        let old = io.begin("old", "output", 1).unwrap();
-        assert!(io.begin("old", "another", 1).is_err());
+        let old = io.begin("old".into(), "output".into(), 1).unwrap();
+        assert!(io.begin("old".into(), "another".into(), 1).is_err());
         io.activate("new".into());
         assert!(old.token.is_cancelled());
-        let new = io.begin("new", "output", 1).unwrap();
+        let new = io.begin("new".into(), "output".into(), 1).unwrap();
         io.deactivate("old");
         assert!(!new.token.is_cancelled());
-        assert!(io.begin("old", "other", 2).is_err());
-        io.clear();
+        assert!(io.begin("old".into(), "other".into(), 2).is_err());
+        io.activate("new".into());
         assert!(new.token.is_cancelled());
+        let reopened = io.begin("new".into(), "output".into(), 1).unwrap();
+        io.clear();
+        assert!(reopened.token.is_cancelled());
     }
     #[test]
     fn only_expected_ack_is_accepted_and_stale_finish_cannot_remove_reused_slot() {
         let io = TerminalIo::default();
         io.activate("view".into());
-        let old = io.begin("view", "output", 1).unwrap();
+        let old = io.begin("view".into(), "output".into(), 1).unwrap();
         old.expected.store(7, Ordering::Release);
         io.acknowledge("other", "output", 7);
         io.acknowledge("view", "output", 6);
@@ -209,9 +243,9 @@ mod tests {
         assert_eq!(*old.ack.borrow(), 7);
         io.detach("view", "output");
         assert!(old.token.is_cancelled());
-        let new = io.begin("view", "output", 1).unwrap();
-        io.release("view", "output", old);
-        assert!(io.begin("view", "another", 1).is_err());
+        let new = io.begin("view".into(), "output".into(), 1).unwrap();
+        drop(old);
+        assert!(io.begin("view".into(), "another".into(), 1).is_err());
         io.detach("view", "output");
         assert!(new.token.is_cancelled());
     }
