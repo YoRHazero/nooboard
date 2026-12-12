@@ -40,3 +40,50 @@ pub(crate) async fn trusted(
     }
     Ok(trusted)
 }
+
+pub(super) fn discovered_addresses(
+    nearby: &[crate::contracts::network::NearbyDevice],
+    peer: &str,
+    selected: &str,
+) -> Option<Vec<std::net::SocketAddr>> {
+    let device = nearby
+        .iter()
+        .find(|d| d.noob_id == peer && d.addresses.iter().any(|a| a == selected))?;
+    device
+        .addresses
+        .iter()
+        .map(|address| address.parse().ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contracts::network::NearbyDevice;
+
+    #[test]
+    fn pairing_uses_all_addresses_of_the_selected_discovery_record_only() {
+        let selected = "10.0.0.1:24817";
+        let second = "[fe80::1%3]:24817";
+        let record = NearbyDevice {
+            key: "record".into(),
+            noob_id: "peer".into(),
+            device_name: "peer".into(),
+            addresses: vec![selected.into(), second.into()],
+            sync_port: 24816,
+        };
+        let records = [
+            NearbyDevice {
+                noob_id: "other".into(),
+                addresses: vec![selected.into()],
+                ..record.clone()
+            },
+            record,
+        ];
+        assert_eq!(
+            discovered_addresses(&records, "peer", selected),
+            Some(vec![selected.parse().unwrap(), second.parse().unwrap()])
+        );
+        assert_eq!(discovered_addresses(&records, "peer", "manual:24817"), None);
+    }
+}

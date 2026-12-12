@@ -40,7 +40,7 @@ export function DiscoverDialog({ onClose }: { onClose: () => void }) {
     void discoverMutation.mutateAsync([]).catch((e) => setError(toProblem(e)));
   }, []);
   const connect = async (address: string, expected?: string) => {
-    if (!validAddress(address)) {
+    if (!expected && !validAddress(address)) {
       setError(problem('invalidAddress'));
       return;
     }
@@ -86,7 +86,7 @@ export function DiscoverDialog({ onClose }: { onClose: () => void }) {
                 <code>{device.addresses.join(', ')}</code>
               </div>
               <Button
-                disabled={busy || paired}
+                disabled={busy || paired || !device.addresses.length}
                 onClick={() => void connect(device.addresses[0], device.noobId)}
               >
                 {paired

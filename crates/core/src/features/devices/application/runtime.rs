@@ -416,10 +416,14 @@ impl Runtime {
                     }) {
                         return Err(Error::Configuration);
                     }
-                    let id = self
-                        .network
-                        .start_pairing(self.network.resolve(&address).await?)
-                        .await?;
+                    let candidates = expected.as_deref().and_then(|peer| {
+                        pairing::discovered_addresses(&self.network.status().nearby, peer, &address)
+                    });
+                    let addresses = match candidates {
+                        Some(addresses) => addresses,
+                        None => self.network.resolve(&address).await?,
+                    };
+                    let id = self.network.start_pairing(addresses).await?;
                     self.select_pairing(id, expected);
                     Ok(())
                 }
