@@ -12,6 +12,7 @@ use crate::{
     Error, MessageId, Result,
     configuration::ports::settings::ConfigurationPort,
     features::clipboard::application::state::{Operation, SyncState},
+    features::clipboard::domain::model::delivery,
     features::clipboard::ports::clipboard::ClipboardPort,
     features::clipboard::ports::history::HistoryPort,
     message::Reply,
@@ -261,26 +262,21 @@ impl Runtime {
         let network = self.network.status();
         let mut ended = 0;
         self.view.operations.retain_mut(|op| {
+            let mut active = false;
             for row in &network.transfers {
-                if row.stage.is_terminal()
-                    && op.matches(row)
-                    && let Some(state) = op.deliveries.get_mut(&row.peer)
-                {
-                    *state = Some(crate::features::clipboard::domain::model::delivery(
-                        row.stage, row.error,
-                    ));
+                if !op.matches(row) {
+                    continue;
+                }
+                if !row.stage.is_terminal() {
+                    active = true;
+                } else if let Some(state) = op.deliveries.get_mut(&row.peer) {
+                    *state = Some(delivery(row.stage, row.error));
                 }
             }
-            if network
-                .transfers
-                .iter()
-                .any(|row| op.matches(row) && !row.stage.is_terminal())
-            {
-                true
-            } else {
+            if !active {
                 ended += 1;
-                ended <= 64
             }
+            active || ended <= 64
         });
         let operations = &self.view.operations;
         self.view.application_failures.retain(|(id, peer)| {
