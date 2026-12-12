@@ -24,11 +24,25 @@ struct Inner {
 struct Queue {
     control: VecDeque<Message>,
     text: VecDeque<QueuedText>,
+    discarded_text: Vec<MessageId>,
     bulk: VecDeque<Message>,
     closed: bool,
     revoked: bool,
     priority_run: u8,
     control_run: u8,
+}
+impl Queue {
+    fn discard_pending(&mut self) {
+        self.control.clear();
+        self.bulk.clear();
+        // Keep only the IDs that never left this bounded queue. The transport can
+        // close before the transfer runtime receives its first write notification.
+        self.discarded_text.extend(
+            self.text
+                .drain(..)
+                .filter_map(|item| item.message.text_id().cloned()),
+        );
+    }
 }
 struct QueuedText {
     message: Message,
@@ -100,7 +114,7 @@ impl Outbox {
         q.bulk
             .retain(|m| !matches!(m, Message::Chunk { id: other, .. } if other == id));
         self.0.space.notify_waiters();
-        before != q.text.len()
+        before != q.text.len() || q.discarded_text.contains(id)
     }
     pub async fn next(&self) -> Option<Message> {
         loop {
@@ -147,9 +161,7 @@ impl Outbox {
             return;
         }
         q.revoked = true;
-        q.control.clear();
-        q.text.clear();
-        q.bulk.clear();
+        q.discard_pending();
         q.control.push_back(Message::Unpaired);
         self.0.ready.notify_waiters();
         self.0.space.notify_waiters();
@@ -157,9 +169,7 @@ impl Outbox {
     pub fn close(&self) {
         let mut q = self.0.queue.lock().unwrap();
         q.closed = true;
-        q.control.clear();
-        q.text.clear();
-        q.bulk.clear();
+        q.discard_pending();
         self.0.ready.notify_waiters();
         self.0.space.notify_waiters();
         self.0.closed.notify_waiters();

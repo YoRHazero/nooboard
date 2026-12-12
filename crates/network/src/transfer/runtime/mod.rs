@@ -339,7 +339,7 @@ impl Runtime {
         }
         for row in self.rows.values_mut() {
             if !row.status.stage.is_terminal() {
-                row.status.stage = row.status.stage.interrupted();
+                row.interrupt();
                 row.status.error = Some(ErrorKind::Stopped);
             }
         }
@@ -478,28 +478,65 @@ mod tests {
         assert_eq!(outbox.next().await.unwrap(), Message::Ping);
     }
 
+    fn connect(runtime: &mut Runtime, peer: &str, generation: u64) -> Outbox {
+        let outbox = Outbox::new();
+        runtime
+            .link(LinkEvent::Connected {
+                peer: peer.into(),
+                generation,
+                outbox: outbox.clone(),
+            })
+            .unwrap();
+        runtime
+            .message(
+                peer.into(),
+                Message::State {
+                    epoch: 1,
+                    accepting: true,
+                },
+            )
+            .unwrap();
+        outbox
+    }
+
+    #[tokio::test]
+    async fn disconnect_before_started_event_distinguishes_dequeued_and_unsent_text() {
+        for revoke in [false, true] {
+            let mut runtime = runtime();
+            let peer = "b".repeat(64);
+            let outbox = connect(&mut runtime, &peer, 1);
+            assert!(matches!(outbox.next().await, Some(Message::State { .. })));
+            let mut jobs = JoinSet::new();
+            let mut send = |value| Key {
+                id: runtime
+                    .send(
+                        SendRequest::text(vec![peer.clone()], value),
+                        None,
+                        &mut jobs,
+                    )
+                    .unwrap(),
+                peer: peer.clone(),
+                incoming: false,
+            };
+            let first = send("first");
+            let second = send("second");
+            assert_eq!(outbox.next().await.unwrap().text_id(), Some(&first.id));
+            if revoke {
+                outbox.revoke();
+            }
+            outbox.close();
+            outbox.close();
+            runtime.disconnected(&peer, 1);
+            assert_eq!(
+                runtime.rows[&first].status.stage,
+                TransferStage::Unconfirmed
+            );
+            assert_eq!(runtime.rows[&second].status.stage, TransferStage::Cancelled);
+        }
+    }
+
     #[tokio::test]
     async fn file_workers_serialize_per_connection_until_exit_independently_of_join() {
-        fn connect(runtime: &mut Runtime, peer: &str, generation: u64) -> Outbox {
-            let outbox = Outbox::new();
-            runtime
-                .link(LinkEvent::Connected {
-                    peer: peer.into(),
-                    generation,
-                    outbox: outbox.clone(),
-                })
-                .unwrap();
-            runtime
-                .message(
-                    peer.into(),
-                    Message::State {
-                        epoch: 1,
-                        accepting: true,
-                    },
-                )
-                .unwrap();
-            outbox
-        }
         async fn submit(
             runtime: &mut Runtime,
             jobs: &mut JoinSet<Completion>,

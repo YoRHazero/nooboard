@@ -111,7 +111,7 @@ impl Runtime {
             }
             row.cancel.store(true, Ordering::Release);
             if row.worker.is_none() {
-                row.status.stage = row.status.stage.interrupted();
+                row.interrupt();
                 row.status.error = Some(ErrorKind::Unavailable);
             }
         }
@@ -232,6 +232,18 @@ impl Runtime {
 }
 
 impl Row {
+    pub(super) fn interrupt(&mut self) {
+        self.status.stage = if self.text
+            && !self.status.incoming
+            && self.status.stage == TransferStage::Queued
+            && !self.outbox.cancel(&self.status.id)
+        {
+            TransferStage::Unconfirmed
+        } else {
+            self.status.stage.interrupted()
+        };
+    }
+
     pub(super) fn record_receipt(&mut self, result: ContentResult, error: Option<WireError>) {
         if self.worker.is_some() {
             // Finished carries the authoritative finish_sent flag, even if the mailbox already closed.
