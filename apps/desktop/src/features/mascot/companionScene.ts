@@ -11,7 +11,7 @@ export async function createCompanion(
   done: (serial: number) => void,
   signal: AbortSignal,
   flight?: { readonly current: Flight },
-  onLoadChange?: (force: number) => void,
+  onLoadChange?: (force: number, opening: number) => void,
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
   if (!response.ok) throw new Error('Companion unavailable');
@@ -32,8 +32,8 @@ export async function createCompanion(
   camera.rotation.x = -0.086;
   const sky = new THREE.HemisphereLight(0xfff8ec, 0xc6bfb6, 1.55);
   const key = new THREE.DirectionalLight(0xfff5e6, 2.48);
-  // The warm light above the shoulder and blue bounce from the pad share the UI palette.
-  const bounce = new THREE.PointLight(0xaebccb, 1.75, 3, 2);
+  // The warm light above the shoulder and green bounce from the branch share the UI palette.
+  const bounce = new THREE.PointLight(0xa9d585, 1.75, 3, 2);
   bounce.position.set(0.08, -0.64, 0.26);
   const fill = new THREE.DirectionalLight(0xffd9c3, 0.75);
   fill.position.set(2, 1, 2);
@@ -110,7 +110,7 @@ export async function createCompanion(
     const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
     lookX += ((gaze ? targetX : 0) - lookX) * 0.23;
     lookY += ((gaze ? targetY : 0) - lookY) * 0.23;
-    if (travelling) interruptAt ??= elapsed;
+    if (travelling && flight?.current.velocity) interruptAt ??= elapsed;
     const visibility =
       interruptAt === undefined
         ? 1
@@ -118,19 +118,18 @@ export async function createCompanion(
     const height = poseRig(pose, travel, lookX, lookY, reduced ? 0 : visibility, contentKind);
     host.style.setProperty('--ground', String(0.95 - height * 2.4));
     const opening = reduced ? 0 : slotOpening(pose.delivery) * visibility;
-    host.style.setProperty('--slot', String(opening));
     host.toggleAttribute(
       'data-carrying',
       !reduced && visibility > 0 && carrying(clip, pose.delivery),
     );
-    const onKey =
+    const contact =
       clip === 'paused' || reduced
         ? flightPose(flight?.current ?? { phase: 0, velocity: 0 })
         : travel;
-    bounce.intensity = (1 - onKey.lift) * 0.8 * (1 - onKey.position);
-    const grounded = Math.max(0, 1 - height * 14 - onKey.lift * 6) * (1 - onKey.position);
-    const weight = 6 + onKey.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
-    onLoadChange?.(Math.round(grounded * weight * 20) / 20);
+    bounce.intensity = (1 - contact.lift) * 0.8 * (1 - contact.position);
+    const grounded = Math.max(0, 1 - height * 14 - contact.lift * 6) * (1 - contact.position);
+    const weight = 6 + contact.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
+    onLoadChange?.(Math.round(grounded * weight * 20) / 20, opening);
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -151,9 +150,14 @@ export async function createCompanion(
     if (
       travelling ||
       flight?.current.velocity ||
+      flight?.current.hop?.velocity ||
       delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 65)
     ) {
-      elapsed += Math.min(0.08, delta / 1000);
+      // A copy or send can arrive mid-hop. Finish the short hop before
+      // presenting the prop, without delaying the transport or its result.
+      if (!(serial !== null && flight?.current.hop?.velocity && !flight.current.velocity)) {
+        elapsed += Math.min(0.08, delta / 1000);
+      }
       last = now;
       draw();
       if (serial !== null && elapsed >= duration[clip]) {

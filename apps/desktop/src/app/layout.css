@@ -2,10 +2,8 @@
   --bar-height: 76px;
   --heading-height: clamp(98px, 14.7vh, 136px);
   --panel-height: clamp(292px, 46vh, 464px);
-  --dock-width: clamp(218px, 24vw, 268px);
   --rim: clamp(18px, 2.8vw, 36px);
   --key-height: clamp(50px, 7.6vh, 65px);
-  --bird-size: min(calc(var(--panel-height) * 0.65), 24vw, 270px);
   --horizon: calc(var(--bar-height) + var(--heading-height));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -136,7 +134,12 @@
   margin-inline: auto;
 }
 .app-main--clipboard .main-inner {
-  max-width: 960px;
+  max-width: 1120px;
+  container-type: inline-size;
+  --letter-width: 55cqw;
+  --key-height: clamp(45px, 5.7cqw, 62px);
+  --bird-size: min(21cqw, calc(var(--panel-height) * 0.54), 226px);
+  --landing: calc(var(--panel-height) - var(--key-height) - 8.2cqw - 24px);
 }
 .page-header {
   display: flex;

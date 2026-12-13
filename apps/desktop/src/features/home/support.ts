@@ -1,4 +1,4 @@
-// The key and the feet share one vertical displacement, in units of a 72px key.
+// The branch, feet and swinging sign all respond to the same spring.
 export interface Spring {
   depth: number;
   velocity: number;
@@ -18,14 +18,10 @@ export function stepSupport(state: Spring, target: number, elapsed: number): Spr
     velocity: a * (v * c - ((decay * v + (decay ** 2 + frequency ** 2) * x) * s) / frequency),
   };
 }
-export function keyOutline(depth: number) {
-  const y = (4 + depth).toFixed(2);
-  return `M34 4 C82 4 102 ${y} 150 ${y} S218 4 266 4 C306 4 306 68 266 68 H34 C-6 68 -6 4 34 4Z`;
-}
-
 export function createSupport() {
   let foot: HTMLElement | null = null;
-  let key: SVGSVGElement | null = null;
+  let sheet: HTMLElement | null = null;
+  let opening = 0;
   let spring: Spring = { depth: 6, velocity: 0 };
   let frame = 0,
     last = 0,
@@ -35,10 +31,7 @@ export function createSupport() {
   const draw = () => {
     const d = spring.depth;
     foot?.style.setProperty('--depth', String(d / 72));
-    if (key) {
-      key.querySelector('path')?.setAttribute('d', keyOutline(d));
-      key.parentElement?.style.setProperty('--depth', String(d / 72));
-    }
+    sheet?.style.setProperty('--depth', String(d / 72));
   };
   const tick = (now: number) => {
     frame = 0;
@@ -61,8 +54,9 @@ export function createSupport() {
     else frame = requestAnimationFrame(tick);
   }
   return {
-    bindKey(element: SVGSVGElement | null) {
-      key = element;
+    bindSheet(element: HTMLElement | null) {
+      sheet = element;
+      sheet?.style.setProperty('--opening', String(opening));
       pressed = false;
       draw();
       schedule();
@@ -76,7 +70,11 @@ export function createSupport() {
         schedule();
       }
     },
-    load(force: number) {
+    load(force: number, lift: number) {
+      if (opening !== lift) {
+        opening = lift;
+        sheet?.style.setProperty('--opening', String(lift));
+      }
       if (force === load) return;
       load = force;
       schedule();

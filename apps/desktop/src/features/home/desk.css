@@ -1,4 +1,3 @@
-.clipboard-card,
 .history-detail,
 .history-page::before {
   background: var(--paper);
@@ -14,18 +13,40 @@
   isolation: isolate;
   height: var(--panel-height);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--dock-width);
+  grid-template-columns: calc(var(--letter-width) - var(--rim) * 2) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--key-height);
   padding: var(--rim);
   row-gap: clamp(12px, 2.8vh, 28px);
   min-width: 0;
+}
+
+.clipboard-card::before,
+.clipboard-card::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--letter-width);
+  border-radius: 16px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--paper);
+  box-shadow: var(--letter-shadow);
+}
+.clipboard-card::after,
+.writing-area,
+.clipboard-card .clipboard-targets {
+  translate: calc(4px * var(--opening, 0)) calc(-5px * var(--opening, 0));
+}
+.clipboard-card::before {
+  background: var(--underleaf);
+  transform: rotate(calc(-1.7deg - 1deg * var(--opening, 0))) translate(-2px, 3px);
 }
 .writing-area {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 0 clamp(20px, 3vw, 38px) 0 3px;
+  padding: 0 0 0 1px;
   gap: clamp(15px, 2.2vh, 24px);
 }
 .clipboard-card .stage-panel__meta {
@@ -129,9 +150,11 @@
   height: 100%;
   align-items: center;
   gap: clamp(12px, 1.6vw, 22px);
-  border-radius: 10px;
+  border-radius: 0;
   text-align: left;
-  padding: 0 0 0 4px;
+  border-top: 1px solid var(--line);
+  width: 100%;
+  padding: 14px 0 0 4px;
   color: var(--ink);
   min-width: 0;
 }
@@ -229,13 +252,17 @@
   transform: translateY(2px);
 }
 .send-key {
-  grid-column: 2;
-  grid-row: 2;
-  width: 100%;
-  height: 100%;
+  --key-top: #33796a;
+  --key-base: #1b5149;
+  --on-key: #fffdf6;
+  position: absolute;
+  top: calc(var(--landing) + 8.2cqw);
+  left: 78.7%;
+  translate: -50% 0;
+  width: max(150px, 20.6cqw);
+  height: var(--key-height);
   display: grid;
   place-items: center;
-  position: relative;
   appearance: none;
   -webkit-appearance: none;
   padding: 0;
@@ -246,10 +273,41 @@
   color: var(--on-key);
   font-size: 15px;
   font-weight: 580;
-  border-radius: 999px;
+  border-radius: 16px;
   isolation: isolate;
 }
+/* The visible sign can swing without moving the click target out from
+   under the pointer during a press. */
+.send-sign {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --sag: calc(var(--depth, 0.08333) - 0.08333);
+  transform: translateY(calc(4.95cqw * var(--sag))) rotate(calc(-7deg * var(--sag)));
+  transform-origin: 50% -4cqw;
+}
+.send-sign::before,
+.send-sign::after {
+  position: absolute;
+  content: '';
+  width: 4px;
+  background: linear-gradient(to right, #845033, #ffe5a4 42%, #a6693d);
+  box-shadow: 1px 1px 2px #47280c38;
+  top: -4.4cqw;
+  bottom: 85%;
+  border-radius: 3px;
+  z-index: -2;
+  left: calc(18% - 2px);
+  pointer-events: none;
+}
+.send-sign::after {
+  left: calc(82% - 2px);
+  top: -4.6cqw;
+}
 .send-label {
+  transition: transform 0.24s var(--release);
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -264,8 +322,15 @@
   overflow: visible;
   pointer-events: none;
 }
-.send-pad + .send-label {
-  transform: translateY(calc(var(--key-height) * var(--depth, 0.083) * 0.44));
+
+.send-key:enabled:hover .send-label {
+  transform: translateY(-1px);
+}
+.send-key:enabled:hover .send-label svg {
+  transform: translate(2px, -1px) rotate(6deg);
+}
+.send-label svg {
+  transition: transform 0.28s var(--release);
 }
 .pad-feedback {
   opacity: 0;
@@ -277,9 +342,7 @@
 .send-key:enabled:active .pad-feedback {
   opacity: 0.15;
 }
-.pad-shade {
-  opacity: calc(var(--depth, 0.08) * 6);
-}
+
 .send-key:focus-visible {
   outline: none;
 }
@@ -290,7 +353,9 @@
 }
 
 .send-key:disabled {
-  opacity: 0.46;
+  --key-top: #738b81;
+  --key-base: #52685d;
+  opacity: 1;
 }
 .send-key:focus-visible .pad-focus {
   stroke-width: 6;
@@ -305,9 +370,10 @@
 .clipboard-card .field-note {
   margin: 0;
   position: absolute;
-  bottom: calc(var(--rim) * 0.4 - 5px);
-  right: var(--rim);
-  max-width: calc(100% - var(--rim) * 2);
+  top: calc(var(--landing) + 8.2cqw + var(--key-height) + 9px);
+  left: 57.4%;
+  width: 42.6%;
+  text-align: center;
   line-height: 1.2;
   font-size: 11px;
   white-space: nowrap;
@@ -316,19 +382,23 @@
 }
 .picker-surface {
   position: absolute;
-  inset: 10px 10px 10px calc(100% - var(--dock-width) - var(--rim) * 1.6);
+  inset: 0 0 0 calc(var(--letter-width) + 18px);
   z-index: 3;
   transform-origin: 50% 94%;
   border-radius: calc(var(--panel-radius) - 7px);
   background: var(--paper);
   box-shadow: var(--body-shadow);
 }
-.main-inner[data-choosing='true'] .writing-area {
-  padding-right: calc(var(--rim) + 20px);
+
+.clipboard-card :is(.send-key, .field-note) {
+  transition: opacity 0.26s var(--unfold);
 }
 .main-inner[data-choosing='true'] .clipboard-card :is(.send-key, .field-note) {
   visibility: hidden;
-  transition: visibility 0s 0.21s;
+  opacity: 0;
+  transition:
+    opacity 0.18s,
+    visibility 0.18s;
   pointer-events: none;
 }
 
@@ -573,6 +643,6 @@
   }
   .clipboard-card .field-note {
     font-size: 10px;
-    bottom: 4px;
+    margin-top: -3px;
   }
 }

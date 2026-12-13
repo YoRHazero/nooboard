@@ -28,7 +28,7 @@ export function Mascot({
 }: {
   companion?: boolean;
   flight?: RefObject<Flight>;
-  onLoadChange?: (force: number) => void;
+  onLoadChange?: (force: number, opening: number) => void;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
   motionPreview?: boolean;

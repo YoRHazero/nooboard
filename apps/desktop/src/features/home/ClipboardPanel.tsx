@@ -100,7 +100,7 @@ export function ClipboardPanel({
           ? t('home:partialAvailable', { count: available })
           : null;
   return (
-    <section className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
+    <section ref={support?.bindSheet} className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
       <div className={inline ? 'writing-area' : 'clipboard-legacy'}>
         <div className="stage-panel__meta">
           {inline &&
@@ -259,14 +259,16 @@ export function ClipboardPanel({
               )
             }
           >
-            {support && <SendPad support={support} />}
-            <span className="send-label">
-              {image
-                ? t('transfers:sendImage')
-                : files
-                  ? t('transfers:sendFiles')
-                  : t('home:sendText')}
-              <Send size={17} />
+            <span className={support ? 'send-sign' : undefined}>
+              {support && <SendPad />}
+              <span className="send-label">
+                {image
+                  ? t('transfers:sendImage')
+                  : files
+                    ? t('transfers:sendFiles')
+                    : t('home:sendText')}
+                <Send size={17} />
+              </span>
             </span>
           </button>
         </div>

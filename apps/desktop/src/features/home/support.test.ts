@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { stepSupport, keyOutline } from './support';
+import { createSupport, stepSupport } from './support';
 
-describe('send key', () => {
+describe('branch support', () => {
   it.each([8, 16, 33, 120])('releases, lands and settles at %i ms intervals', (dt) => {
     let state = { depth: 6, velocity: 0 };
     for (let i = 0; i < 100; i++) state = stepSupport(state, 0, dt);
@@ -23,9 +23,23 @@ describe('send key', () => {
     expect(split.velocity).toBeCloseTo(whole.velocity);
     expect(stepSupport(first, 0, 1).depth).toBeGreaterThan(first.depth);
   });
-  it('only moves the contact edge, keeping the footprint fixed', () => {
-    expect(keyOutline(0)).toContain('150 4.00');
-    expect(keyOutline(12)).toContain('150 16.00');
-    expect(keyOutline(12).split('266 4')[1]).toEqual(keyOutline(0).split('266 4')[1]);
+  it('keeps the spring and letter edge independent through sheet remounts', () => {
+    const properties = new Map<string, string>();
+    const sheet = {
+      style: {
+        setProperty(key: string, value: string) {
+          properties.set(key, value);
+        },
+      },
+    } as unknown as HTMLElement;
+    const support = createSupport();
+    support.bindSheet(sheet);
+    support.load(6, 0.75);
+    expect(properties.get('--opening')).toBe('0.75');
+    expect(Number(properties.get('--depth'))).toBeCloseTo(6 / 72);
+    support.bindSheet(null);
+    support.load(6, 0);
+    support.bindSheet(sheet);
+    expect(properties.get('--opening')).toEqual('0');
   });
 });

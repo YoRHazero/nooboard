@@ -67,20 +67,125 @@
   }
 }
 
-.companion {
-  /* The same coordinates as the centre and top edge of the live send key.
-     Scaling the container avoids reallocating a WebGL buffer during flight. */
+/* The camera is orthographic. The branch image starts 49% across the desk,
+   so the two moss contacts (307,165) and (161,184) share its 960-unit grid. */
+.roost {
   --x: var(--crossing, 0);
-  --home: calc(100% - var(--dock-width) * 0.5 - var(--rim));
-  --press: calc(var(--key-height) * (var(--depth, 0.083) + 0.056));
-  --destination: calc(var(--panel-height) - var(--rim) - var(--key-height) + var(--press));
+  --home: calc(80.98% - 15.21% * var(--step, 0));
+  --sag: calc(var(--depth, 0.08333) - 0.08333);
+  --give: calc((4.55cqw + 2.65cqw * var(--step, 0)) * var(--sag));
+  --destination: calc(var(--landing) + 1.98cqw * var(--step, 0) + 0.32cqw + var(--give));
+  display: contents;
+  pointer-events: none;
+}
+.bough {
   position: absolute;
-  left: calc(var(--home) + (51% - var(--home)) * var(--x));
+  left: 49%;
+  top: calc(100% + var(--landing) - 22.1875cqw);
+  width: 100%;
+  aspect-ratio: 960 / 396;
+  background: var(--bough) center/contain no-repeat;
+  transform-origin: 58% 54%;
+  transform: rotate(calc(-10deg * var(--sag)));
+  filter: var(--foliage);
+  transition: opacity 0.33s ease;
+  mask-image: linear-gradient(to right, black 92%, transparent);
+}
+.app-main--history .bough,
+[data-choosing='true'] .bough {
+  opacity: 0;
+}
+
+/* The butterfly crosses above the bird in the opposite direction. */
+.beckon {
+  position: absolute;
+  z-index: 3;
+  width: 9cqw;
+  height: 9cqw;
+  left: calc(65.77% + 15.21% * var(--step, 0));
+  top: calc(100% + var(--landing) - 5cqw - 1.98cqw * var(--step, 0));
+  translate: -50% calc(-50% - min(23cqw, 26vh) * var(--lift, 0));
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: none;
+  border: 0;
+  pointer-events: auto;
+  transition: opacity 0.2s;
+}
+.beckon:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+.butterfly {
+  position: relative;
+  width: clamp(24px, 3cqw, 34px);
+  aspect-ratio: 1;
+  transform-style: preserve-3d;
+  rotate: calc(30deg - var(--step, 0) * 60deg);
+  animation: hover-flight 3.6s ease-in-out infinite alternate;
+}
+.butterfly::before {
+  content: '';
+  position: absolute;
+  inset: 25% 46% 26%;
+  background: #163b46;
+  border-radius: 50%;
+}
+.butterfly i {
+  position: absolute;
+  left: 0;
+  top: 5%;
+  width: 49%;
+  height: 86%;
+  transform-origin: 100% 52%;
+  animation: wing-beat 0.46s ease-in-out infinite alternate;
+}
+.butterfly i:last-child {
+  scale: -1 1;
+}
+.butterfly i::before,
+.butterfly i::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 37%;
+  border-radius: 33% 96% 18% 89%;
+  background:
+    radial-gradient(circle at 32% 35%, #c8f6fa 0 8%, transparent 10%),
+    linear-gradient(142deg, #2d91bf, #74e7ee 55%, #117697);
+  border: 1px solid #116483;
+  box-shadow: inset 0 0 2px #0a6f9b;
+}
+.butterfly i::after {
+  inset: 52% 0 0 30%;
+  border-radius: 84% 12% 98% 63%;
+  background: linear-gradient(138deg, #146593, #55c5d6 65%, #147888);
+}
+@keyframes wing-beat {
+  from {
+    transform: rotateY(-12deg);
+  }
+  to {
+    transform: rotateY(-68deg);
+  }
+}
+@keyframes hover-flight {
+  from {
+    transform: translate(-4px, -3px) rotate(-6deg);
+  }
+  to {
+    transform: translate(3px, 5px) rotate(7deg);
+  }
+}
+.companion {
+  position: absolute;
+  left: calc(var(--home) + (67% - var(--home)) * var(--x));
   bottom: calc(-1 * var(--destination) * (1 - var(--x)) - var(--bird-size) * 0.031);
   width: var(--bird-size);
   aspect-ratio: 1.07;
   transform-origin: 50% 97%;
-  transform: translate(-50%, calc(-18% * var(--lift, 0))) scale(calc(1 - 0.42 * var(--x)));
+  transform: translate(-50%, calc(-29% * var(--lift, 0))) scale(calc(1 - 0.34 * var(--x)));
   z-index: 4;
   pointer-events: none;
 }
@@ -110,12 +215,12 @@
 .companion .mascot__canvas:before {
   position: absolute;
   content: '';
-  bottom: 1px;
+  bottom: -1%;
   left: 12%;
   width: 78%;
-  height: 10%;
-  background: radial-gradient(ellipse, #26215060, transparent 68%);
-  opacity: calc(var(--ground, 0.9) * (1 - 0.77 * var(--lift, 0)));
+  height: 8%;
+  background: radial-gradient(ellipse, #28312084, transparent 68%);
+  opacity: calc(var(--ground, 0.9) * (1 - 1.8 * var(--lift, 0)));
   transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
   z-index: -1;
 }
@@ -123,24 +228,6 @@
   height: 79%;
   top: auto;
   bottom: 4px;
-}
-
-/* The contact opening follows the prop, including an interrupted flight. */
-.companion .mascot__canvas::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  bottom: -3px;
-  left: -31%;
-  width: 49%;
-  height: 7px;
-  border-radius: 50%;
-  box-shadow:
-    inset 0 2px 3px #00132891,
-    0 1px 1px #ffffff78;
-  background: var(--key-top);
-  opacity: var(--slot, 0);
-  transform: scaleY(var(--slot, 0));
 }
 
 .perch-menu {

@@ -1,0 +1,199 @@
+/* Clearings stay quiet where there is text. All of the scenery sits behind
+   the live controls, with the bough anchored to the scrolling workspace. */
+.app-shell[data-space='home'] {
+  position: relative;
+  isolation: isolate;
+  --surface: light-dark(#f2f6ea, #152729);
+  --paper: light-dark(#fffef8, #23393b);
+  --underleaf: light-dark(#f4f1dc, #334b4a);
+  --ink: light-dark(#183b35, #f5f4df);
+  --muted: light-dark(#506963, #b5cbc6);
+  --faint: light-dark(#607973, #aec5bf);
+  --line: light-dark(#dae4d7, #3b5251);
+  --green: light-dark(#176846, #9fdfab);
+  --accent: light-dark(#195c4d, #c6ead5);
+  --accent-soft: light-dark(#e2eee3, #374f4d);
+  --hover: light-dark(#eef4eb, #3a5250);
+  --glass: light-dark(#ffffff57, #0a172c55);
+  --glass-rim: light-dark(#ffffff94, #ffffff24);
+  --rule: var(--line);
+  --letter-shadow: 0 2px 3px #122f2410, 0 14px 32px -12px #1933302b;
+  --foliage: saturate(0.78) hue-rotate(9deg);
+  --bough: url('/mascot/bough.webp');
+  --canopy: url('/mascot/canopy.webp');
+  --key-top: light-dark(#33796a, #d6e9d8);
+  --key-base: light-dark(#1b5149, #b8d3cb);
+  color: var(--ink);
+}
+:root[data-theme='dark'] .app-shell[data-space='home'] {
+  --bough: url('/mascot/bough-night.webp');
+  --canopy: url('/mascot/canopy-night.webp');
+  --foliage: hue-rotate(14deg) brightness(0.85);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] .app-shell[data-space='home'] {
+    --bough: url('/mascot/bough-night.webp');
+    --canopy: url('/mascot/canopy-night.webp');
+    --foliage: hue-rotate(14deg) brightness(0.85);
+  }
+}
+.app-shell[data-space='home'] .topbar {
+  position: relative;
+  z-index: 5;
+}
+.app-shell[data-space='home'] .utilities {
+  background: light-dark(#fffffff0, #192d31e8);
+  padding: 1px 6px;
+  border-radius: 26px;
+  box-shadow: 0 3px 14px #12392417;
+}
+.app-shell[data-space='home'] .utilities button {
+  border-radius: 24px;
+}
+.app-shell[data-space='home'] .app-main {
+  overflow-x: clip;
+}
+.app-shell[data-space='home'] .page-header {
+  padding-right: calc(100% - var(--letter-width));
+}
+.app-shell[data-space='home'] .page-title {
+  max-width: none;
+}
+.app-main--clipboard .page-title .home-overview__detail:last-child {
+  flex-shrink: 1;
+}
+.app-main--clipboard .home-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.app-main--clipboard .home-status i {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: 2px;
+}
+
+@container (max-width: 860px) {
+  .app-main--clipboard .page-title .home-overview__detail {
+    display: none;
+  }
+  .app-main--clipboard .page-title h1 {
+    font-size: 21px;
+  }
+  .page-header .page-tabs {
+    gap: 5px;
+  }
+  .app-main--clipboard .page-title .home-overview {
+    gap: 0;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-height: 660px) {
+  .app-shell[data-space='home'] {
+    --rim: 20px;
+  }
+}
+.grove {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sky {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--horizon) + var(--panel-height) + 90px);
+  background:
+    radial-gradient(ellipse at 16% 36%, light-dark(#fffbe3d4, #12324db3), transparent 60%),
+    linear-gradient(
+      to bottom,
+      light-dark(#99d5e4, #14243f),
+      light-dark(#cdf0ed, #28465c) 43%,
+      light-dark(#ffefca, #465367) 75%
+    );
+  mask-image: linear-gradient(black 62%, transparent 98%);
+}
+.sun {
+  position: absolute;
+  transition:
+    opacity 0.38s,
+    translate 0.58s var(--unfold);
+  left: calc(50% + min(12.6vw, 160px));
+  top: 21%;
+  width: clamp(62px, min(8vw, 12vh), 112px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: light-dark(#fffee6, #fff7d9);
+  box-shadow:
+    0 0 36px 20px light-dark(#fffad494, #f6e6b324),
+    0 0 96px 68px light-dark(#fff8c97a, #ffdf8d14);
+}
+
+.app-shell:has(.app-main--history, [data-choosing='true']) .sun {
+  opacity: 0;
+  translate: -6vw 8vh;
+}
+
+.valley,
+.clouds {
+  position: absolute;
+  inset: auto -2% 0;
+  height: 62%;
+  background: url('/mascot/valley.webp') center/100% 100% no-repeat;
+  filter: blur(3.5px);
+  opacity: 0.46;
+}
+.valley {
+  mask-image: linear-gradient(transparent, #0006 32%, black 76%);
+}
+.clouds {
+  bottom: 56%;
+  height: 20%;
+  background-image: url('/mascot/clouds.webp');
+  filter: blur(2px);
+  mask-image: linear-gradient(to bottom, black 76%, transparent 98%);
+  opacity: 0.47;
+}
+:root[data-theme='dark'] .valley {
+  opacity: 0.14;
+}
+:root[data-theme='dark'] .clouds {
+  opacity: 0.09;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] .valley {
+    opacity: 0.14;
+  }
+  :root[data-theme='system'] .clouds {
+    opacity: 0.09;
+  }
+}
+.canopy {
+  position: absolute;
+  top: -18px;
+  right: -18px;
+  width: min(36vw, calc(50vw - 156px), 510px);
+  aspect-ratio: 1.5;
+  background: var(--canopy) center/contain no-repeat;
+  transform-origin: 96% 5%;
+  filter: var(--foliage);
+  animation: wind 10s ease-in-out infinite alternate;
+}
+@keyframes wind {
+  from {
+    transform: rotate(-1.25deg);
+  }
+  to {
+    transform: rotate(1.25deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canopy {
+    animation: none;
+  }
+}
+[data-reduced-motion='true'] .canopy {
+  animation: none;
+}

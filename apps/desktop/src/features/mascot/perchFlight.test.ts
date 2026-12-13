@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceFlight, flightPose, type Flight } from './perchFlight';
+import { advanceFlight, advancePerches, flightPose, type Flight } from './perchFlight';
 
 const home = { phase: 0, velocity: 0 };
 const history = { phase: 1, velocity: 0 };
@@ -49,6 +49,48 @@ describe('perch flight', () => {
   it('keeps a balanced pose when both feet are planted', () => {
     for (const rest of [history, home]) {
       expect(flightPose(rest)).toMatchObject({ weight: 0, wing: 0, lift: 0, crouch: 0, curl: 0 });
+    }
+  });
+});
+
+describe('tree perches', () => {
+  it.each([8, 16, 33, 250])('hops laterally without lifting the whole workspace at %i ms', (dt) => {
+    let state: Flight = home;
+    for (const near of [true, false]) {
+      let high = 0;
+      for (let frame = 0; frame < 100; frame++) {
+        state = advancePerches(state, false, near, dt);
+        const pose = flightPose(state);
+        high = Math.max(high, pose.lift);
+        expect(pose.position).toEqual(0);
+        if (pose.lift > 0.4) expect(Math.sign(pose.heading)).toBe(near ? -1 : 1);
+      }
+      expect(high).toBeGreaterThan(0.95);
+      expect(flightPose(state)).toMatchObject({
+        branch: Number(near),
+        lift: 0,
+        crouch: 0,
+        wing: 0,
+      });
+    }
+  });
+  it('continues through a hop when history opens, returning to the same branch', () => {
+    let state: Flight = { ...home, hop: { phase: 0.47, velocity: 1 } };
+    for (const inspecting of [true, false]) {
+      for (let i = 0; i < 55; i++) {
+        const before = flightPose(state);
+        state = advancePerches(state, inspecting, true, 16);
+        const pose = flightPose(state);
+        expect(pose.lift).toBeLessThanOrEqual(1);
+        expect(Math.abs(pose.lift - before.lift)).toBeLessThan(0.19);
+        expect(pose.weight).toBeLessThanOrEqual(1);
+      }
+      expect(flightPose(state)).toMatchObject({
+        branch: 1,
+        position: Number(inspecting),
+        weight: 0,
+        lift: 0,
+      });
     }
   });
 });

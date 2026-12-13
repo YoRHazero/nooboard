@@ -22,12 +22,40 @@ export function Companion({
   onSettings(): void;
 }) {
   const { t } = useI18n();
-  const { onPlayback } = useMailbox();
+  const { onPlayback, performing, anchor } = useMailbox();
   const [interaction, gesture] = useState<{ id: number; motion: Gesture }>();
   const [open, setOpen] = useState(false);
   const local = useSnapshot((s) => s.localDevice);
   const reduce = !useWorkspaceMotion();
-  const { host, flight } = usePerchFlight(inspecting, reduce);
+  const [near, move] = useState(false);
+  const paused = useSnapshot((s) => s.settings.paused);
+  const visible = useSnapshot((s) => s.host.visible !== false);
+  const { host, flight } = usePerchFlight(inspecting, near, reduce);
+  const [watching, watch] = useState(false);
+  const canHop = !reduce && !inspecting && !open && !paused && visible;
+  // Use the activity being performed, not a newer item queued behind it.
+  useLayoutEffect(() => {
+    if (!canHop || performing) watch(false);
+    if (canHop && performing && anchor) move(true);
+  }, [canHop, performing, anchor]);
+  useEffect(() => {
+    if (!canHop || performing) return;
+    // Crossing the workspace on the way to Send shouldn't call the bird.
+    if (watching) {
+      const timer = window.setTimeout(() => {
+        watch(false);
+        move(!near);
+      }, 180);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setInterval(
+      () => {
+        if (!document.hidden && !host.current?.matches(':hover,:focus-within')) move(!near);
+      },
+      near ? 7200 : 17500,
+    );
+    return () => window.clearInterval(timer);
+  }, [canHop, watching, performing, host, near]);
   useLayoutEffect(() => {
     support.bindFoot(host.current);
     return () => support.bindFoot(null);
@@ -44,29 +72,54 @@ export function Companion({
   }, [addresses, inspecting, react, reduce]);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <div ref={host} className="companion">
-        <Popover.Trigger asChild>
+      <div ref={host} className="roost">
+        <div className="bough" aria-hidden="true" />
+        {canHop && (
           <button
-            className="perch"
-            aria-label={t('home:companion')}
-            title={local.deviceName + ' · ' + t('home:syncControls')}
-            onClick={() => {
-              react('hop');
+            type="button"
+            className="beckon"
+            aria-label={t('home:beckon')}
+            disabled={performing}
+            onPointerMove={(event) => {
+              if (event.pointerType === 'mouse' && !event.buttons && !flight.current.hop?.velocity)
+                watch(true);
             }}
-            onPointerEnter={() => {
-              if (!flight.current.velocity) react('curious');
+            onPointerLeave={() => watch(false)}
+            onClick={() => {
+              watch(false);
+              move(!near);
             }}
           >
-            <Mascot
-              companion
-              flight={flight}
-              onLoadChange={support.load}
-              onLayout={ignoreLayout}
-              onPlayback={onPlayback}
-              interaction={interaction}
-            />
+            <span className="butterfly" aria-hidden="true">
+              <i />
+              <i />
+            </span>
           </button>
-        </Popover.Trigger>
+        )}
+        <div className="companion">
+          <Popover.Trigger asChild>
+            <button
+              className="perch"
+              aria-label={t('home:companion')}
+              title={local.deviceName + ' · ' + t('home:syncControls')}
+              onClick={() => {
+                react('hop');
+              }}
+              onPointerEnter={() => {
+                if (!flight.current.velocity && !flight.current.hop?.velocity) react('curious');
+              }}
+            >
+              <Mascot
+                companion
+                flight={flight}
+                onLoadChange={support.load}
+                onLayout={ignoreLayout}
+                onPlayback={onPlayback}
+                interaction={interaction}
+              />
+            </button>
+          </Popover.Trigger>
+        </div>
       </div>
       <Popover.Portal>
         <Popover.Content

@@ -119,7 +119,9 @@ IPC 保留 `connect / disconnect / request` 三个入口。Terminal 在现有带
 
 普通浏览器走相同解码、Query 缓存和订阅接口，使用内存 fixture。预览不是另一套 core，也不能作为业务正确性的依据。
 
-首页与文字历史共用 `companion.glb` 和同一个 WebGL 画布。`Playback` 编排收发动作，`companionScene.ts` 根据角色姿态计算发送键承受的压力。键面和角色脚下的位移来自 `features/home/support.ts` 的同一条弹簧曲线。传输状态以实际回执为准，动画不改变业务状态。
+首页与文字历史共用 `companion.glb` 和同一个 WebGL 画布。树梢场景的树冠、树枝、云和远景由 `assets/brand/grove.py` 在 Blender 中分层离线渲染。枝上两个落点和吊牌以工作区宽度为基准。运行时 `perchFlight.ts` 合成短跳和进入历史或选择设备的长距离飞行。打开弹窗、暂停或减少动态效果时停止自主跳跃。
+
+`Playback` 编排收发动作。`companionScene.ts` 在短跳落地后播放交接，按角色姿态计算树枝承受的压力，并按信封与纸面的距离带动纸张。`features/home/support.ts` 让树枝、角色脚底和发送吊牌共用一条弹簧曲线，按钮的点击范围固定。传输状态以实际回执为准，动画不改变业务状态。
 
 导航与筛选共用 `ChoiceRail`。仅顶部导航启用 `NavLens`。`shared/ui/lens.ts` 按尺寸生成折射位移图，`NavLens` 在滑动时将位移图对齐选中区域。SVG 滤镜的输入限定为导航本身的文字、图标和计数。标签仍可直接操作。开启减少动态效果后省略折射。
 

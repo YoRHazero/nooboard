@@ -24,7 +24,7 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { Brand } from '../../shared/ui/Brand';
-import { AddressBook, Companion, HomeOverview, createSupport } from '../../features/home';
+import { AddressBook, Companion, Grove, HomeOverview, createSupport } from '../../features/home';
 import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
@@ -151,6 +151,7 @@ export function AppShell({
         data-space={motionPreview ? 'preview' : active}
         data-paused={settings.paused}
       >
+        {clipboard && !motionPreview && <Grove />}
         <header className="topbar">
           <div className="identity">
             <button
