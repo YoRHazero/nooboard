@@ -8,11 +8,25 @@ The approved Q bird illustration is preserved at `apps/desktop/assets/brand/q-bi
 
 The shared transparent icon appears in the startup screen, device identity, discovery and pairing dialogs, clipboard panel, and browser favicon. Native window, installer, Dock/taskbar and tray icons use the corresponding bundle assets. macOS uses the icon's alpha silhouette as its menu-bar template; Windows retains the color artwork. Startup breathing stops for connection errors and respects both the operating system and application reduced-motion preferences. Theme and motion preferences apply before the first desktop snapshot, including the startup screen.
 
-## Clipboard companion
+## Grove clipboard companion
 
 The clipboard and history share one transparent WebGL canvas. `companion.glb` contains the bird alone. Its editable Blender 5 source lives in [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF, apply modifiers, use Y up, and turn off animation and UV export. Keep the named Chick, Balance, Curl, Blink and Wing joint pivots and the Beak mesh. Its local +Z vertex at the tip is the grip point. The GLTF loader normalizes spaces and dots in their names.
 
-`Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The bird and props share one camera and one clock. `companionRig.ts` applies the pose before `letter.ts` converts the beak tip into world coordinates. The WebGL rig adjusts the rest proportions and lights the bird from the send key below. A single spring in `features/home/support.ts` drives both the SVG contact edge in `SendPad.tsx` and the bird's foot height. The button's hit target remains fixed. Sending lifts an envelope from the pad and releases it with a wing flick. Receiving catches the incoming object first and sets it down. The envelope, contact print and folder are procedural props with no clipboard data. Changing workspaces interrupts the prop without replaying a transfer. Only backend receipts confirm delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
+`Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The bird and props share one camera and one clock. `companionRig.ts` applies the pose before `letter.ts` converts the beak tip into world coordinates. The bird can hop between the two patches of moss and fly to the recipient picker or history panel without changing canvases. A single spring in `features/home/support.ts` drives the branch, the feet and the hanging send sign. The button's hit target stays fixed. When the bird hands off a letter, the paper lifts at the point of contact. The envelope, contact print and folder are procedural props with no clipboard data. Changing workspaces interrupts the prop without replaying a transfer. Only backend receipts confirm delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
+
+### Grove scenery
+
+The production clipboard uses Grove. Its canopy, branch, clouds and distant trees are separate renders from [grove.py](../../assets/brand/grove.py). The branch and canopy each have daylight and night lighting. Run these commands from `apps/desktop` with Blender 5 and `cwebp` on the path.
+
+```sh
+out="$(mktemp -d)"
+blender --background --factory-startup --python-exit-code 1 --python assets/brand/grove.py -- "$out" 2
+for layer in bough bough-night canopy canopy-night clouds valley; do
+  cwebp -m 6 -q 92 "$out/$layer.png" -o "public/mascot/$layer.webp"
+done
+```
+
+Keep the two contact points in `grove.py` aligned with `features/home/perch.css` when editing the branch. The orthographic render adds 48 units of headroom to its 960-unit design width.
 
 ## Legacy animation inspector
 
