@@ -1,4 +1,6 @@
-export function Grove() {
+import type { Support } from './support';
+
+export function Grove({ support }: { support: Support }) {
   return (
     <div className="grove" aria-hidden="true">
       <div className="sky">
@@ -6,14 +8,14 @@ export function Grove() {
         <div className="clouds" />
         <div className="valley" />
       </div>
-      <div className="canopy" />
+      <div ref={support.bindCanopy} className="canopy" />
     </div>
   );
 }
 
 /** The two routes share the binding. The paper and its shadow stay mounted
  * even when the content, focus and scroll position change. */
-export function Stationery() {
+export function Stationery({ support }: { support: Support }) {
   return (
     <div className="stationery" aria-hidden="true">
       <div className="book-cover" />
@@ -21,7 +23,7 @@ export function Stationery() {
       <div className="underleaf" />
       <div className="letter-paper" />
       <div className="book-spine" />
-      <div className="letter-peg">
+      <div ref={support.bindPeg} className="letter-peg">
         <i />
       </div>
     </div>

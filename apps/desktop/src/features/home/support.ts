@@ -21,6 +21,9 @@ export function stepSupport(state: Spring, target: number, elapsed: number): Spr
 export function createSupport() {
   let foot: HTMLElement | null = null;
   let sheet: HTMLElement | null = null;
+  let canopy: HTMLElement | null = null;
+  let peg: HTMLElement | null = null;
+  let gust = 0;
   let opening = 0;
   let spring: Spring = { depth: 6, velocity: 0 };
   let frame = 0,
@@ -54,6 +57,16 @@ export function createSupport() {
     else frame = requestAnimationFrame(tick);
   }
   return {
+    bindCanopy(element: HTMLElement | null) {
+      canopy = element;
+      canopy?.style.setProperty('--gust', String(gust));
+    },
+    bindPeg(element: HTMLElement | null) {
+      peg = element;
+    },
+    pegBounds() {
+      return peg?.getBoundingClientRect();
+    },
     bindSheet(element: HTMLElement | null) {
       sheet = element;
       sheet?.style.setProperty('--opening', String(opening));
@@ -66,11 +79,17 @@ export function createSupport() {
       cancelAnimationFrame(frame);
       frame = 0;
       if (element) {
+        element.style.setProperty('--gust', String(gust));
         draw();
         schedule();
       }
     },
-    load(force: number, lift: number) {
+    load(force: number, lift: number, wind = 0) {
+      if (gust !== wind) {
+        gust = wind;
+        canopy?.style.setProperty('--gust', String(wind));
+        foot?.style.setProperty('--gust', String(wind));
+      }
       if (opening !== lift) {
         opening = lift;
         sheet?.style.setProperty('--opening', String(lift));

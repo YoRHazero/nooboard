@@ -2,7 +2,7 @@ import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import type { CottonPose } from './companionPose';
 import type { flightPose } from './perchFlight';
-import { createLetter } from './letter';
+import { createLetter, type LetterBounds } from './letter';
 
 function shape(mesh: THREE.Mesh, name: string) {
   const index = mesh.morphTargetDictionary?.[name];
@@ -15,7 +15,11 @@ function shape(mesh: THREE.Mesh, name: string) {
 
 // Resolve the Blender controls once. Each frame starts at the authored rest
 // pose, so reversing a flight or cancelling a handoff never accumulates drift.
-export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
+export function bindCompanion(
+  scene: THREE.Group,
+  gaze = new THREE.Vector2(),
+  bounds?: LetterBounds,
+) {
   function part(name: string) {
     const node = scene.getObjectByName(name);
     if (!node) throw new Error(`Missing Cotton pivot: ${name}`);
@@ -63,7 +67,7 @@ export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
         .map((node) => ({ node, y: node.position.y })),
     };
   });
-  const letter = createLetter(beak);
+  const letter = createLetter(beak, bounds);
   scene.add(letter.mesh);
 
   return function poseRig(
@@ -85,6 +89,7 @@ export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
     const yaw = pose.yaw * rest;
 
     // A glance turns only the head. For a full turn the feet and chest follow.
+    root.position.x = (pose.sway ?? 0) * rest;
     root.position.y = pose.height * rest;
     const grooming = (pose.preen ?? 0) * rest;
     root.rotation.y = -0.27 * rest + 0.18 * Math.abs(grooming) + yaw * 0.62 + 0.89 * travel.heading;
@@ -110,7 +115,7 @@ export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
     for (const { sign, wing, shoulder, wrist, foot, toes, blink, socket, close, glints } of sides) {
       const preen = Math.max(0, sign * grooming);
       const fan = Math.max(0, sign * (pose.fan ?? 0)) * rest;
-      const flap = pose.wing * rest + travel.wing + 1.24 * fan;
+      const flap = (pose.wing + sign * (pose.flutter ?? 0)) * rest + travel.wing + 1.24 * fan;
       wing.position.copy(shoulder);
       wing.position.z += 0.42 * preen;
       wing.position.y += 0.085 * preen;
@@ -135,7 +140,10 @@ export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
       foot.position.y += 0.061 * fan - 0.026 * seated;
       foot.position.x += sign * 0.079 * fan;
       foot.rotation.x =
-        -0.31 * fan + 0.48 * travel.lift + (0.19 + sign * 0.11 * pose.swing) * seated;
+        -0.31 * fan +
+        (pose.sway ?? 0) * (1.8 + sign * 0.9) * rest +
+        0.48 * travel.lift +
+        (0.19 + sign * 0.11 * pose.swing) * seated;
       blink.position.copy(socket);
       const dart = (1 - closed) * rest;
       blink.position.x += 0.023 * gaze.x * dart;
@@ -150,9 +158,10 @@ export function bindCompanion(scene: THREE.Group, gaze = new THREE.Vector2()) {
     }
     const delivery = pose.delivery;
     const separation = delivery ? delivery.sheet + delivery.air : 0;
-    lower.rotation.x = delivery
-      ? visibility * (0.1 + 0.26 * 4 * separation * (1 - separation)) * (1 - separation)
-      : (pose.bill ?? 0) * rest;
+    lower.rotation.x =
+      delivery && !delivery.incoming
+        ? visibility * (0.1 + 0.26 * 4 * separation * (1 - separation)) * (1 - separation)
+        : (pose.bill ?? 0) * rest;
     letter.place(delivery, visibility, kind);
     return root.position.y;
   };

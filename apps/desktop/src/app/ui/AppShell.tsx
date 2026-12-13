@@ -152,7 +152,7 @@ export function AppShell({
         data-space={inspectingMotion ? 'preview' : active}
         data-paused={settings.paused}
       >
-        {grove && <Grove />}
+        {grove && <Grove support={support} />}
         <header className="topbar">
           <div className="identity">
             <button
@@ -261,7 +261,7 @@ export function AppShell({
               </header>
             )}
             <div className="page-content" ref={grove ? support.bindSheet : undefined}>
-              {grove && <Stationery />}
+              {grove && <Stationery support={support} />}
               <AddressBook.Provider value={{ inspect: setAddressOpen, support }}>
                 <Outlet />
               </AddressBook.Provider>

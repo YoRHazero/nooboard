@@ -40,7 +40,7 @@ export function Companion({
   // Use the activity being performed, not a newer item queued behind it.
   useLayoutEffect(() => {
     if (!canHop || performing || !landed()) setHoverPending(false);
-    if (canHop && performing && anchor) move(true);
+    if (canHop && performing && anchor && anchor.kind !== 'received') move(true);
   }, [canHop, performing, anchor, landed]);
   // A hover and the click that follows it are one request. Once committed,
   // the flight owns the destination until both feet have landed.
@@ -95,6 +95,7 @@ export function Companion({
             className="beckon"
             aria-label={t('home:beckon')}
             disabled={performing}
+            data-receiving={performing && anchor?.kind === 'received' ? '' : undefined}
             onPointerMove={(event) => {
               if (event.pointerType === 'mouse' && !event.buttons && landed())
                 setHoverPending(true);
@@ -127,7 +128,7 @@ export function Companion({
                 companion
                 flight={flight}
                 perch={perch}
-                onLoadChange={support.load}
+                support={support}
                 onLayout={ignoreLayout}
                 onPlayback={onPlayback}
                 interaction={interaction}

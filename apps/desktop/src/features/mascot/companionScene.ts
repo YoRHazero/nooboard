@@ -7,12 +7,17 @@ import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
 
+export interface CompanionSupport {
+  load(force: number, opening: number, gust: number): void;
+  pegBounds(): DOMRect | undefined;
+}
+
 export async function createCompanion(
   host: HTMLElement,
   done: (serial: number) => void,
   signal: AbortSignal,
   flight?: { readonly current: Flight },
-  onLoadChange?: (force: number, opening: number) => void,
+  support?: CompanionSupport,
   perch?: { readonly current: IdlePerch | null },
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
@@ -46,11 +51,12 @@ export async function createCompanion(
   key.position.set(-3, 5, 5);
   rim.position.set(2, 3, -4);
   scene.add(sky, key, wrap, rim, bounce, fill);
+  const bounds = { right: camera.right, pegX: -1.03, pegY: 0.22 };
   const eyes = new THREE.Vector2();
   let renderer: THREE.WebGLRenderer;
   let poseRig: ReturnType<typeof bindCompanion>;
   try {
-    poseRig = bindCompanion(scene, eyes);
+    poseRig = bindCompanion(scene, eyes, bounds);
     renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
@@ -99,8 +105,9 @@ export async function createCompanion(
   let interruptAt: number | undefined;
   let glancePitch = 0;
   const idle = createIdleBehavior();
+  let expanded = false;
   function draw(dt = 0) {
-    const pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
+    let pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
     // A manual send may preempt the copy nod halfway down.
     if (!reduced && glancePitch && elapsed < 0.15) {
       pose.pitch = THREE.MathUtils.lerp(
@@ -133,13 +140,17 @@ export async function createCompanion(
         : interruptAt === undefined
           ? 1
           : 1 - THREE.MathUtils.smoothstep(elapsed - interruptAt, 0, 0.11);
-    const height = poseRig(pose, travel, lookX, lookY, reduced ? 0 : visibility, contentKind);
+    // The book has no branch to jump from. If we leave mid-catch, fade
+    // with the flight and never replay the catch when returning.
+    const incoming = !!pose.delivery?.incoming;
+    const show = reduced ? 0 : visibility;
+    if (incoming && !show) pose = companionPose('idle', 0);
+    const wide = incoming && show > 0 && !flight?.current.hop?.velocity;
+    if (wide !== expanded) fitCanvas(wide);
+    const height = poseRig(pose, travel, lookX, lookY, show, contentKind);
     host.style.setProperty('--ground', String(0.95 - height * 2.4));
-    const opening = reduced ? 0 : slotOpening(pose.delivery) * visibility;
-    host.toggleAttribute(
-      'data-carrying',
-      !reduced && visibility > 0 && carrying(clip, pose.delivery),
-    );
+    const opening = slotOpening(pose.delivery) * show;
+    host.toggleAttribute('data-carrying', show > 0 && carrying(clip, pose.delivery));
     const contact =
       clip === 'paused' || reduced
         ? flightPose(flight?.current ?? { phase: 0, velocity: 0 })
@@ -147,7 +158,7 @@ export async function createCompanion(
     bounce.intensity = (1 - contact.lift) * 0.46 * (1 - contact.position);
     const grounded = Math.max(0, 1 - height * 14 - contact.lift * 6) * (1 - contact.position);
     const weight = 6 + contact.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
-    onLoadChange?.(Math.round(grounded * weight * 20) / 20, opening);
+    support?.load(Math.round(grounded * weight * 20) / 20, opening, (pose.gust ?? 0) * show);
     renderer.render(scene, camera);
   }
   function schedule() {
@@ -187,11 +198,54 @@ export async function createCompanion(
     }
     schedule();
   }
-  function resize() {
-    if (host.clientWidth && host.clientHeight) {
-      renderer.setSize(2 * host.clientWidth, 2 * host.clientHeight, false);
-      draw();
+  // Grow the frustum only during a catch. Keep the bird at the same CSS
+  // coordinates and pixel scale even when the paper starts far off to the right.
+  function fitCanvas(wide: boolean) {
+    const w = host.clientWidth,
+      h = host.clientHeight;
+    if (!w || !h) return;
+    expanded = wide;
+    const canvas = renderer.domElement;
+    const unitX = 2.92 / w,
+      unitY = 2.74 / h;
+    let left = 0.75 * w,
+      right = 1.25 * w,
+      below = 0;
+    if (wide) {
+      const rect = host.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const peg = support?.pegBounds();
+      if (peg) {
+        bounds.pegX = (peg.left + peg.width * 0.46 - center) * unitX;
+        bounds.pegY = (rect.bottom - (peg.top + peg.height * 0.5)) * unitY;
+        left = Math.max(left, Math.ceil((1 - bounds.pegX) / unitX));
+      }
+      bounds.right = (window.innerWidth - center) * unitX;
+      right = Math.max(right, Math.ceil(window.innerWidth - center));
+      below = Math.ceil(0.72 / unitY);
     }
+    camera.left = -left * unitX;
+    camera.right = right * unitX;
+    camera.bottom = -0.12 - below * unitY;
+    camera.updateProjectionMatrix();
+    canvas.style.left = wide ? w / 2 - left + 'px' : '';
+    canvas.style.width = wide ? left + right + 'px' : '';
+    canvas.style.height = wide ? 2 * h + below + 'px' : '';
+    canvas.style.bottom = wide ? -below + 'px' : '';
+    const width = left + right;
+    const height = 2 * h + below;
+    const ratio = renderer.getPixelRatio();
+    if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio))
+      renderer.setSize(width, height, false);
+  }
+  function resize() {
+    if (!host.clientWidth || !host.clientHeight) return;
+    fitCanvas(expanded);
+    draw();
+  }
+  // The centered workspace can stay the same width while the screen edge moves.
+  function viewportResize() {
+    if (expanded) resize();
   }
   function theme() {
     const dark = getComputedStyle(host).colorScheme === 'dark';
@@ -206,6 +260,7 @@ export async function createCompanion(
   function sleep() {
     asleep = true;
     idle.reset();
+    support?.load(6, 0, 0);
     delete host.dataset.idle;
     cancelAnimationFrame(raf);
     raf = 0;
@@ -240,6 +295,7 @@ export async function createCompanion(
   }
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(host);
+  window.addEventListener('resize', viewportResize);
   window.addEventListener('pointermove', pointer);
   document.addEventListener('pointerleave', resetGaze);
   resize();
@@ -271,6 +327,7 @@ export async function createCompanion(
       disposed = true;
       sleep();
       resizeObserver.disconnect();
+      window.removeEventListener('resize', viewportResize);
       window.removeEventListener('pointermove', pointer);
       document.removeEventListener('pointerleave', resetGaze);
       release();

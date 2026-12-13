@@ -92,7 +92,16 @@ function stationery() {
   return { paper, photo, folder };
 }
 
-export function createLetter(beak: THREE.Mesh) {
+export interface LetterBounds {
+  right: number;
+  pegX: number;
+  pegY: number;
+}
+
+export function createLetter(
+  beak: THREE.Mesh,
+  bounds: LetterBounds = { right: 3.65, pegX: -1.03, pegY: 0.22 },
+) {
   const mesh = new THREE.Group();
   const { paper, photo, folder } = stationery();
   mesh.add(paper, photo, folder);
@@ -100,15 +109,17 @@ export function createLetter(beak: THREE.Mesh) {
   mesh.visible = false;
   const contact = beakTip(beak);
   const edge = new THREE.Vector3(-1.03, 0.22, 1.22);
+  const drift = new THREE.Vector3();
   const sky = new THREE.Vector3(3.28, 4.77, 1.22);
   function place(delivery: LetterPose | undefined, visibility: number, kind?: ContentKind) {
     mesh.visible = false;
     if (!delivery || visibility <= 0) return;
-    const { air, sheet, roll } = delivery;
+    const { air, sheet, roll, incoming } = delivery;
+    if (incoming && air === 1) return;
     const size =
       visibility *
-      (1 - THREE.MathUtils.smoothstep(air, 0.5, 1)) *
-      (1 - THREE.MathUtils.smoothstep(sheet, 0.14, 1));
+      (incoming ? 1.12 : 1 - THREE.MathUtils.smoothstep(air, 0.5, 1)) *
+      (1 - THREE.MathUtils.smoothstep(sheet, incoming ? 0.61 : 0.14, 1));
     if (size < 0.01 || sheet >= 1) return;
     mesh.visible = true;
     paper.visible = !kind;
@@ -116,6 +127,37 @@ export function createLetter(beak: THREE.Mesh) {
     folder.visible = kind === 'Files';
     // The grip follows the fully posed hierarchy, including scale and head tilt.
     beak.localToWorld(mesh.position.copy(contact));
+    // Incoming mail offers its left corner. Keep the same pivot after the bite.
+    const offset = incoming ? 0.74 : 0;
+    paper.position.x = folder.position.x = offset;
+    photo.position.x = incoming ? 0.66 : 0;
+    mesh.scale.setScalar(size);
+    if (incoming) {
+      const u = 1 - air;
+      const wave = Math.sin(u * Math.PI * 2);
+      const loose = 1 - THREE.MathUtils.smoothstep(u, 0.78, 1);
+      if (air) {
+        // Until the final reach, only the gust drives the trajectory. A duck,
+        // a blink or a wing beat must not tow the free end of the letter.
+        drift.set(
+          1.01 + (bounds.right - 0.74) * air ** 1.35 + 0.12 * wave,
+          2.41 + 0.93 * air - 0.39 * wave * Math.sin(Math.PI * u),
+          1.12 + 0.18 * wave,
+        );
+        mesh.position.lerp(drift, loose);
+      } else if (sheet) {
+        drift.set(bounds.pegX, bounds.pegY, 1.22);
+        mesh.position.lerp(drift, sheet);
+        mesh.position.y += 0.26 * Math.sin(Math.PI * sheet);
+      }
+      mesh.rotation.set(
+        -0.64 + loose * (0.52 + 0.42 * wave),
+        0.115 - loose * (0.24 + 0.38 * Math.sin(3 * Math.PI * u)),
+        roll + loose * (0.39 * Math.sin(3.5 * Math.PI * u - 0.3)),
+        'YXZ',
+      );
+      return;
+    }
     if (air) {
       mesh.position.lerp(sky, air);
       mesh.position.x += 0.18 * Math.sin(2 * Math.PI * air);
@@ -123,7 +165,6 @@ export function createLetter(beak: THREE.Mesh) {
       mesh.position.lerp(edge, sheet);
       mesh.position.y += 0.11 * Math.sin(Math.PI * sheet);
     }
-    mesh.scale.setScalar(size);
     mesh.rotation.set(
       -0.28 - 0.19 * sheet + 0.43 * air,
       0.18 + 0.34 * THREE.MathUtils.smoothstep(mesh.position.x, -0.2, 0.65),

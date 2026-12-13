@@ -41,9 +41,8 @@ it.each(motions)('%s keeps its feet above the rim and returns to a planted pose'
   for (let frame = 0; frame <= 60; frame++) {
     const pose = companionPose(clip, (duration[clip] * frame) / 60);
     const { delivery, ...rig } = pose;
-    expect([...Object.values(rig), ...Object.values(delivery ?? {})].every(Number.isFinite)).toBe(
-      true,
-    );
+    const paper = delivery ? [delivery.air, delivery.sheet, delivery.roll] : [];
+    expect([...Object.values(rig), ...paper].every(Number.isFinite)).toBe(true);
     expect(pose.height).toBeGreaterThanOrEqual(0);
     expect(pose.eyes).toBeGreaterThan(0);
   }
@@ -68,6 +67,8 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     const tip = beakTip(beak);
     const previous = new THREE.Vector3();
     let grips = 0;
+    let caughtInAir = false;
+    let heldAfterLanding = false;
     let maxStep = 0;
     let wasVisible = false;
     for (let frame = 0; frame <= 180; frame++) {
@@ -82,9 +83,13 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
         grips++;
         expect(letter.visible).toBe(true);
         expect(beak.localToWorld(tip.clone()).distanceTo(letter.position)).toBeLessThan(1e-6);
-        expect(pose.height).toBe(0);
+        if (pose.height > 0.6) caughtInAir = true;
+        if (pose.height === 0 && caughtInAir) heldAfterLanding = true;
+        if (clip === 'send') expect(pose.height).toBe(0);
       }
     }
+    expect(caughtInAir).toBe(clip !== 'send');
+    expect(heldAfterLanding).toBe(clip !== 'send');
     expect(grips).toBeGreaterThan(50);
     expect(maxStep).toBeLessThan(0.11);
   },
@@ -96,7 +101,7 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     expect(opening(0)).toBe(0);
     expect(opening(0.165)).toBeCloseTo(clip === 'send' ? 1 : 0);
     expect(opening(0.5)).toBe(0);
-    expect(opening(0.815)).toBeCloseTo(clip === 'send' ? 0 : 1);
+    expect(opening(0.871)).toBeCloseTo(clip === 'send' ? 0 : 1);
     expect(opening(1)).toBe(0);
   },
 );
@@ -119,8 +124,16 @@ it('the sender lifts from the sheet and the recipient catches before lowering', 
   expect(send(0.62).pitch).toBeLessThan(0);
   expect(send(0.75).delivery?.air).toBeGreaterThan(0);
   expect(receive(0.2).pitch).toBeLessThan(0);
-  expect(receive(0.41).stretch).toBeLessThan(0);
-  expect(receive(0.7).pitch).toBeGreaterThan(0.45);
+  expect(receive(0.12).gust).toBeGreaterThan(0.95);
+  expect(receive(0.38).stretch).toBeLessThan(-0.12);
+  expect(receive(0.46).bill).toBeGreaterThan(0.5);
+  expect(receive(0.49).height).toBeGreaterThan(0.7);
+  expect(receive(0.5).bill).toBeLessThan(0.12);
+  expect(receive(0.545).height).toBeLessThan(receive(0.5).height);
+  expect(receive(0.64).height).toBe(0);
+  expect(receive(0.64).stretch).toBeLessThan(-0.13);
+  expect(receive(0.7).stretch).toBeGreaterThan(0);
+  expect(receive(0.8).pitch).toBeGreaterThan(0.33);
   expect(receive(0.84).delivery?.sheet).toBeGreaterThan(0);
 });
 it('removes the letter on a navigation cut, reduced motion or reset', async () => {
@@ -165,7 +178,7 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
       expect(letter.visible).toBe(true);
       return letter.position.clone();
     };
-    const atPeg = point(clip === 'send' ? 0.13 : 0.84);
+    const atPeg = point(clip === 'send' ? 0.13 : 0.91);
     const aloft = point(clip === 'send' ? 0.84 : 0.13);
     expect(atPeg.x).toBeLessThan(-0.55);
     expect(atPeg.y).toBeLessThan(0.8);
@@ -174,6 +187,60 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     expect(aloft.y).toBeLessThan(5.36);
   },
 );
+
+it.each([
+  { right: 3.3, pegX: -3.14, pegY: -0.13 },
+  { right: 6.2, pegX: -1.18, pegY: 0.17 },
+])(
+  'drifts in from x=$right independently of the bird, then finds the actual peg',
+  async (bounds) => {
+    const scene = await model();
+    const apply = bindCompanion(scene, new THREE.Vector2(), bounds);
+    const letter = scene.getObjectByName('Letter')!;
+    const at = (p: number, look = 0) => {
+      apply(companionPose('receive_text', p * duration.receive_text), perched, look, 0, 1);
+      expect(letter.visible).toBe(true);
+      return letter.position.clone();
+    };
+    const enter = at(0.086),
+      dip = at(0.24),
+      rise = at(0.36);
+    expect(enter.x).toBeGreaterThan(bounds.right);
+    expect(dip.x).toBeLessThan(bounds.right);
+    expect(dip).toEqual(at(0.24, 0.9));
+    expect(dip.y).toBeLessThan(enter.y);
+    expect(rise.x).toBeLessThan(dip.x);
+    expect(rise.y).toBeGreaterThan(dip.y);
+    expect(at(0.48).y).toBeLessThan(rise.y);
+    expect(at(0.93).distanceTo(new THREE.Vector3(bounds.pegX, bounds.pegY, 1.22))).toBeLessThan(
+      0.2,
+    );
+  },
+);
+
+it('clears the chest while swinging around the corner and resets the outgoing grip', async () => {
+  const scene = await model();
+  const apply = bindCompanion(scene);
+  const body = scene.getObjectByName('Silhouette') as THREE.SkinnedMesh;
+  const envelope = scene.getObjectByName('Envelope')!;
+  const v = new THREE.Vector3();
+  const toEnvelope = new THREE.Matrix4();
+  for (const t of [0.46, 0.49, 0.532, 0.565, 0.6, 0.638, 0.69, 0.735, 0.79]) {
+    apply(companionPose('receive_text', t * duration.receive_text), perched, 0, 0, 1);
+    scene.updateMatrixWorld(true);
+    toEnvelope.copy(envelope.matrixWorld).invert().multiply(body.matrixWorld);
+    let overlap = 0;
+    for (let k = 0; k < body.geometry.getAttribute('position').count; k++) {
+      body.getVertexPosition(k, v).applyMatrix4(toEnvelope);
+      // The stock spans 0.84 x 0.51. Exclude the rounded rim.
+      if (v.x > -0.78 && v.x < 0.04 && v.y < -0.01 && v.y > -0.5 && v.z > -0.0175) overlap++;
+    }
+    expect(overlap).toBe(0);
+  }
+  expect(envelope.position.x).toBeGreaterThan(0.7);
+  apply(companionPose('send', 0.45 * duration.send), perched, 0, 0, 1);
+  expect(envelope.position.x).toBe(0);
+});
 
 describe('Cotton deformation', () => {
   it('exports a single weighted surface for the head and belly, with its painted down', async () => {

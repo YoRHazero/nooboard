@@ -23,6 +23,20 @@ describe('branch support', () => {
     expect(split.velocity).toBeCloseTo(whole.velocity);
     expect(stepSupport(first, 0, 1).depth).toBeGreaterThan(first.depth);
   });
+  it('drives the gust independently of the landing and clears it on interruption', () => {
+    const values = new Map<string, string>();
+    const canopy = {
+      style: { setProperty: (name: string, value: string) => values.set(name, value) },
+    } as unknown as HTMLElement;
+    const support = createSupport();
+    support.bindCanopy(canopy);
+    support.load(6, 0, 0.98);
+    expect(values.get('--gust')).toBe('0.98');
+    support.load(6, 0, 0.64);
+    expect(values.get('--gust')).toBe('0.64');
+    support.load(6, 0);
+    expect(values.get('--gust')).toBe('0');
+  });
   it('keeps the spring and letter edge independent through sheet remounts', () => {
     const properties = new Map<string, string>();
     const sheet = {

@@ -121,6 +121,15 @@
   opacity: 0;
   pointer-events: none;
 }
+.beckon[data-receiving] {
+  opacity: 1;
+}
+.beckon[data-receiving] .butterfly {
+  translate: calc(-2.8cqw * var(--gust, 0))
+    calc((-5.1cqw + 4.2cqw * var(--step, 0)) * var(--gust, 0));
+  rotate: calc(30deg - var(--step, 0) * 60deg - 42deg * var(--gust, 0));
+  transition: none;
+}
 /* Hit-test the resting perch, never the drifting wings or the moving arc. */
 .roost[data-flying] .beckon,
 .butterfly {

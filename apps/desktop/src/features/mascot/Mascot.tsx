@@ -1,3 +1,4 @@
+import type { CompanionSupport } from './companionScene';
 import type { ContentKind } from '../../shared/contracts.generated';
 import { usePreferenceStore } from '../settings';
 import { onBackendEvent } from '../../shared/events';
@@ -23,7 +24,7 @@ export function Mascot({
   companion = false,
   flight,
   perch,
-  onLoadChange,
+  support,
   onPlayback,
   motionPreview = false,
   interaction,
@@ -31,7 +32,7 @@ export function Mascot({
   companion?: boolean;
   flight?: RefObject<Flight>;
   perch?: RefObject<IdlePerch | null>;
-  onLoadChange?: (force: number, opening: number) => void;
+  support?: CompanionSupport;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
   motionPreview?: boolean;
@@ -63,7 +64,7 @@ export function Mascot({
     const finish = (serial: number) => control.finish(serial);
     const load = companion
       ? import('./companionScene').then((m) =>
-          m.createCompanion(host.current!, finish, abort.signal, flight, onLoadChange, perch),
+          m.createCompanion(host.current!, finish, abort.signal, flight, support, perch),
         )
       : import('./scene').then((module) =>
           module.createScene(
@@ -167,7 +168,7 @@ export function Mascot({
       scene.current = null;
       controller.current = null;
     };
-  }, [companion, flight, perch, onLoadChange, onLayout, onPlayback, motionPreview]);
+  }, [companion, flight, perch, support, onLayout, onPlayback, motionPreview]);
   useEffect(() => {
     if (
       interaction &&

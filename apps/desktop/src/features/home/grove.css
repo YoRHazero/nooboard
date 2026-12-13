@@ -202,6 +202,8 @@
   background: var(--canopy) center/contain no-repeat;
   transform-origin: 96% 5%;
   filter: var(--foliage);
+  rotate: calc(-3.6deg * var(--gust, 0));
+  translate: calc(max(-1.1vw, -14px) * var(--gust, 0)) calc(max(-2vw, -29px) * var(--gust, 0));
   animation: wind 10s ease-in-out infinite alternate;
 }
 @keyframes wind {
