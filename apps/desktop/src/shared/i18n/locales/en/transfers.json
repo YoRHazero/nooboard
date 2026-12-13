@@ -1,4 +1,12 @@
 {
+  "bookTitle": "Address book",
+  "findRecipient": "Search by device name or ID",
+  "selected": "Selected",
+  "selectOnly": "Only",
+  "onlyLabel": "Select only {{name}} {{id}}",
+  "noMatches": "No matching devices",
+  "noAvailable": "No devices available",
+  "receiveOff": "Receiving off",
   "deliveryList": "Results by device",
   "targetsTitle": "Send to",
   "selectLabel": "Select {{name}} {{id}}",

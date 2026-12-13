@@ -9,10 +9,11 @@ import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'r
 import { Receipt, useReceipt } from './Receipt';
 import { usePendingTargets } from '../transfers/queries/useSelectTargetsMutation';
 import { Check, Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from 'lucide-react';
-import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
+import { canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
 import { TargetPicker } from '../transfers/index';
+import { RecipientLine } from './RecipientLine';
 import { SendPad } from './SendPad';
 
 function PickerSurface({ children, reduced }: { children: ReactNode; reduced: boolean }) {
@@ -114,7 +115,8 @@ export function ClipboardPanel({
       document.removeEventListener('keydown', escape);
     };
   }, [inline, choosing]);
-  const selected = peers.filter((p) => displayed.includes(p.noobId));
+  const targets = new Set(displayed);
+  const selected = peers.filter((p) => targets.has(p.noobId));
   const available = selected.filter(canSend).length;
   const image = current.kind === 'Image';
   const files = current.kind === 'Files';
@@ -217,7 +219,17 @@ export function ClipboardPanel({
       </div>
       <div className="clipboard-footer">
         <div className="stage-panel__actions">
-          {!peers.length && onDevices ? (
+          {inline ? (
+            <RecipientLine
+              peers={peers}
+              selected={selected}
+              available={available}
+              choosing={choosing}
+              picker={picker}
+              onToggle={() => setChoosing((open) => !open)}
+              onDevices={onDevices}
+            />
+          ) : !peers.length && onDevices ? (
             <Button onClick={onDevices}>
               <Plus size={16} />
               {t('devices:add')}
@@ -236,47 +248,10 @@ export function ClipboardPanel({
                 ),
               ].join(' ')}
             >
-              {inline && (
-                <span className="address-heading">
-                  {selected.length
-                    ? t('home:sendTo', { count: selected.length })
-                    : t('home:chooseDevices')}
-                  <ChevronDown size={15} />
-                </span>
-              )}
-              {inline && selected.length > 0 ? (
-                <span className="selected-peers">
-                  {selected.slice(0, 2).map((peer) => (
-                    <motion.span
-                      key={peer.noobId}
-                      className="target-chip"
-                      initial={reduced ? false : { y: 5 }}
-                      animate={{ y: 0 }}
-                      title={peer.deviceName + ' · ' + shortNoobId(peer.noobId, peers)}
-                    >
-                      <span className="peer-symbol">
-                        <DeviceIcon size={18} platform={peer.platform} />
-                        <i
-                          className={canSend(peer) ? 'can-send' : ''}
-                          title={canSend(peer) ? t('common:canReceive') : t('common:unavailable')}
-                        />
-                      </span>
-                      <span className="target-name">
-                        {peer.deviceName}
-                        <code>{shortNoobId(peer.noobId, peers)}</code>
-                      </span>
-                    </motion.span>
-                  ))}
-                  {selected.length > 2 && (
-                    <span className="address-extra">+{selected.length - 2}</span>
-                  )}
-                </span>
-              ) : inline ? null : selected.length ? (
-                t('home:sendTo', { count: selected.length })
-              ) : (
-                t('home:chooseDevices')
-              )}
-              {!inline && <ChevronDown size={13} />}
+              {selected.length
+                ? t('home:sendTo', { count: selected.length })
+                : t('home:chooseDevices')}
+              <ChevronDown size={13} />
             </button>
           )}
           <button

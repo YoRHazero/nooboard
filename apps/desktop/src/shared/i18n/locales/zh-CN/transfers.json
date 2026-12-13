@@ -1,4 +1,12 @@
 {
+  "bookTitle": "通讯簿",
+  "findRecipient": "搜索设备名称或 ID",
+  "selected": "已选",
+  "selectOnly": "仅选",
+  "onlyLabel": "仅选择 {{name}} {{id}}",
+  "noMatches": "没有匹配的设备",
+  "noAvailable": "暂无可接收的设备",
+  "receiveOff": "接收已关闭",
   "deliveryList": "逐设备发送结果",
   "targetsTitle": "手动发送到",
   "selectLabel": "选择 {{name}} {{id}}",
