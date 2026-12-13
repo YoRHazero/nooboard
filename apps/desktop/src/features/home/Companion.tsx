@@ -14,10 +14,14 @@ import { LocalPanel } from './LocalPanel';
 const ignoreLayout = () => {};
 export function Companion({
   surface,
+  nearPeg: near,
+  onPerchChange: move,
   support,
   onSettings,
 }: {
   surface: 'book' | 'picker' | 'tree';
+  nearPeg: boolean;
+  onPerchChange(nearPeg: boolean): void;
   support: Support;
   onSettings(): void;
 }) {
@@ -28,7 +32,6 @@ export function Companion({
   const [open, setOpen] = useState(false);
   const local = useSnapshot((s) => s.localDevice);
   const reduce = !useWorkspaceMotion();
-  const [near, move] = useState(false);
   const paused = useSnapshot((s) => s.settings.paused);
   const visible = useSnapshot((s) => s.host.visible !== false);
   const inspecting = surface !== 'tree';
@@ -41,13 +44,13 @@ export function Companion({
   useLayoutEffect(() => {
     if (!canHop || performing || !landed()) setHoverPending(false);
     if (canHop && performing && anchor && anchor.kind !== 'received') move(true);
-  }, [canHop, performing, anchor, landed]);
+  }, [canHop, performing, anchor, landed, move]);
   // A hover and the click that follows it are one request. Once committed,
   // the flight owns the destination until both feet have landed.
   const beckon = useCallback(() => {
     setHoverPending(false);
     if (canHop && !performing && !document.hidden && landed()) move(!near);
-  }, [canHop, performing, landed, near]);
+  }, [canHop, performing, landed, near, move]);
   const cancelHover = useCallback(() => setHoverPending(false), []);
   useLayoutEffect(() => {
     if (!hoverPending) return;
@@ -70,7 +73,7 @@ export function Companion({
           },
         }
       : null;
-  }, [host, resting, inspecting, near, canHop]);
+  }, [host, resting, inspecting, near, canHop, move]);
   useLayoutEffect(() => {
     support.bindFoot(host.current);
     return () => support.bindFoot(null);
@@ -89,13 +92,16 @@ export function Companion({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div ref={host} className="roost">
         <div className="bough" aria-hidden="true" />
-        {canHop && (
+        {available && (
           <button
             type="button"
             className="beckon"
             aria-label={t('home:beckon')}
-            disabled={performing}
-            data-receiving={performing && anchor?.kind === 'received' ? '' : undefined}
+            disabled={inspecting || performing}
+            aria-hidden={inspecting || undefined}
+            data-receiving={
+              !inspecting && performing && anchor?.kind === 'received' ? '' : undefined
+            }
             onPointerMove={(event) => {
               if (event.pointerType === 'mouse' && !event.buttons && landed())
                 setHoverPending(true);

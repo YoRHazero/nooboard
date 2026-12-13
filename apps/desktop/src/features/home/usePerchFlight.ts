@@ -27,6 +27,7 @@ export function usePerchFlight(inspecting: boolean, near: boolean, reduce: boole
       element.toggleAttribute('data-crossing', !!flight.current.velocity);
       element.toggleAttribute('data-flying', !landed());
       element.style.setProperty('--step', String(pose.branch));
+      element.style.setProperty('--hop-lift', String(pose.hopLift));
       element.style.setProperty('--crossing', String(pose.position));
       element.style.setProperty('--lift', String(pose.lift));
     };

@@ -74,6 +74,8 @@ export function flightPose({ phase, velocity, hop }: Flight) {
   return {
     position: flight.position,
     branch: step.position,
+    // The butterfly only swaps sides during a hop along the branch.
+    hopLift: step.lift,
     weight: flight.weight + step.weight * mix,
     lift: flight.lift + step.lift * (1 - flight.lift) * (1 - flight.position),
     crouch: flight.crouch * (1 - step.lift) + step.crouch * mix,

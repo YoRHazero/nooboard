@@ -54,6 +54,15 @@ describe('perch flight', () => {
 });
 
 describe('tree perches', () => {
+  it.each([0, 1])('keeps the butterfly at perch %i through a book round trip', (branch) => {
+    const hop = { phase: branch, velocity: 0 };
+    for (const crossing of [...sample(home, 1, 16), ...sample(history, 0, 16)]) {
+      const pose = flightPose({ ...crossing, hop });
+      expect(pose.hopLift).toBe(0);
+      expect(pose.branch).toBe(branch);
+    }
+  });
+
   it.each([8, 16, 33, 250])('hops laterally without lifting the whole workspace at %i ms', (dt) => {
     let state: Flight = home;
     for (const near of [true, false]) {
@@ -61,6 +70,7 @@ describe('tree perches', () => {
       for (let frame = 0; frame < 100; frame++) {
         state = advancePerches(state, false, near, dt);
         const pose = flightPose(state);
+        expect(pose.hopLift).toBe(pose.lift);
         high = Math.max(high, pose.lift);
         expect(pose.position).toEqual(0);
         if (pose.lift > 0.4) expect(Math.sign(pose.heading)).toBe(near ? -1 : 1);

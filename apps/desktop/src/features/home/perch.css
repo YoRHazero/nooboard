@@ -107,7 +107,7 @@
   height: 9cqw;
   left: calc(65.77% + 15.21% * var(--step, 0));
   top: calc(100% + var(--landing) - 5cqw - 1.98cqw * var(--step, 0));
-  translate: -50% calc(-50% - min(23cqw, 26vh) * var(--lift, 0));
+  translate: -50% calc(-50% - min(23cqw, 26vh) * var(--hop-lift, 0));
   padding: 0;
   display: grid;
   place-items: center;
@@ -115,9 +115,16 @@
   background: none;
   border: 0;
   pointer-events: auto;
-  transition: opacity 0.2s;
+  /* Let the closing page clear the branch before the wings reappear. */
+  transition: opacity 0.32s ease 0.12s;
+}
+@starting-style {
+  .beckon {
+    opacity: 0;
+  }
 }
 .beckon:disabled {
+  transition: opacity 0.14s ease;
   opacity: 0;
   pointer-events: none;
 }

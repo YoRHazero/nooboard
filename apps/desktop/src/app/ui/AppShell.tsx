@@ -75,6 +75,8 @@ export function AppShell({
   );
   const viewTransition = useWorkspaceMotion();
   const [support] = useState(createSupport);
+  // Returning from Devices remounts the scene. Keep the pair on their last perches.
+  const [nearPeg, setNearPeg] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
   useEffect(() => support.motion(viewTransition), [support, viewTransition]);
   const routeNavigate = useNavigate();
@@ -251,6 +253,8 @@ export function AppShell({
                 {grove && (
                   <Companion
                     support={support}
+                    nearPeg={nearPeg}
+                    onPerchChange={setNearPeg}
                     surface={addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'}
                     onSettings={() => navigate('settings')}
                   />
