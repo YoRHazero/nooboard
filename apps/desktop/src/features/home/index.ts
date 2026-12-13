@@ -5,4 +5,4 @@ export { Desk } from './Desk';
 export { AddressBook } from './AddressBook';
 export { createSupport } from './support';
 
-export { Grove } from './Grove';
+export { Grove, Stationery } from './Grove';

@@ -99,13 +99,16 @@ export function createLetter(beak: THREE.Mesh) {
   mesh.name = 'Letter';
   mesh.visible = false;
   const contact = beakTip(beak);
-  const edge = new THREE.Vector3(-1.29, -0.09, 1.22);
-  const sky = new THREE.Vector3(-3.53, 2.08, 1.22);
+  const edge = new THREE.Vector3(-1.03, 0.22, 1.22);
+  const sky = new THREE.Vector3(3.28, 4.77, 1.22);
   function place(delivery: LetterPose | undefined, visibility: number, kind?: ContentKind) {
     mesh.visible = false;
     if (!delivery || visibility <= 0) return;
     const { air, sheet, roll } = delivery;
-    const size = visibility * (1 - THREE.MathUtils.smoothstep(air, 0.44, 1));
+    const size =
+      visibility *
+      (1 - THREE.MathUtils.smoothstep(air, 0.5, 1)) *
+      (1 - THREE.MathUtils.smoothstep(sheet, 0.14, 1));
     if (size < 0.01 || sheet >= 1) return;
     mesh.visible = true;
     paper.visible = !kind;
@@ -115,7 +118,7 @@ export function createLetter(beak: THREE.Mesh) {
     beak.localToWorld(mesh.position.copy(contact));
     if (air) {
       mesh.position.lerp(sky, air);
-      mesh.position.y += 0.37 * Math.sin(Math.PI * air);
+      mesh.position.x += 0.18 * Math.sin(2 * Math.PI * air);
     } else if (sheet) {
       mesh.position.lerp(edge, sheet);
       mesh.position.y += 0.11 * Math.sin(Math.PI * sheet);
@@ -123,7 +126,7 @@ export function createLetter(beak: THREE.Mesh) {
     mesh.scale.setScalar(size);
     mesh.rotation.set(
       -0.28 - 0.19 * sheet + 0.43 * air,
-      0.18 + 0.3 * air,
+      0.18 + 0.34 * THREE.MathUtils.smoothstep(mesh.position.x, -0.2, 0.65),
       roll - 0.4 * air + 0.12 * Math.sin(Math.PI * 2 * air),
       'YXZ',
     );

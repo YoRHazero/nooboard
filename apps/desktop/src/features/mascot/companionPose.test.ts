@@ -144,3 +144,25 @@ it('selects one prop per payload and only attaches after the model has been pose
     expect(beak.localToWorld(tip.clone()).distanceTo(letter.position)).toBeLessThan(1e-6);
   }
 });
+
+it.each(['send', 'receive_text', 'receive_file'] as const)(
+  '%s travels between the peg and upper right canopy',
+  async (clip) => {
+    const scene = await model();
+    const apply = bindCompanion(scene);
+    const letter = scene.getObjectByName('Letter')!;
+    const point = (amount: number) => {
+      const pose = companionPose(clip, duration[clip] * amount);
+      apply(pose, perched, 0, 0, 1);
+      expect(letter.visible).toBe(true);
+      return letter.position.clone();
+    };
+    const atPeg = point(clip === 'send' ? 0.13 : 0.84);
+    const aloft = point(clip === 'send' ? 0.84 : 0.13);
+    expect(atPeg.x).toBeLessThan(-0.55);
+    expect(atPeg.y).toBeLessThan(0.8);
+    expect(aloft.x).toBeGreaterThan(1.4);
+    expect(aloft.y).toBeGreaterThan(2.62);
+    expect(aloft.y).toBeLessThan(5.36);
+  },
+);

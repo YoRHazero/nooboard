@@ -5,11 +5,11 @@ export const duration: Record<Clip, number> = {
   offline: 6,
   paused: 0.6,
   curious: 0.84,
-  hop: 0.72,
+  hop: 0.94,
   capture: 0.68,
-  send: 1.38,
-  receive_text: 1.52,
-  receive_file: 1.52,
+  send: 1.98,
+  receive_text: 2.02,
+  receive_file: 2.02,
   success: 0.56,
   error: 0.86,
   resume: 0.58,
@@ -47,14 +47,15 @@ export function carrying(clip: Clip, delivery?: LetterPose) {
 function deliveryPose(sending: boolean, p: number) {
   const pick = sending ? 0.29 : 0.31;
   const release = sending ? 0.62 : 0.7;
-  const dip = sending ? beat(p, 0.025, pick, 0.495) : beat(p, 0.48, release, 0.94);
+  const dip = sending ? beat(p, 0.025, pick, 0.455) : beat(p, 0.48, release, 0.94);
   const toss = sending ? beat(p, 0.485, release, 0.88) : 0;
   const scan = sending ? 0 : beat(p, 0, 0.2, 0.345);
   const catchWeight = sending ? 0 : beat(p, 0.295, 0.41, 0.565);
   const follow = sending ? beat(p, 0.73, 0.82, 1) : beat(p, 0.8, 0.915, 1);
-  const turn = sending
-    ? ramp(p, 0, 0.244) * (1 - ramp(p, 0.74, 1))
-    : ramp(p, 0, 0.222) * (1 - ramp(p, 0.71, 0.99));
+  // Face the wooden peg on the left, then turn toward the canopy on the right.
+  const towardPaper = sending ? beat(p, 0, 0.24, 0.52) : beat(p, 0.43, 0.7, 1);
+  const towardTree = sending ? beat(p, 0.365, 0.635, 1) : beat(p, 0, 0.244, 0.61);
+  const pull = sending ? beat(p, 0.26, 0.385, 0.5) : 0;
   // A quick wing flick on release. Receiving braces first, then the body gives under the catch.
   const spread = sending ? beat(p, 0.5, 0.64, 0.805) : beat(p, 0.18, 0.32, 0.535);
   const blink = sending ? pulse((p - 0.22) / 0.105) : pulse((p - 0.315) / 0.11);
@@ -65,10 +66,10 @@ function deliveryPose(sending: boolean, p: number) {
     stretch: -0.071 * dip + 0.053 * toss + 0.036 * scan - 0.061 * catchWeight - 0.026 * follow,
     wing: 0.27 * dip + 0.85 * spread + 0.095 * catchWeight,
     eyes: 1 - 0.93 * blink,
-    tilt: 0.035 * dip - 0.13 * scan - 0.068 * toss - 0.07 * catchWeight,
+    tilt: -0.135 * pull + 0.035 * dip - 0.13 * scan - 0.068 * toss - 0.07 * catchWeight,
     pitch: 0.53 * dip - 0.18 * toss - 0.153 * scan + 0.17 * catchWeight + 0.09 * follow,
-    yaw: -0.59 * turn - 0.1 * spread + 0.105 * catchWeight,
-    curl: -0.235 * dip + 0.26 * toss - 0.19 * catchWeight + 0.088 * follow,
+    yaw: -0.71 * towardPaper + 0.94 * towardTree,
+    curl: -0.235 * dip + 0.26 * toss + 0.24 * pull - 0.19 * catchWeight + 0.088 * follow,
     delivery: {
       air,
       sheet,

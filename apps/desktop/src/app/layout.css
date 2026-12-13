@@ -1,7 +1,6 @@
 .app-shell {
   --bar-height: 76px;
   --heading-height: clamp(98px, 14.7vh, 136px);
-  --panel-height: clamp(292px, 46vh, 464px);
   --rim: clamp(18px, 2.8vw, 36px);
   --key-height: clamp(50px, 7.6vh, 65px);
   --horizon: calc(var(--bar-height) + var(--heading-height));
@@ -113,8 +112,7 @@
     box-shadow 0.2s;
 }
 .utilities button[aria-current],
-.utilities button:hover,
-.utilities .resume-button {
+.utilities button:hover {
   background: var(--ink-wash);
   color: var(--accent);
 }
@@ -138,8 +136,17 @@
   container-type: inline-size;
   --letter-width: 55cqw;
   --key-height: clamp(45px, 5.7cqw, 62px);
-  --bird-size: min(21cqw, calc(var(--panel-height) * 0.54), 226px);
-  --landing: calc(var(--panel-height) - var(--key-height) - 8.2cqw - 24px);
+  --panel-height: calc(100cqh - var(--heading-height));
+  --bird-size: min(
+    22cqw,
+    calc(var(--panel-height) * 0.56),
+    calc(var(--heading-height) * 1.84),
+    240px
+  );
+  --landing: min(
+    calc(var(--panel-height) * 0.62),
+    calc(var(--panel-height) - var(--key-height) - 8.2cqw - 32px)
+  );
 }
 .page-header {
   display: flex;

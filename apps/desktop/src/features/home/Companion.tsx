@@ -67,9 +67,9 @@ export function Companion({
   const addresses = useSnapshot((s) => s.manualTargets.join(','));
   const previous = useRef(addresses);
   useEffect(() => {
-    if (addresses !== previous.current && !inspecting && !reduce) react('curious');
+    if (addresses !== previous.current && !reduce) react('curious');
     previous.current = addresses;
-  }, [addresses, inspecting, react, reduce]);
+  }, [addresses, react, reduce]);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div ref={host} className="roost">

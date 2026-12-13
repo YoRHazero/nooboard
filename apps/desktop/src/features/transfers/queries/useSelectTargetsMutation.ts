@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useMutationState } from '@tanstack/react-query';
 import {
   backendRequest,
   getBackendSnapshot,
@@ -31,6 +31,22 @@ export async function selectTargets([targets]: [targets: string[]]) {
     check();
   });
 }
-export function useSelectTargetsMutation() {
-  return useMutation({ mutationKey: ['transfers', 'selectTargets'], mutationFn: selectTargets });
+// Keep rapid checkbox edits in order, including across a route change.
+// Pending values are for display only. Send always uses confirmed targets.
+export function useSelectTargetsMutation(session: string) {
+  return useMutation({
+    mutationKey: ['transfers', 'selectTargets', session],
+    scope: { id: 'recipients:' + session },
+    mutationFn: (args: [string[]]) => {
+      if (getBackendSnapshot().session !== session) throw fail('stopped');
+      return selectTargets(args);
+    },
+  });
+}
+
+export function usePendingTargets(session: string) {
+  return useMutationState({
+    filters: { mutationKey: ['transfers', 'selectTargets', session], status: 'pending' },
+    select: (mutation) => (mutation.state.variables as [string[]])[0],
+  }).at(-1);
 }

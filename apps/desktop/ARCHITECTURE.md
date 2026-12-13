@@ -17,7 +17,7 @@ src/
     ui/AppShell.tsx           顶部工作区导航、剪贴板与历史共享的肥啾、全局反馈、认证与设备交互
   pages/                     平铺的页面文件；只组装功能区域和布局
     TerminalPage.tsx          配置树、终端输出和远程文件区域
-    HomePage.tsx              当前剪贴板、设备选择和最近活动
+    HomePage.tsx              当前剪贴板、设备选择和传输回执
     DevicesPage.tsx           本机设备和设备列表
     HistoryPage.tsx / TransfersPage.tsx / SettingsPage.tsx
   features/                  按业务功能组织，不区分单页面/跨页面功能
@@ -118,6 +118,8 @@ IPC 保留 `connect / disconnect / request` 三个入口。Terminal 在现有带
 ## 预览与动画
 
 普通浏览器走相同解码、Query 缓存和订阅接口，使用内存 fixture。预览不是另一套 core，也不能作为业务正确性的依据。
+
+首页和文字历史共用常驻的信纸与书脊。页面切换时只替换纸上的内容，正文和历史索引各自滚动。阅读位置只存首条与选中记录的 ID，有新记录时先提示，点击提示才移到最新。首页勾选设备后按会话串行保存，选择面板可随时收起。保存期间显示最新选择，发送使用已确认的快照，回执来自传输记录。
 
 首页与文字历史共用 `companion.glb` 和同一个 WebGL 画布。树梢场景的树冠、树枝、云和远景由 `assets/brand/grove.py` 在 Blender 中分层离线渲染。枝上两个落点和吊牌以工作区宽度为基准。运行时 `perchFlight.ts` 合成短跳和进入历史或选择设备的长距离飞行。打开弹窗、暂停或减少动态效果时停止自主跳跃。
 

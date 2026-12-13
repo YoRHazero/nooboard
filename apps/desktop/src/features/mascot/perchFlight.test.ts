@@ -94,3 +94,18 @@ describe('tree perches', () => {
     }
   });
 });
+
+it('loads the bough before the hop and lets the body rock through the landing', () => {
+  let flight: Flight = home;
+  const at = (frames: number) => {
+    for (let n = 0; n < frames; n++) flight = advancePerches(flight, false, true, 16);
+    return flightPose(flight);
+  };
+  expect(at(6)).toMatchObject({ branch: 0, lift: 0 });
+  expect(flightPose(flight).crouch).toBeGreaterThan(0.8);
+  expect(at(16).lift).toBeGreaterThan(0.96);
+  const landing = Array.from({ length: 24 }, () => at(1)).filter((p) => p.branch === 1);
+  expect(Math.max(...landing.map((p) => p.wobble))).toBeGreaterThan(0.35);
+  expect(Math.min(...landing.map((p) => p.wobble))).toBeLessThan(-0.35);
+  expect(landing.at(-1)?.wobble).toBeCloseTo(0);
+});

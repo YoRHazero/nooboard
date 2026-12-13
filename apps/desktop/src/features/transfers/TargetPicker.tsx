@@ -2,37 +2,42 @@ import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useSelectTargetsMutation } from './queries/useSelectTargetsMutation';
 import { type Problem, errorText, toProblem } from '../../shared/i18n/errors';
 import { useI18n } from '../../shared/i18n/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, type RefObject, useState } from 'react';
 import { canSend, peerState, shortNoobId } from '../devices/index';
 import { DeviceIcon, DeviceName } from '../devices/index';
-import { Button } from '../../shared/ui/controls';
+import { X } from 'lucide-react';
+import { Button, IconButton } from '../../shared/ui/controls';
 import { Dialog } from '../../shared/ui/Dialog';
 
 export function TargetPicker({
   onClose,
-  draft,
+  live,
+  tray,
 }: {
   onClose: () => void;
-  draft?: { ids: string[]; update: (ids: string[]) => void };
+  live?: readonly string[];
+  tray?: RefObject<HTMLElement | null>;
 }) {
-  const selectTargetsMutation = useSelectTargetsMutation();
+  const session = useSnapshot((s) => s.session);
+  const selectTargetsMutation = useSelectTargetsMutation(session);
 
   const { t } = useI18n();
   const peers = useSnapshot((s) => s.peers);
   const manualTargets = useSnapshot((s) => s.manualTargets);
   const settings = useSnapshot((s) => s.settings);
   const [own, setOwn] = useState([...manualTargets]);
-  const selected = draft?.ids ?? own;
-  const setSelected = draft?.update ?? setOwn;
-  const inline = !!draft;
+  const inline = !!live;
+  const selected = live ?? own;
+  const setSelected = (ids: string[]) => {
+    if (!inline) return setOwn(ids);
+    selectTargetsMutation.mutate([ids.filter((id) => peers.some((peer) => peer.noobId === id))]);
+  };
   const [error, setError] = useState<Problem | null>(null);
-  const tray = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!inline || !tray.current) return;
+    if (!inline || !tray?.current) return;
     const panel = tray.current;
     (panel.querySelector('input') ?? panel.querySelector('button'))?.focus({ preventScroll: true });
-    panel.closest('.clipboard-card')?.scrollIntoView({ block: 'nearest' });
-  }, [inline]);
+  }, [inline, tray]);
   const saving = selectTargetsMutation.isPending;
   const close = () => {
     if (!saving) onClose();
@@ -56,7 +61,7 @@ export function TargetPicker({
             <label>
               <input
                 type="checkbox"
-                disabled={saving}
+                disabled={!inline && saving}
                 checked={selected.includes(peer.noobId)}
                 onChange={() =>
                   setSelected(
@@ -88,14 +93,16 @@ export function TargetPicker({
           {errorText(error)}
         </p>
       )}
-      <div className="dialog-actions">
-        <Button disabled={saving} onClick={close}>
-          {t('common:cancel')}
-        </Button>
-        <Button variant="primary" disabled={saving} onClick={() => void save()}>
-          {t('transfers:saveSelection')}
-        </Button>
-      </div>
+      {!inline && (
+        <div className="dialog-actions">
+          <Button disabled={saving} onClick={close}>
+            {t('common:cancel')}
+          </Button>
+          <Button variant="primary" disabled={saving} onClick={() => void save()}>
+            {t('transfers:saveSelection')}
+          </Button>
+        </div>
+      )}
     </>
   );
   if (inline)
@@ -105,10 +112,18 @@ export function TargetPicker({
         aria-label={t('transfers:targetsTitle')}
         className="target-tray"
         onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onClose();
+          }
         }}
       >
-        <h2>{t('transfers:targetsTitle')}</h2>
+        <header>
+          <h2>{t('transfers:targetsTitle')}</h2>
+          <IconButton label={t('common:close')} onClick={onClose}>
+            <X size={16} />
+          </IconButton>
+        </header>
         {content}
       </section>
     );

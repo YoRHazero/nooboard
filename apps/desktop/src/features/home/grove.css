@@ -29,12 +29,14 @@
   --bough: url('/mascot/bough-night.webp');
   --canopy: url('/mascot/canopy-night.webp');
   --foliage: hue-rotate(14deg) brightness(0.85);
+  --peg-light: brightness(0.78) saturate(0.82);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme='system'] .app-shell[data-space='home'] {
     --bough: url('/mascot/bough-night.webp');
     --canopy: url('/mascot/canopy-night.webp');
     --foliage: hue-rotate(14deg) brightness(0.85);
+    --peg-light: brightness(0.78) saturate(0.82);
   }
 }
 .app-shell[data-space='home'] .topbar {
@@ -51,7 +53,28 @@
   border-radius: 24px;
 }
 .app-shell[data-space='home'] .app-main {
-  overflow-x: clip;
+  overflow: clip;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  padding-bottom: clamp(24px, 7.2vh, 86px);
+}
+.app-shell[data-space='home'] .main-inner {
+  min-height: 0;
+  height: min(100%, 796px);
+  width: 100%;
+  display: grid;
+  grid-template-rows: var(--heading-height) minmax(0, 1fr);
+  container-type: size;
+}
+.app-shell[data-space='home'] .page-content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  --fold: 0.54s cubic-bezier(0.23, 0.8, 0.19, 1);
+}
+.app-shell[data-space='home'] .app-main--history .page-content {
+  --reading: 1;
 }
 .app-shell[data-space='home'] .page-header {
   padding-right: calc(100% - var(--letter-width));
@@ -104,7 +127,7 @@
 .sky {
   position: absolute;
   inset: 0 0 auto;
-  height: calc(var(--horizon) + var(--panel-height) + 90px);
+  height: 100%;
   background:
     radial-gradient(ellipse at 16% 36%, light-dark(#fffbe3d4, #12324db3), transparent 60%),
     linear-gradient(
@@ -113,7 +136,7 @@
       light-dark(#cdf0ed, #28465c) 43%,
       light-dark(#ffefca, #465367) 75%
     );
-  mask-image: linear-gradient(black 62%, transparent 98%);
+  mask-image: linear-gradient(black 76%, transparent 107%);
 }
 .sun {
   position: absolute;
@@ -121,7 +144,7 @@
     opacity 0.38s,
     translate 0.58s var(--unfold);
   left: calc(50% + min(12.6vw, 160px));
-  top: 21%;
+  top: 22%;
   width: clamp(62px, min(8vw, 12vh), 112px);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -143,7 +166,7 @@
   height: 62%;
   background: url('/mascot/valley.webp') center/100% 100% no-repeat;
   filter: blur(3.5px);
-  opacity: 0.46;
+  opacity: 0.54;
 }
 .valley {
   mask-image: linear-gradient(transparent, #0006 32%, black 76%);
@@ -196,4 +219,218 @@
 }
 [data-reduced-motion='true'] .canopy {
   animation: none;
+}
+
+@media (max-height: 660px) {
+  .app-shell[data-space='home'] .app-main {
+    padding-bottom: 24px;
+  }
+}
+.app-shell[data-space='home']:has(.app-main--history) .valley {
+  transform: scale(1.1);
+  filter: blur(6px);
+}
+.app-shell[data-space='home']:has(.app-main--history) .canopy {
+  translate: 19% -8%;
+}
+.valley,
+.canopy {
+  transition:
+    transform 0.62s var(--unfold),
+    translate 0.62s var(--unfold),
+    filter 0.62s var(--unfold);
+}
+
+/* Both leaves are real surfaces behind their respective controls. The right
+   one slides into the stack even if navigation reverses during the flight. */
+.stationery {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  isolation: isolate;
+}
+.stationery > * {
+  position: absolute;
+}
+.book-cover {
+  inset: -7px -8px -10px -8px;
+  background: linear-gradient(166deg, #407f67, #195e53 44%, #174c44);
+  box-shadow:
+    inset 0 1px 1px #ffffff59,
+    inset 0 -2px 2px #13382d73,
+    0 16px 32px -10px #142f3247;
+  border-radius: 20px;
+  transform-origin: left;
+  transform: scaleX(0.54);
+  opacity: 0;
+  transition:
+    transform var(--fold),
+    opacity 0.22s;
+}
+.book-cover::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 18px;
+  border: 1px dashed #efd7a078;
+}
+.index-paper {
+  inset: 0 0 0 var(--letter-width);
+  transform: translateX(-98%) rotate(0.8deg);
+  transform-origin: left center;
+  transition:
+    transform var(--fold),
+    opacity 0.26s;
+  background: linear-gradient(90deg, #6b4b241f, transparent 8%), var(--paper);
+  box-shadow:
+    0 2px 0 var(--underleaf),
+    0 4px 1px #978258,
+    -4px 0 8px #442b1012;
+  border-radius: 1px 14px 14px 2px;
+  opacity: 0;
+}
+.letter-paper,
+.underleaf {
+  inset: 0 auto 0 0;
+  width: var(--letter-width);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--letter-shadow);
+  transition:
+    border-radius 0.36s var(--unfold),
+    box-shadow 0.36s;
+}
+.underleaf {
+  background: var(--underleaf);
+  transform: rotate(-1.7deg) translate(-2px, 3px);
+  transform-origin: 54% center;
+  transition:
+    transform var(--fold),
+    border-radius 0.32s;
+}
+.letter-paper {
+  translate: calc(4px * var(--opening, 0)) calc(-5px * var(--opening, 0));
+}
+.letter-paper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(to left, #73553421, transparent 8%);
+  opacity: var(--reading, 0);
+  transition: opacity 0.48s;
+}
+.book-spine {
+  inset: 0 auto 0 calc(var(--letter-width) - 1px);
+  width: 2px;
+  background: linear-gradient(90deg, #59472e40, #fffbe438);
+  opacity: var(--reading, 0);
+  transition: opacity 0.27s;
+}
+.book-spine::before {
+  content: '';
+  position: absolute;
+  inset: 5% -3px;
+  background: radial-gradient(
+      ellipse 4px 2px at center,
+      #654b2e77 8%,
+      #bd9f72 39%,
+      #fff5cf 72%,
+      transparent
+    )
+    50% 0 / 8px 27px repeat-y;
+}
+.app-main--history .book-cover,
+.app-main--history .index-paper {
+  transform: none;
+  opacity: 1;
+}
+.app-main--history :is(.underleaf, .letter-paper) {
+  border-radius: 14px 2px 1px 14px;
+  box-shadow:
+    0 2px 0 var(--underleaf),
+    0 4px 1px #978258;
+}
+.app-main--history .underleaf {
+  transform: none;
+}
+.app-main--history .letter-paper {
+  translate: none;
+}
+
+/* Maple jaws over the tip of the bough. A bent spring holds the paper. */
+.letter-peg {
+  --lift: var(--opening, 0);
+  filter: var(--peg-light, none);
+  left: calc(var(--letter-width) - min(2.2cqw, var(--rim) * 0.7));
+  top: calc(var(--landing) + 2.1cqw);
+  translate: 0 -50%;
+  width: 6.75cqw;
+  height: 2.42cqw;
+  transform-origin: 70% 50%;
+  rotate: -9deg;
+  transition:
+    scale 0.28s var(--unfold),
+    opacity 0.18s,
+    translate 0.36s var(--unfold);
+}
+.letter-peg::before,
+.letter-peg::after,
+.letter-peg i {
+  content: '';
+  position: absolute;
+  border-radius: 5px 25% 25% 5px / 4px 24% 24% 4px;
+}
+.letter-peg::before {
+  inset: 8% 0 -4% 2%;
+  background: linear-gradient(#b87836, #85512a);
+  box-shadow: 1px 3px 4px #351c0b5e;
+  rotate: 5deg;
+}
+.letter-peg i {
+  inset: 0;
+  background:
+    linear-gradient(170deg, #ffffff50, transparent 60%),
+    repeating-linear-gradient(178deg, #b580300d 0 1px, transparent 1px 4px),
+    linear-gradient(#ecb264, #e9aa54 47%, #d28c46 92%, #ae6b32);
+  box-shadow:
+    inset 0 1.5px 2px #ffedbda1,
+    inset 0 -2px 2px #92471790,
+    0 2px 2px #59230656;
+  rotate: calc(-5deg + 18deg * var(--lift));
+  transform-origin: 60% center;
+}
+.letter-peg i::before {
+  content: '';
+  position: absolute;
+  inset: 16% 51% 16% 15%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 0% 0%,
+    transparent 0 72%,
+    #af652a52 75% 80%,
+    transparent 85%
+  );
+}
+.letter-peg::after {
+  inset: -5% 32% -4% 54%;
+  background: linear-gradient(
+    110deg,
+    #78491c 6%,
+    #f6cd79 31%,
+    #fff5bf 47%,
+    #cd8a32 69%,
+    #854326 88%
+  );
+  border-radius: 30%;
+  box-shadow:
+    1px 1px 2px #81472070,
+    inset 0 2px 1px #fff4cfa1;
+  rotate: -3deg;
+}
+.app-main--history .letter-peg,
+[data-choosing='true'] .letter-peg {
+  opacity: 0;
+  translate: 90% -50%;
+  scale: 0.55;
 }

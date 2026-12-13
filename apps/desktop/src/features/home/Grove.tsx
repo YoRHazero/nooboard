@@ -10,3 +10,20 @@ export function Grove() {
     </div>
   );
 }
+
+/** The two routes share the binding. The paper and its shadow stay mounted
+ * even when the content, focus and scroll position change. */
+export function Stationery() {
+  return (
+    <div className="stationery" aria-hidden="true">
+      <div className="book-cover" />
+      <div className="index-paper" />
+      <div className="underleaf" />
+      <div className="letter-paper" />
+      <div className="book-spine" />
+      <div className="letter-peg">
+        <i />
+      </div>
+    </div>
+  );
+}

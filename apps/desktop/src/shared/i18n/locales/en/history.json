@@ -24,5 +24,9 @@
   "delete": "Delete entry",
   "copyAgain": "Copy again",
   "clearTitle": "Clear text history?",
-  "clearEffect": "All local text history will be deleted. The current clipboard will be kept."
+  "clearEffect": "All local text history will be deleted. The current clipboard will be kept.",
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "newEntries_one": "Show {{count, number}} new entry",
+  "newEntries_other": "Show {{count, number}} new entries"
 }

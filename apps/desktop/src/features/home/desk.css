@@ -1,9 +1,3 @@
-.history-detail,
-.history-page::before {
-  background: var(--paper);
-  border-radius: var(--panel-radius);
-  box-shadow: var(--body-shadow);
-}
 .clipboard-card,
 .history-detail {
   view-transition-name: sheet;
@@ -11,7 +5,7 @@
 .clipboard-card {
   position: relative;
   isolation: isolate;
-  height: var(--panel-height);
+  height: 100%;
   display: grid;
   grid-template-columns: calc(var(--letter-width) - var(--rim) * 2) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--key-height);
@@ -20,26 +14,9 @@
   min-width: 0;
 }
 
-.clipboard-card::before,
-.clipboard-card::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--letter-width);
-  border-radius: 16px;
-  z-index: -1;
-  pointer-events: none;
-  background: var(--paper);
-  box-shadow: var(--letter-shadow);
-}
-.clipboard-card::after,
 .writing-area,
 .clipboard-card .clipboard-targets {
   translate: calc(4px * var(--opening, 0)) calc(-5px * var(--opening, 0));
-}
-.clipboard-card::before {
-  background: var(--underleaf);
-  transform: rotate(calc(-1.7deg - 1deg * var(--opening, 0))) translate(-2px, 3px);
 }
 .writing-area {
   display: flex;
@@ -220,8 +197,7 @@
 .peer-symbol i.can-send {
   background: var(--green);
 }
-.target-name,
-.journal-peer {
+.target-name {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -370,9 +346,10 @@
 .clipboard-card .field-note {
   margin: 0;
   position: absolute;
-  top: calc(var(--landing) + 8.2cqw + var(--key-height) + 9px);
+  top: calc(var(--landing) + 8.2cqw + var(--key-height) + 8px);
   left: 57.4%;
   width: 42.6%;
+  padding: 0;
   text-align: center;
   line-height: 1.2;
   font-size: 11px;
@@ -387,7 +364,7 @@
   transform-origin: 50% 94%;
   border-radius: calc(var(--panel-radius) - 7px);
   background: var(--paper);
-  box-shadow: var(--body-shadow);
+  box-shadow: var(--letter-shadow);
 }
 
 .clipboard-card :is(.send-key, .field-note) {
@@ -407,8 +384,13 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  padding: clamp(13px, 2.5vh, 22px) clamp(12px, 1.5vw, 20px);
+  padding: var(--rim) clamp(14px, 2.2vw, 26px);
   gap: 10px;
+}
+.target-tray > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .target-tray h2 {
   font-size: 16px;
@@ -417,7 +399,7 @@
 }
 .target-tray .target-picker {
   margin: 0;
-  border-block: 1px solid var(--rule);
+  border-top: 1px solid var(--rule);
   min-height: 0;
   flex: 1;
   max-height: none;
@@ -471,9 +453,7 @@
   max-width: 32%;
   text-align: right;
 }
-.target-tray .dialog-actions {
-  margin-top: 0;
-}
+
 .target-tray .form-error {
   overflow: auto;
   max-height: 20%;
@@ -498,92 +478,6 @@
     content: none;
   }
 }
-.journal {
-  margin: clamp(26px, 4.8vh, 48px) 8px 0;
-  --prop-rule: var(--line);
-}
-.journal > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.journal h2 {
-  font-size: 15px;
-  font-weight: 570;
-}
-.journal .button-row {
-  gap: 20px;
-}
-.journal .mailbox-activity-list {
-  max-height: none;
-  scrollbar-gutter: auto;
-}
-.journal .mailbox-activity {
-  grid-template-columns: 36px minmax(0, 1fr) minmax(92px, 21%) minmax(100px, 20%) 52px;
-  min-height: 54px;
-  gap: 10px;
-}
-.journal .mailbox-activity__type {
-  justify-content: center;
-  align-items: center;
-  color: var(--muted);
-}
-.journal .mailbox-activity__type.is-received {
-  color: var(--green);
-}
-
-.journal .mailbox-activity__summary,
-.journal-peer {
-  font-size: 13px;
-}
-.journal-peer,
-.journal time {
-  color: var(--muted);
-}
-.journal time {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.journal .mailbox-activity .mailbox-activity__state {
-  justify-self: start;
-  font-size: 12px;
-  background: none;
-  padding: 0;
-  white-space: normal;
-}
-.journal .mailbox-activity__state:is(.is-partial, .is-cancelled) {
-  color: var(--muted);
-}
-.journal .mailbox-activity__summary {
-  padding: 8px 0;
-}
-.journal .field-note {
-  margin: 18px 0;
-}
-
-.journal .text-button {
-  font-size: 12px;
-}
-@media (max-height: 660px) {
-  .journal {
-    margin-top: 22px;
-  }
-  .journal .mailbox-activity {
-    min-height: 40px;
-  }
-  .clipboard-card .button--primary {
-    min-height: 37px;
-  }
-}
-@media (max-width: 850px) {
-  .journal .mailbox-activity {
-    grid-template-columns: 32px minmax(0, 1fr) minmax(82px, 19%) minmax(80px, 21%) 42px;
-  }
-}
-
 @media (max-height: 660px) {
   .target-tray {
     gap: 6px;
@@ -622,10 +516,7 @@
   .address-heading {
     gap: 3px;
   }
-  .target-tray .button {
-    font-size: 12px;
-    padding: 8px 10px;
-  }
+
   .target-tray .target-picker label > svg {
     display: none;
   }

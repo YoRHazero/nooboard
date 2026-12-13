@@ -24,5 +24,9 @@
   "delete": "删除这条记录",
   "copyAgain": "重新复制",
   "clearTitle": "清空文字历史？",
-  "clearEffect": "将删除本机的全部文字历史。当前剪贴板中的文字会保留。"
+  "clearEffect": "将删除本机的全部文字历史。当前剪贴板中的文字会保留。",
+  "today": "今天",
+  "yesterday": "昨天",
+  "newEntries_one": "查看 {{count, number}} 条新记录",
+  "newEntries_other": "查看 {{count, number}} 条新记录"
 }

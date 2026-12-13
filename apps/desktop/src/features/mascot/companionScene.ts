@@ -27,7 +27,7 @@ export async function createCompanion(
     release();
     throw new DOMException('Aborted', 'AbortError');
   }
-  const camera = new THREE.OrthographicCamera(-4.38, 1.46, 2.62, -0.12, 0.1, 20);
+  const camera = new THREE.OrthographicCamera(-2.19, 3.65, 5.36, -0.12, 0.1, 20);
   camera.position.set(0, 0.54, 6);
   camera.rotation.x = -0.086;
   const sky = new THREE.HemisphereLight(0xfff8ec, 0xc6bfb6, 1.55);
@@ -108,13 +108,15 @@ export async function createCompanion(
     );
     travelling = travel.weight > 0;
     const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
-    lookX += ((gaze ? targetX : 0) - lookX) * 0.23;
-    lookY += ((gaze ? targetY : 0) - lookY) * 0.23;
+    lookX += ((gaze ? targetX : 0) - lookX) * 0.16;
+    lookY += ((gaze ? targetY : 0) - lookY) * 0.16;
     if (travelling && flight?.current.velocity) interruptAt ??= elapsed;
     const visibility =
-      interruptAt === undefined
-        ? 1
-        : 1 - THREE.MathUtils.smoothstep(elapsed - interruptAt, 0, 0.11);
+      travel.position === 1
+        ? 0
+        : interruptAt === undefined
+          ? 1
+          : 1 - THREE.MathUtils.smoothstep(elapsed - interruptAt, 0, 0.11);
     const height = poseRig(pose, travel, lookX, lookY, reduced ? 0 : visibility, contentKind);
     host.style.setProperty('--ground', String(0.95 - height * 2.4));
     const opening = reduced ? 0 : slotOpening(pose.delivery) * visibility;
@@ -170,7 +172,7 @@ export async function createCompanion(
   }
   function resize() {
     if (host.clientWidth && host.clientHeight) {
-      renderer.setSize(2 * host.clientWidth, host.clientHeight, false);
+      renderer.setSize(2 * host.clientWidth, 2 * host.clientHeight, false);
       draw();
     }
   }

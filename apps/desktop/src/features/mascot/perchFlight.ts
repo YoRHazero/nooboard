@@ -11,7 +11,7 @@ export interface Flight extends Stroke {
   hop?: Stroke;
 }
 
-export const flightDuration = 620;
+export const flightDuration = 796;
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
@@ -30,10 +30,13 @@ export function advanceFlight(
 }
 
 function stroke({ phase, velocity }: Stroke) {
-  const t = clamp((phase - 0.14) / 0.72);
+  const t = clamp((phase - 0.2) / 0.6);
   const lift = 4 * t * (1 - t);
-  const weight = smooth(clamp(Math.min(phase, 1 - phase) / 0.19));
-  const crouch = Math.sin(Math.PI * clamp(Math.min(phase, 1 - phase) / 0.17)) ** 2;
+  const edge = Math.min(phase, 1 - phase);
+  const weight = smooth(clamp(edge / 0.21));
+  // Load the branch before either jump and let the crest trail the body.
+  const crouch = Math.sin(Math.PI * clamp(edge / 0.21)) ** 2;
+  const wobble = Math.sin(Math.PI * clamp(edge / 0.2) * 2) * crouch;
   // Two strokes across a shallow arc. Face the destination before the feet lift.
   const beat = Math.sin(t * Math.PI * 2) ** 2;
   const heading = -velocity * weight;
@@ -44,7 +47,8 @@ function stroke({ phase, velocity }: Stroke) {
     heading,
     crouch,
     wing: lift * (0.52 + 0.84 * beat),
-    curl: 0.23 * lift - 0.2 * crouch,
+    curl: 0.23 * lift - 0.2 * crouch + 0.23 * wobble,
+    wobble,
   };
 }
 
@@ -58,7 +62,7 @@ export function advancePerches(
 ): Flight {
   return {
     ...advanceFlight(current, inspecting ? 1 : 0, elapsed),
-    hop: advanceFlight(current.hop ?? resting, near ? 1 : 0, elapsed, 460),
+    hop: advanceFlight(current.hop ?? resting, near ? 1 : 0, elapsed, 665),
   };
 }
 
@@ -76,5 +80,6 @@ export function flightPose({ phase, velocity, hop }: Flight) {
     heading: flight.heading + step.heading * mix * 0.85,
     wing: flight.wing + step.wing * mix * 0.68,
     curl: flight.curl + step.curl * mix,
+    wobble: flight.wobble + step.wobble * mix,
   };
 }

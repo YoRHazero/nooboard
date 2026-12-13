@@ -21,6 +21,8 @@ export function usePerchFlight(inspecting: boolean, near: boolean, reduce: boole
       flight.current.phase === destination && flight.current.hop?.phase === branch;
     const apply = () => {
       const pose = flightPose(flight.current);
+      // Passing over a history row must never intercept its click.
+      element.toggleAttribute('data-crossing', !!flight.current.velocity);
       element.style.setProperty('--step', String(pose.branch));
       element.style.setProperty('--crossing', String(pose.position));
       element.style.setProperty('--lift', String(pose.lift));

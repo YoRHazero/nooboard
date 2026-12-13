@@ -8,9 +8,10 @@ import { useCopyHistoryMutation } from './queries/useCopyHistoryMutation';
 import { useDeleteHistoryMutation } from './queries/useDeleteHistoryMutation';
 import { errorText } from '../../shared/i18n/errors';
 import { useI18n } from '../../shared/i18n/react';
-import { useRef, useState } from 'react';
-import { ArrowDownLeft, Copy, FileText, History, Search, Trash2, X } from 'lucide-react';
-import type { EntryId, HistoryQuery } from '../../shared/types';
+import { readingPosition, dayLabel } from './reading';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowUp, Copy, Type, History, Search, Trash2, X } from 'lucide-react';
+import type { EntryId, HistoryQuery, TextItem } from '../../shared/types';
 import { useHistoryQuery } from './queries/useHistoryQuery';
 import { Button, EmptyState, IconButton } from '../../shared/ui/controls';
 import { Dialog } from '../../shared/ui/Dialog';
@@ -36,108 +37,201 @@ export function HistoryPanel({ onCopied }: { onCopied(): void }) {
   const [selected, setSelected] = useState<EntryId | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const { rows, hasMore, loading, error, more, retry } = useHistoryQuery(search, source);
-  const item = rows.find((row) => row.id === selected) ?? rows[0];
+  const peers = useSnapshot((s) => s.peers);
+  const list = useRef<HTMLDivElement>(null);
+  const [first, setFirst] = useState<EntryId | null>(null);
+  const [direction, setDirection] = useState(0);
+  const { entries, added, index } = readingPosition(rows, first, selected);
+  const displaced = !!selected && index < 0 && added > 0 && hasMore && !error;
+  const item = displaced ? undefined : entries[Math.max(0, index)];
+  const firstId = entries[0]?.id;
+  useLayoutEffect(() => {
+    if (displaced && !loading) {
+      void more();
+      return;
+    }
+    if (firstId && firstId !== first && !displaced) setFirst(firstId);
+    if (item && item.id !== selected) setSelected(item.id);
+  }, [first, selected, firstId, item?.id, displaced, loading, more]);
+  function resetPosition() {
+    setSelected(null);
+    setFirst(null);
+    setDirection(0);
+    if (list.current) list.current.scrollTop = 0;
+  }
+  function choose(row: TextItem, i: number) {
+    setDirection(Math.sign(i - index));
+    setSelected(row.id);
+  }
+  function moveTo(i: number) {
+    const row = entries[i];
+    if (!row) return;
+    choose(row, i);
+    list.current?.querySelectorAll<HTMLButtonElement>('.history-row')[i]?.focus();
+  }
+  function copy(row: TextItem) {
+    if (copyHistoryMutation.isPending) return;
+    void execute(async () => {
+      await copyHistoryMutation.mutateAsync([row.id]);
+      if (panel.current?.isConnected) onCopied();
+    });
+  }
+  const origin = (row: TextItem) =>
+    row.source === 'local'
+      ? t('history:localCopy')
+      : (peers.find((peer) => peer.noobId === row.sourceNoobId)?.deviceName ??
+        t('history:receivedText'));
+  const now = new Date();
   return (
     <section className="history-page" ref={panel}>
-      <div className="history-toolbar">
-        <label className="search-field">
-          <Search size={17} />
-          <input
-            autoFocus
-            aria-label={t('history:searchLabel')}
-            placeholder={t('history:searchPlaceholder')}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {search && (
-            <IconButton label={t('history:clearSearch')} onClick={() => setSearch('')}>
-              <X size={14} />
-            </IconButton>
-          )}
-        </label>
-        <IconButton
-          label={t('history:clear')}
-          disabled={!rows.length || loading}
-          onClick={() => setConfirmClear(true)}
-        >
-          <Trash2 size={15} />
-        </IconButton>
-      </div>
-      <div className="history-filter">
-        <ChoiceRail className="text-tabs" label={t('history:source')}>
-          {[
-            ['all', t('history:all')],
-            ['local', t('history:localCopy')],
-            ['remote', t('history:receivedText')],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              aria-pressed={source === value}
-              onClick={() => setSource(value as HistoryQuery['source'])}
-            >
-              {label}
-            </button>
-          ))}
-        </ChoiceRail>
-        <span className="small muted">
-          {loading
-            ? t('common:loading')
-            : t(hasMore ? 'history:recordCountMore' : 'history:recordCount', {
-                count: rows.length,
-              })}
-        </span>
-      </div>
-      {error && (
-        <div className="error-banner" role="alert">
-          <span>{errorText(error)}</span>
-          <Button onClick={retry}>{t('common:retry')}</Button>
+      <aside className="history-register" aria-label={t('history:entries')}>
+        <div className="history-toolbar">
+          <label className="search-field">
+            <Search size={17} />
+            <input
+              autoFocus
+              aria-label={t('history:searchLabel')}
+              placeholder={t('history:searchPlaceholder')}
+              value={search}
+              onChange={(event) => {
+                resetPosition();
+                setSearch(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                moveTo(Math.max(0, index));
+              }}
+            />
+            {search && (
+              <IconButton
+                label={t('history:clearSearch')}
+                onClick={() => {
+                  resetPosition();
+                  setSearch('');
+                }}
+              >
+                <X size={14} />
+              </IconButton>
+            )}
+          </label>
+          <IconButton
+            label={t('history:clear')}
+            disabled={!rows.length || loading}
+            onClick={() => setConfirmClear(true)}
+          >
+            <Trash2 size={15} />
+          </IconButton>
         </div>
-      )}
-      <div className="history-workspace">
-        <motion.div layoutScroll className="history-index" aria-label={t('history:entries')}>
-          {rows.map((row) => (
+        <div className="history-filter">
+          <ChoiceRail className="text-tabs" label={t('history:source')}>
+            {[
+              ['all', t('history:all')],
+              ['local', t('history:localCopy')],
+              ['remote', t('history:receivedText')],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                aria-pressed={source === value}
+                onClick={() => {
+                  if (source !== value) {
+                    resetPosition();
+                    setSource(value as HistoryQuery['source']);
+                  }
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </ChoiceRail>
+          {added > 0 ? (
             <button
-              key={row.id}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-                e.preventDefault();
-                const next =
-                  e.key === 'ArrowUp'
-                    ? e.currentTarget.previousElementSibling
-                    : e.currentTarget.nextElementSibling;
-                if (next instanceof HTMLButtonElement && next.classList.contains('history-row')) {
-                  next.focus();
-                  next.click();
-                }
-              }}
-              className={`history-row ${item?.id === row.id ? 'is-selected' : ''}`}
-              aria-pressed={item?.id === row.id}
-              onClick={() => {
-                setSelected(row.id);
-              }}
+              className="history-arrivals text-button"
+              onClick={resetPosition}
+              aria-label={t('history:newEntries', { count: added })}
+              title={t('history:newEntries', { count: added })}
             >
-              {item?.id === row.id && !reduced && (
-                <motion.span
-                  className="history-row__selection"
-                  aria-hidden="true"
-                  layoutId="history-selection"
-                  transition={{ type: 'spring', stiffness: 520, damping: 40 }}
-                />
-              )}
-              <span className="history-row__icon">
-                {row.source === 'remote' ? <ArrowDownLeft size={17} /> : <FileText size={17} />}
-              </span>
-              <span className="history-row__content">
-                <strong>{firstLine(row.text)}</strong>
-                <span>{row.text.replaceAll('\n', ' ')}</span>
-                <small>
-                  {row.source === 'remote' ? t('history:peer') : t('history:local')}
-                  <span>·</span>
-                  {clockTime(row.copiedAt)}
-                </small>
-              </span>
+              <ArrowUp size={13} />
+              <span>{t('history:newEntries', { count: added })}</span>
+              <strong aria-hidden="true">+{added}</strong>
             </button>
-          ))}
+          ) : (
+            <span className="small muted">
+              {loading
+                ? t('common:loading')
+                : t(hasMore ? 'history:recordCountMore' : 'history:recordCount', {
+                    count: rows.length,
+                  })}
+            </span>
+          )}
+        </div>
+        {error && (
+          <div className="error-banner" role="alert">
+            <span>{errorText(error)}</span>
+            <Button onClick={retry}>{t('common:retry')}</Button>
+          </div>
+        )}
+        <motion.div
+          ref={list}
+          layoutScroll
+          className="history-index"
+          aria-label={t('history:entries')}
+        >
+          {entries.map((row, i) => {
+            const date = dayLabel(row.copiedAt, now);
+            const title = firstLine(row.text);
+            const rest = row.text
+              .trimStart()
+              .slice(title.trimStart().length)
+              .trimStart()
+              .slice(0, 130)
+              .replaceAll('\n', ' ');
+            const active = item?.id === row.id;
+            return (
+              <Fragment key={row.id}>
+                {(!i || date !== dayLabel(entries[i - 1].copiedAt, now)) && (
+                  <h3 className="history-day">{date}</h3>
+                )}
+                <button
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (!e.repeat) copy(row);
+                      return;
+                    }
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                    e.preventDefault();
+                    moveTo(i + (e.key === 'ArrowUp' ? -1 : 1));
+                  }}
+                  className={`history-row ${active ? 'is-selected' : ''}`}
+                  aria-keyshortcuts="Enter"
+                  aria-pressed={active}
+                  onClick={() => choose(row, i)}
+                >
+                  {active && !reduced && (
+                    <motion.span
+                      className="history-row__selection"
+                      aria-hidden="true"
+                      layoutId="history-selection"
+                      transition={{ type: 'spring', stiffness: 475, damping: 40 }}
+                    />
+                  )}
+                  <span className="history-row__content">
+                    <strong>{title}</strong>
+                    <time>{clockTime(row.copiedAt)}</time>
+                    <small>
+                      {row.source === 'remote' ? <ArrowDownLeft size={13} /> : <Type size={12} />}
+                      <span>
+                        {origin(row)}
+                        {rest ? ' · ' + rest : ''}
+                      </span>
+                    </small>
+                  </span>
+                </button>
+              </Fragment>
+            );
+          })}
           {hasMore && (
             <Button
               variant="quiet"
@@ -149,71 +243,65 @@ export function HistoryPanel({ onCopied }: { onCopied(): void }) {
             </Button>
           )}
         </motion.div>
-        <motion.article
-          layoutId={reduced ? undefined : 'clipboard-sheet'}
-          layoutDependency="history"
-          transition={{ layout: { duration: 0.46, ease: [0.25, 0.75, 0.2, 1] } }}
-          className="history-detail"
-        >
-          {item ? (
-            <>
-              <div className="history-detail__meta">
-                <span>
-                  {item.source === 'remote' ? t('history:receivedText') : t('history:localCopy')}
-                </span>
-                <time>{fullTime(item.copiedAt)}</time>
-              </div>
-              <pre key={item.id}>{item.text}</pre>
-              <footer>
-                <span className="small muted">
-                  {t('common:characters', { count: characterCount(item.text) })}
-                  {current.text === item.text ? ` · ${t('home:currentClipboard')}` : ''}
-                </span>
-                <div className="button-row">
-                  <IconButton
-                    label={t('history:delete')}
-                    onClick={() => execute(() => deleteHistoryMutation.mutateAsync([item.id]))}
-                  >
-                    <Trash2 size={16} />
-                  </IconButton>
-                  <Button
-                    variant="primary"
-                    disabled={copyHistoryMutation.isPending}
-                    onClick={() =>
-                      execute(async () => {
-                        await copyHistoryMutation.mutateAsync([item.id]);
-                        if (panel.current?.isConnected) onCopied();
-                      })
-                    }
-                  >
-                    <Copy size={16} />
-                    {t('history:copyAgain')}
-                  </Button>
-                </div>
-              </footer>
-            </>
-          ) : (
-            <EmptyState
-              icon={search ? <Search size={28} /> : <History size={28} />}
-              title={
-                loading
-                  ? t('history:loading')
-                  : search
-                    ? t('history:noResults')
-                    : t('history:empty')
-              }
+      </aside>
+      <article className="history-detail" data-turn={direction}>
+        {item ? (
+          <>
+            <div className="history-detail__meta">
+              {item.source === 'local' ? <Type size={17} /> : <ArrowDownLeft size={17} />}
+              <span>{origin(item)}</span>
+              <time>{fullTime(item.copiedAt)}</time>
+            </div>
+            <pre
+              className={item.text.length > 120 ? 'is-long' : undefined}
+              tabIndex={0}
+              aria-label={t('home:clipboardText')}
+              key={item.id}
             >
-              {loading
-                ? null
-                : search
-                  ? t('history:searchHelp')
-                  : settings.history
-                    ? null
-                    : t('history:disabled')}
-            </EmptyState>
-          )}
-        </motion.article>
-      </div>
+              {item.text}
+            </pre>
+            <footer>
+              <span className="small muted">
+                {t('common:characters', { count: characterCount(item.text) })}
+                {current.kind === 'Text' && current.text === item.text
+                  ? ` · ${t('home:currentClipboard')}`
+                  : ''}
+              </span>
+              <div className="button-row">
+                <IconButton
+                  label={t('history:delete')}
+                  onClick={() => execute(() => deleteHistoryMutation.mutateAsync([item.id]))}
+                >
+                  <Trash2 size={16} />
+                </IconButton>
+                <Button
+                  variant="primary"
+                  disabled={copyHistoryMutation.isPending}
+                  onClick={() => copy(item)}
+                >
+                  <Copy size={16} />
+                  {t('history:copyAgain')}
+                </Button>
+              </div>
+            </footer>
+          </>
+        ) : (
+          <EmptyState
+            icon={search ? <Search size={28} /> : <History size={28} />}
+            title={
+              loading ? t('history:loading') : search ? t('history:noResults') : t('history:empty')
+            }
+          >
+            {loading
+              ? null
+              : search
+                ? t('history:searchHelp')
+                : settings.history
+                  ? null
+                  : t('history:disabled')}
+          </EmptyState>
+        )}
+      </article>
       {confirmClear && (
         <Dialog title={t('history:clearTitle')} onClose={() => setConfirmClear(false)}>
           <p className="dialog-copy">{t('history:clearEffect')}</p>

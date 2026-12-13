@@ -6,7 +6,9 @@ import { AddressBook } from './AddressBook';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { useWorkspaceMotion } from '../settings';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from 'lucide-react';
+import { Receipt, useReceipt } from './Receipt';
+import { usePendingTargets } from '../transfers/queries/useSelectTargetsMutation';
+import { Check, Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from 'lucide-react';
 import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
@@ -19,7 +21,6 @@ function PickerSurface({ children, reduced }: { children: ReactNode; reduced: bo
     <motion.div
       className="picker-surface"
       inert={!present}
-
       initial={{ scale: reduced ? 1 : 0.78, y: reduced ? 0 : 24, opacity: 0 }}
       animate={{ scale: 1, y: 0, opacity: 1 }}
       exit={{ scale: reduced ? 1 : 0.78, y: reduced ? 0 : 24, opacity: 0 }}
@@ -43,9 +44,11 @@ function PickerSurface({ children, reduced }: { children: ReactNode; reduced: bo
 export function ClipboardPanel({
   inline = false,
   onDevices,
+  onTransfers,
 }: {
   inline?: boolean;
   onDevices?: () => void;
+  onTransfers?: (key: string) => void;
 }) {
   const sendCurrentMutation = useSendCurrentMutation();
 
@@ -56,8 +59,18 @@ export function ClipboardPanel({
   const manualTargets = useSnapshot((s) => s.manualTargets);
   const settings = useSnapshot((s) => s.settings);
   const { execute } = useActionFeedback([sendCurrentMutation]);
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const choosing = draft !== null;
+  const [choosing, setChoosing] = useState(false);
+  const pendingTargets = usePendingTargets(session);
+  const displayed = pendingTargets ?? manualTargets;
+  const receipt = useReceipt();
+  const sent = sendCurrentMutation.data;
+  const delivered =
+    receipt?.kind === 'sent' &&
+    receipt.state === 'applied' &&
+    sent &&
+    receipt.messageId?.session === sent.session &&
+    receipt.messageId.sequence === sent.sequence &&
+    sendCurrentMutation.variables?.revision === current.revision;
   const desk = useContext(AddressBook);
   const inspect = desk?.inspect;
   const support = inline ? desk?.support : null;
@@ -69,7 +82,39 @@ export function ClipboardPanel({
   const [privateView, mask] = useState(false);
   const reduced = !useWorkspaceMotion();
   const picker = useRef<HTMLButtonElement>(null);
-  const selected = peers.filter((p) => (draft ?? manualTargets).includes(p.noobId));
+  const tray = useRef<HTMLElement>(null);
+  const closePicker = () => {
+    setChoosing(false);
+    picker.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!inline || !choosing) return;
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof Node) ||
+        picker.current?.contains(target) ||
+        tray.current?.contains(target)
+      )
+        return;
+      setChoosing(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+        event.preventDefault();
+        closePicker();
+      }
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [inline, choosing]);
+  const selected = peers.filter((p) => displayed.includes(p.noobId));
   const available = selected.filter(canSend).length;
   const image = current.kind === 'Image';
   const files = current.kind === 'Files';
@@ -83,6 +128,7 @@ export function ClipboardPanel({
         : t('home:fromPeer');
   const blocked =
     choosing ||
+    !!pendingTargets ||
     sendCurrentMutation.isPending ||
     !available ||
     settings.paused ||
@@ -100,7 +146,7 @@ export function ClipboardPanel({
           ? t('home:partialAvailable', { count: available })
           : null;
   return (
-    <section ref={support?.bindSheet} className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
+    <section className={inline ? 'clipboard-card' : 'clipboard-legacy'}>
       <div className={inline ? 'writing-area' : 'clipboard-legacy'}>
         <div className="stage-panel__meta">
           {inline &&
@@ -180,9 +226,9 @@ export function ClipboardPanel({
             <button
               ref={picker}
               className="text-button clipboard-targets"
-              disabled={!peers.length || choosing}
+              disabled={!peers.length && !choosing}
               aria-expanded={choosing}
-              onClick={() => setDraft([...manualTargets])}
+              onClick={() => setChoosing((open) => !open)}
               aria-label={[
                 t('home:chooseTargets'),
                 ...selected.map(
@@ -267,31 +313,29 @@ export function ClipboardPanel({
                   : files
                     ? t('transfers:sendFiles')
                     : t('home:sendText')}
-                <Send size={17} />
+                {delivered ? <Check size={18} /> : <Send size={17} />}
               </span>
             </span>
           </button>
         </div>
-        {sendNotice && (
-          <p className="field-note" role="status">
-            {sendNotice}
-          </p>
-        )}
+        <div className="field-note" role="status">
+          {pendingTargets ? (
+            t('common:saving')
+          ) : inline && receipt && onTransfers ? (
+            <Receipt latest={receipt} onTransfers={onTransfers} />
+          ) : (
+            sendNotice
+          )}
+        </div>
       </div>
       <AnimatePresence initial={false}>
-        {draft && inline && (
+        {choosing && inline && (
           <PickerSurface reduced={reduced}>
-            <TargetPicker
-              draft={{ ids: draft, update: setDraft }}
-              onClose={() => {
-                setDraft(null);
-                requestAnimationFrame(() => picker.current?.focus({ preventScroll: true }));
-              }}
-            />
+            <TargetPicker live={displayed} tray={tray} onClose={closePicker} />
           </PickerSurface>
         )}
       </AnimatePresence>
-      {choosing && !inline && <TargetPicker onClose={() => setDraft(null)} />}
+      {choosing && !inline && <TargetPicker onClose={closePicker} />}
     </section>
   );
 }

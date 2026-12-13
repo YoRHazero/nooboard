@@ -47,20 +47,21 @@ export function bindCompanion(scene: THREE.Group) {
     const { body, root, curl } = pivots;
     // Overlay travel on the rig, keeping receipt timing and eye expressions independent.
     const rest = 1 - travel.weight;
-    const stretch = pose.stretch * rest - 0.095 * travel.crouch + 0.035 * travel.lift;
+    const stretch =
+      pose.stretch * rest - 0.126 * travel.crouch - 0.058 * travel.position + 0.035 * travel.lift;
     root.position.y = pose.height * rest;
     root.rotation.y = (-0.17 + pose.yaw + lookX * 0.34) * rest + 0.94 * travel.heading;
     body.scale.set(base.x * (1 - stretch * 0.48), base.y * (1 + stretch), base.z);
     body.position.y = center + 0.73 * stretch;
     body.rotation.set(
-      (pose.pitch + lookY * 0.14) * rest + 0.12 * travel.crouch,
+      (pose.pitch + lookY * 0.14) * rest + 0.15 * travel.crouch + 0.058 * travel.position,
       0,
-      (0.075 + pose.tilt) * rest - 0.14 * travel.heading,
+      (0.075 + pose.tilt) * rest - 0.14 * travel.heading + 0.091 * travel.wobble,
     );
     curl.rotation.z = pose.curl * rest + travel.curl;
     for (const wing of wings)
       wing.rotation.z = Math.sign(wing.position.x) * (0.04 + pose.wing * rest + travel.wing);
-    for (const foot of feet) foot.rotation.x = 0.48 * travel.lift;
+    for (const foot of feet) foot.rotation.x = 0.48 * travel.lift - 0.38 * travel.position;
     for (const eye of eyes) eye.scale.y = 1.035 * pose.eyes;
 
     letter.place(pose.delivery, visibility, kind);

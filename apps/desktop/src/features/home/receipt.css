@@ -1,18 +1,28 @@
-.recent-receipt {
+.desk-receipt {
   display: inline-flex;
   align-items: center;
-  justify-content: end;
-  color: var(--muted);
+  gap: 4px;
+  max-width: 100%;
+  color: var(--ink);
   background: none;
   border: 0;
-  padding: 8px 0;
+  padding: 2px;
   font: inherit;
-  font-size: 12px;
 }
-.recent-receipt:hover {
-  color: var(--ink);
+.desk-receipt span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk-receipt:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.desk-receipt:not([data-state='applied'], [data-state='pending']) {
+  color: var(--danger);
+  font-weight: 600;
+  background: var(--paper);
+  border-radius: 8px;
+  padding: 4px 8px;
 }
 .transfer-signal {
   display: inline-flex;
@@ -21,19 +31,9 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.journal .transfer-signal svg {
-  display: none;
-}
 .content-transfer .transfer-signal {
   color: var(--muted);
 }
 .transfer-signal:is([data-state='rejected'], [data-state='unconfirmed']) {
   color: var(--danger);
-}
-.recent-receipt .transfer-signal {
-  animation: ink-in 0.2s ease;
-}
-.main-inner:has([data-carrying]) .recent-receipt[data-in-hand='true'] .transfer-signal {
-  opacity: 0.5;
-  animation: none;
 }

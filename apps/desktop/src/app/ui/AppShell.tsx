@@ -5,7 +5,6 @@ import { useFeedback } from '../../shared/store/index';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useReconnectMutation } from '../../shared/queries/useReconnectMutation';
-import { useUpdateSyncSettingsMutation } from '../../features/settings/queries/useUpdateSyncSettingsMutation';
 import { useAcknowledgeNavigationMutation } from '../../shared/queries/useAcknowledgeNavigationMutation';
 import { AuthenticationPrompt, TerminalNotices } from '../../features/terminal/index';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -18,13 +17,18 @@ import {
   TerminalSquare,
   History,
   Monitor,
-  Pause,
-  Play,
   Settings2,
   ArrowLeftRight,
 } from 'lucide-react';
 import { Brand } from '../../shared/ui/Brand';
-import { AddressBook, Companion, Grove, HomeOverview, createSupport } from '../../features/home';
+import {
+  AddressBook,
+  Companion,
+  Grove,
+  Stationery,
+  HomeOverview,
+  createSupport,
+} from '../../features/home';
 import { IconButton } from '../../shared/ui/controls';
 import { appVersion } from '../version';
 import { UpdateNotice } from '../../features/update';
@@ -50,7 +54,6 @@ export function AppShell({
   motionPreview?: boolean;
 }) {
   const acknowledgeNavigationMutation = useAcknowledgeNavigationMutation();
-  const updateSyncSettingsMutation = useUpdateSyncSettingsMutation();
   const reconnectMutation = useReconnectMutation();
 
   const { t } = useI18n();
@@ -85,11 +88,7 @@ export function AppShell({
   const host = useSnapshot((s) => s.host);
   const connectionError = useConnection().error;
   const lastNavigation = useRef<number | null>(null);
-  const { execute } = useActionFeedback([
-    acknowledgeNavigationMutation,
-    updateSyncSettingsMutation,
-    reconnectMutation,
-  ]);
+  const { execute } = useActionFeedback([acknowledgeNavigationMutation, reconnectMutation]);
   const { clearError } = useFeedback();
   useEffect(() => {
     const navigation = host.navigation;
@@ -144,14 +143,16 @@ export function AppShell({
     return () => window.removeEventListener('keydown', shortcut);
   }, [clipboard, connectionError, page, routeNavigate]);
   const active = clipboard ? 'home' : page;
+  const inspectingMotion = motionPreview && page === 'home';
+  const grove = clipboard && !inspectingMotion;
   return (
     <MotionConfig reducedMotion={viewTransition ? 'never' : 'always'}>
       <div
         className="app-shell"
-        data-space={motionPreview ? 'preview' : active}
+        data-space={inspectingMotion ? 'preview' : active}
         data-paused={settings.paused}
       >
-        {clipboard && !motionPreview && <Grove />}
+        {grove && <Grove />}
         <header className="topbar">
           <div className="identity">
             <button
@@ -208,18 +209,6 @@ export function AppShell({
               {!clipboard && <span className="device-count">{online}</span>}
             </button>
             <IconButton
-              disabled={!!connectionError}
-              label={settings.paused ? t('common:resume') : t('common:pause')}
-              className={settings.paused ? 'resume-button' : ''}
-              onClick={() =>
-                execute(() =>
-                  updateSyncSettingsMutation.mutateAsync([{ paused: !settings.paused }]),
-                )
-              }
-            >
-              {settings.paused ? <Play size={16} /> : <Pause size={16} />}
-            </IconButton>
-            <IconButton
               label={pages.settings.title}
               aria-current={page === 'settings' ? 'page' : undefined}
               onClick={() => navigate('settings')}
@@ -239,11 +228,9 @@ export function AppShell({
                   <h1 title={clipboard ? localName : undefined}>
                     {clipboard ? localName || pages.home.title : pages[page].title}
                   </h1>
-                  {clipboard && !motionPreview && (
-                    <HomeOverview onDevices={() => navigate('devices')} />
-                  )}
+                  {grove && <HomeOverview onDevices={() => navigate('devices')} />}
                 </div>
-                {clipboard && !motionPreview && (
+                {grove && (
                   <ChoiceRail className="page-tabs" label={pages.home.title}>
                     <button
                       className="clipboard-key"
@@ -261,7 +248,7 @@ export function AppShell({
                     </button>
                   </ChoiceRail>
                 )}
-                {clipboard && !motionPreview && (
+                {grove && (
                   <Companion
                     support={support}
                     inspecting={page === 'history' || addressOpen}
@@ -273,7 +260,8 @@ export function AppShell({
                 )}
               </header>
             )}
-            <div className="page-content">
+            <div className="page-content" ref={grove ? support.bindSheet : undefined}>
+              {grove && <Stationery />}
               <AddressBook.Provider value={{ inspect: setAddressOpen, support }}>
                 <Outlet />
               </AddressBook.Provider>

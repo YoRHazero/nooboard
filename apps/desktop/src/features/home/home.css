@@ -1,13 +1,3 @@
-.app-main--home .main-inner {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-.app-main--home .page-content {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
 .home-page {
   display: flex;
   flex-direction: column;
