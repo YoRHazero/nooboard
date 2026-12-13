@@ -1,7 +1,5 @@
 import { useId, type RefObject } from 'react';
-import type { Peer } from '../../shared/types';
 import { useI18n } from '../../shared/i18n/react';
-import { shortNoobId } from '../devices/index';
 
 // The perforated edge and the inked landscape belong to the stamp alone.
 // Leave the address readable even when the action is unavailable.
@@ -45,17 +43,15 @@ function GroveStamp() {
 }
 
 export function RecipientLine({
-  peers,
-  selected,
-  available,
+  hasPeers,
+  count,
   choosing,
   picker,
   onToggle,
   onDevices,
 }: {
-  peers: readonly Peer[];
-  selected: readonly Peer[];
-  available: number;
+  hasPeers: boolean;
+  count: number;
   choosing: boolean;
   picker: RefObject<HTMLButtonElement | null>;
   onToggle(): void;
@@ -63,52 +59,16 @@ export function RecipientLine({
 }) {
   const { t } = useI18n();
   const description = useId();
-  const count = selected.length;
-  const [first, second] = selected;
-  const pair = !peers.length && !!onDevices && !choosing;
-  function address() {
-    if (!count) return t(peers.length ? 'common:noSelection' : 'common:unpaired');
-    if (count > 2) return t('common:deviceCount', { count });
-    if (count === 1) return first.deviceName;
-    // Reserve space for both names even when the first one is very long.
-    if (first.deviceName === second.deviceName)
-      return (
-        <>
-          <bdi title={first.deviceName}>{first.deviceName}</bdi>
-          <span>× {count}</span>
-        </>
-      );
-    return (
-      <>
-        <bdi title={first.deviceName}>{first.deviceName}</bdi>
-        <span>{t('home:addressSeparator')}</span>
-        <bdi title={second.deviceName}>{second.deviceName}</bdi>
-      </>
-    );
-  }
-  const unavailable = count - available;
-  const duplicate =
-    count === 1 &&
-    peers.some((p) => p.noobId !== first.noobId && p.deviceName === first.deviceName);
+  const pair = !hasPeers && !!onDevices && !choosing;
   return (
     <div className="recipient-line">
       <div id={description} className="recipient-copy" aria-live="polite" aria-atomic="true">
-        <div className="recipient-name">
-          {count > 0 && <span>{t('home:addressTo')}</span>}
-          <strong title={count === 1 ? first.deviceName : undefined}>{address()}</strong>
-        </div>
-        {count > 0 && (
-          <div className="recipient-status" data-limited={!!unavailable}>
-            {duplicate && <code>{shortNoobId(first.noobId, peers)}</code>}
-            {count === 1 ? (
-              <span>{available ? t('common:canReceive') : t('common:unavailable')}</span>
-            ) : (
-              <>
-                <span>{t('home:readyCount', { count: available })}</span>
-                {!!unavailable && <span>{t('home:unavailableCount', { count: unavailable })}</span>}
-              </>
-            )}
-          </div>
+        {count > 0 ? (
+          <>
+            {t('home:addressTo')} <strong>{t('common:deviceCount', { count })}</strong>
+          </>
+        ) : (
+          t(hasPeers ? 'common:noSelection' : 'common:unpaired')
         )}
       </div>
       <button
@@ -124,7 +84,7 @@ export function RecipientLine({
         }
         aria-describedby={description}
         aria-expanded={pair ? undefined : choosing}
-        disabled={!peers.length && !choosing && !onDevices}
+        disabled={!hasPeers && !choosing && !onDevices}
         onClick={pair ? onDevices : onToggle}
       >
         <span className="stamp-face">

@@ -128,64 +128,15 @@
 }
 .recipient-copy {
   min-width: 0;
-  display: grid;
-  gap: 4px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
   user-select: text;
 }
-.recipient-name,
-.recipient-status {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.recipient-name strong {
-  font-size: 14px;
-  font-weight: 590;
-  letter-spacing: -0.01em;
+.recipient-copy strong {
   color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.recipient-name strong:has(bdi) {
-  display: flex;
-  gap: 4px;
-}
-.recipient-name strong > bdi {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.recipient-name strong > span {
-  flex: none;
-}
-.recipient-status {
-  align-items: center;
-  gap: 6px;
-  font-size: clamp(11px, 1.16cqw, 12px);
+  font-weight: 590;
   font-variant-numeric: tabular-nums;
-}
-.recipient-status code {
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.recipient-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  background: var(--green);
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.recipient-status[data-limited='true']::before {
-  background: light-dark(#b6782b, #edbb74);
-}
-.recipient-status :is(code, span) + span::before {
-  content: '·';
-  margin-right: 6px;
 }
 .clipboard-card .clipboard-targets {
   --stamp-stock: light-dark(#dcebd9, #bddec7);

@@ -221,9 +221,8 @@ export function ClipboardPanel({
         <div className="stage-panel__actions">
           {inline ? (
             <RecipientLine
-              peers={peers}
-              selected={selected}
-              available={available}
+              hasPeers={peers.length > 0}
+              count={selected.length}
               choosing={choosing}
               picker={picker}
               onToggle={() => setChoosing((open) => !open)}
