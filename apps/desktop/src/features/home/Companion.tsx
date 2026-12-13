@@ -32,25 +32,35 @@ export function Companion({
   const paused = useSnapshot((s) => s.settings.paused);
   const visible = useSnapshot((s) => s.host.visible !== false);
   const inspecting = surface !== 'tree';
-  const { host, flight } = usePerchFlight(inspecting, near, reduce);
-  const [watching, watch] = useState(false);
+  const { host, flight, landed } = usePerchFlight(inspecting, near, reduce);
+  const [hoverPending, setHoverPending] = useState(false);
   const available = !reduce && !open && !paused && visible;
   const canHop = available && !inspecting;
-  const resting = available && surface !== 'picker' && !watching && !performing;
+  const resting = available && surface !== 'picker' && !performing;
   // Use the activity being performed, not a newer item queued behind it.
   useLayoutEffect(() => {
-    if (!canHop || performing) watch(false);
+    if (!canHop || performing || !landed()) setHoverPending(false);
     if (canHop && performing && anchor) move(true);
-  }, [canHop, performing, anchor]);
-  useEffect(() => {
-    if (!canHop || performing || !watching) return;
-    // Crossing the workspace on the way to Send shouldn't call the bird.
-    const timer = window.setTimeout(() => {
-      watch(false);
-      move(!near);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [canHop, watching, performing, near]);
+  }, [canHop, performing, anchor, landed]);
+  // A hover and the click that follows it are one request. Once committed,
+  // the flight owns the destination until both feet have landed.
+  const beckon = useCallback(() => {
+    setHoverPending(false);
+    if (canHop && !performing && !document.hidden && landed()) move(!near);
+  }, [canHop, performing, landed, near]);
+  const cancelHover = useCallback(() => setHoverPending(false), []);
+  useLayoutEffect(() => {
+    if (!hoverPending) return;
+    // A pass on the way to Send must not disturb the current idle pose.
+    const timer = window.setTimeout(beckon, 180);
+    window.addEventListener('blur', cancelHover);
+    document.addEventListener('visibilitychange', cancelHover);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('blur', cancelHover);
+      document.removeEventListener('visibilitychange', cancelHover);
+    };
+  }, [hoverPending, beckon, cancelHover]);
   useLayoutEffect(() => {
     perch.current = resting
       ? {
@@ -86,14 +96,13 @@ export function Companion({
             aria-label={t('home:beckon')}
             disabled={performing}
             onPointerMove={(event) => {
-              if (event.pointerType === 'mouse' && !event.buttons && !flight.current.hop?.velocity)
-                watch(true);
+              if (event.pointerType === 'mouse' && !event.buttons && landed())
+                setHoverPending(true);
             }}
-            onPointerLeave={() => watch(false)}
-            onClick={() => {
-              watch(false);
-              move(!near);
-            }}
+            onPointerDown={cancelHover}
+            onPointerLeave={cancelHover}
+            onPointerCancel={cancelHover}
+            onClick={beckon}
           >
             <span className="butterfly" aria-hidden="true">
               <i />

@@ -121,6 +121,11 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Hit-test the resting perch, never the drifting wings or the moving arc. */
+.roost[data-flying] .beckon,
+.butterfly {
+  pointer-events: none;
+}
 .butterfly {
   position: relative;
   width: clamp(24px, 3cqw, 34px);
@@ -211,7 +216,7 @@
   position: relative;
   border-radius: 46%;
 }
-.roost[data-crossing] :is(.perch, .beckon) {
+.roost[data-crossing] .perch {
   pointer-events: none;
 }
 .companion .mascot__canvas {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { advancePerches, flightPose, type Flight } from '../mascot';
 
 // One clock drives the live canvas, its hit target and its contact shadow.
@@ -12,17 +12,20 @@ export function usePerchFlight(inspecting: boolean, near: boolean, reduce: boole
     velocity: 0,
     hop: { phase: branch, velocity: 0 },
   });
+  const landed = useCallback(
+    () => flight.current.phase === destination && flight.current.hop?.phase === branch,
+    [destination, branch],
+  );
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     let frame = 0;
     let last = performance.now();
-    const landed = () =>
-      flight.current.phase === destination && flight.current.hop?.phase === branch;
     const apply = () => {
       const pose = flightPose(flight.current);
       // Passing over a history row must never intercept its click.
       element.toggleAttribute('data-crossing', !!flight.current.velocity);
+      element.toggleAttribute('data-flying', !landed());
       element.style.setProperty('--step', String(pose.branch));
       element.style.setProperty('--crossing', String(pose.position));
       element.style.setProperty('--lift', String(pose.lift));
@@ -42,12 +45,14 @@ export function usePerchFlight(inspecting: boolean, near: boolean, reduce: boole
       settle();
       return;
     }
+    // Include the crouch and landing, when the moss position is already at an endpoint.
+    apply();
     frame = requestAnimationFrame(tick);
     document.addEventListener('visibilitychange', settle, { once: true });
     return () => {
       document.removeEventListener('visibilitychange', settle);
       cancelAnimationFrame(frame);
     };
-  }, [inspecting, near, destination, branch, reduce]);
-  return { host, flight };
+  }, [inspecting, near, destination, branch, reduce, landed]);
+  return { host, flight, landed };
 }
