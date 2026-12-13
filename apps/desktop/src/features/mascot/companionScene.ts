@@ -19,6 +19,7 @@ export async function createCompanion(
   const release = () =>
     scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {
+        if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
         object.geometry.dispose();
         for (const material of [object.material].flat()) material.dispose();
       }
@@ -30,21 +31,24 @@ export async function createCompanion(
   const camera = new THREE.OrthographicCamera(-2.19, 3.65, 5.36, -0.12, 0.1, 20);
   camera.position.set(0, 0.54, 6);
   camera.rotation.x = -0.086;
-  const sky = new THREE.HemisphereLight(0xfff8ec, 0xc6bfb6, 1.55);
-  const key = new THREE.DirectionalLight(0xfff5e6, 2.48);
+  const sky = new THREE.HemisphereLight(0xfff8ec, 0xd5ccc3, 1.4);
+  const key = new THREE.DirectionalLight(0xfff5e6, 1.86);
   // The warm light above the shoulder and green bounce from the branch share the UI palette.
   const bounce = new THREE.PointLight(0xa9d585, 1.75, 3, 2);
   bounce.position.set(0.08, -0.64, 0.26);
-  const fill = new THREE.DirectionalLight(0xffd9c3, 0.75);
+  const wrap = new THREE.DirectionalLight(0xffedd8, 0.87);
+  wrap.position.set(-4, 0.8, 4);
+  const fill = new THREE.DirectionalLight(0xe8efff, 0.78);
   fill.position.set(2, 1, 2);
-  const rim = new THREE.DirectionalLight(0xdce5f0, 2.4);
-  key.position.set(-3, 5, 4);
+  const rim = new THREE.DirectionalLight(0xdce5f0, 1.9);
+  key.position.set(-3, 5, 5);
   rim.position.set(2, 3, -4);
-  scene.add(sky, key, rim, bounce, fill);
+  scene.add(sky, key, wrap, rim, bounce, fill);
+  const eyes = new THREE.Vector2();
   let renderer: THREE.WebGLRenderer;
   let poseRig: ReturnType<typeof bindCompanion>;
   try {
-    poseRig = bindCompanion(scene);
+    poseRig = bindCompanion(scene, eyes);
     renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
@@ -55,7 +59,7 @@ export async function createCompanion(
     throw error;
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   // The stationery starts hidden. Compile its materials before the first handoff.
   try {
     await renderer.compileAsync(scene, camera);
@@ -108,8 +112,11 @@ export async function createCompanion(
     );
     travelling = travel.weight > 0;
     const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
-    lookX += ((gaze ? targetX : 0) - lookX) * 0.16;
-    lookY += ((gaze ? targetY : 0) - lookY) * 0.16;
+    // Eyes acquire the pointer before the heavier head catches up.
+    eyes.x += ((gaze ? targetX : 0) - eyes.x) * 0.64;
+    eyes.y += ((gaze ? targetY : 0) - eyes.y) * 0.64;
+    lookX += (eyes.x - lookX) * 0.16;
+    lookY += (eyes.y - lookY) * 0.16;
     if (travelling && flight?.current.velocity) interruptAt ??= elapsed;
     const visibility =
       travel.position === 1
@@ -128,7 +135,7 @@ export async function createCompanion(
       clip === 'paused' || reduced
         ? flightPose(flight?.current ?? { phase: 0, velocity: 0 })
         : travel;
-    bounce.intensity = (1 - contact.lift) * 0.8 * (1 - contact.position);
+    bounce.intensity = (1 - contact.lift) * 0.46 * (1 - contact.position);
     const grounded = Math.max(0, 1 - height * 14 - contact.lift * 6) * (1 - contact.position);
     const weight = 6 + contact.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
     onLoadChange?.(Math.round(grounded * weight * 20) / 20, opening);
@@ -178,11 +185,12 @@ export async function createCompanion(
   }
   function theme() {
     const dark = getComputedStyle(host).colorScheme === 'dark';
-    renderer.toneMappingExposure = dark ? 0.92 : 1.15;
+    renderer.toneMappingExposure = dark ? 0.91 : 1.045;
     sky.color.setHex(dark ? 0xc1d9ff : 0xfff8ec);
-    sky.groundColor.setHex(dark ? 0x859dc2 : 0xc6bfb6);
+    sky.groundColor.setHex(dark ? 0xa2b0cf : 0xc6bfb6);
     key.color.setHex(dark ? 0xeef1ff : 0xfff5e6);
-    rim.intensity = dark ? 3.3 : 2.4;
+    wrap.color.setHex(dark ? 0xcadfff : 0xffedd8);
+    rim.intensity = dark ? 2.75 : 1.9;
     draw();
   }
   function sleep() {
@@ -233,6 +241,7 @@ export async function createCompanion(
       if (reduced === value) return;
       reduced = value;
       if (value) {
+        eyes.set(0, 0);
         lookX = lookY = 0;
         cancelAnimationFrame(raf);
         raf = 0;

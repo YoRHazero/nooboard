@@ -63,6 +63,8 @@ function deliveryPose(sending: boolean, p: number) {
   const sheet = sending ? 1 - ramp(p, 0.04, pick) : ramp(p, release, 0.93);
   return {
     height: 0,
+    tuck: 0,
+    swing: 0,
     stretch: -0.071 * dip + 0.053 * toss + 0.036 * scan - 0.061 * catchWeight - 0.026 * follow,
     wing: 0.27 * dip + 0.85 * spread + 0.095 * catchWeight,
     eyes: 1 - 0.93 * blink,
@@ -100,6 +102,8 @@ export function companionPose(clip: Clip, time: number) {
   return {
     delivery: undefined,
     height: 0.245 * arc,
+    tuck: sleeping,
+    swing: rest ? Math.sin(time * 3.1) : 0,
     stretch: 0.012 * breathing - 0.095 * crouch - 0.16 * sleeping + 0.03 * arc,
     wing: arc * 0.89 + turn * 0.11 + 0.025 * breathing,
     eyes: Math.max(0.055, 1 - blink - sleeping),

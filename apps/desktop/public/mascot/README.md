@@ -10,7 +10,15 @@ The shared transparent icon appears in the startup screen, device identity, disc
 
 ## Grove clipboard companion
 
-The clipboard and history share one transparent WebGL canvas. `companion.glb` contains the bird alone. Its editable Blender 5 source lives in [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF, apply modifiers, use Y up, and turn off animation and UV export. Keep the named Chick, Balance, Curl, Blink and Wing joint pivots and the Beak mesh. Its local +Z vertex at the tip is the grip point. The GLTF loader normalizes spaces and dots in their names.
+The clipboard and history share one transparent WebGL canvas and the Cotton model. The editable Blender 5 source is [assets/brand/companion.blend](../../assets/brand/companion.blend). Export the active scene as binary glTF with Y up, skins, shape keys, shape normals and material vertex colors. Leave Apply Modifiers off to preserve the shape keys. From `apps/desktop`, with Blender 5 on the path, run
+
+```sh
+blender --background --factory-startup --disable-autoexec assets/brand/companion.blend --python-exit-code 1 --python-expr "import bpy; bpy.ops.export_scene.gltf(filepath='public/mascot/companion.glb', export_format='GLB', export_animations=False, export_texcoords=False, export_apply=False)"
+```
+
+`Chick` is the single scene root. `Balance` holds the armature and the weighted body and wing surfaces. The feet stay attached to the root so a glance can turn `Head` without rotating the toes. Each wing has a shoulder and wrist. The loader removes dots from the joint names and converts spaces to underscores.
+
+The `Silhouette` mesh uses the `Plumage` vertex colors and three relative shapes. `Breath` expands the chest, `Cheeks` lifts the cheek feathers and `Cushion` compresses the body on landing. At full compression the crown moves down 0.159 model units. Keep this displacement in sync with the `Face` socket in `companionRig.ts`. Each eye has its own `Closed` shape. The lower bill opens independently. The farthest local +Z vertex of the upper `Beak` is the grip point.
 
 `Playback` receives snapshot events. The renderer in `companionScene.ts` applies poses from `companionPose.ts`, local pointer direction and theme lighting. The bird and props share one camera and one clock. `companionRig.ts` applies the pose before `letter.ts` converts the beak tip into world coordinates. The bird can hop between the two patches of moss and fly to the recipient picker or history panel without changing canvases. A single spring in `features/home/support.ts` drives the branch, the feet and the hanging send sign. The button's hit target stays fixed. When the bird hands off a letter, the paper lifts at the point of contact. The envelope, contact print and folder are procedural props with no clipboard data. Changing workspaces interrupts the prop without replaying a transfer. Only backend receipts confirm delivery. The application uses the icon if WebGL is unavailable and stops frame scheduling when hidden or reduced motion is enabled.
 

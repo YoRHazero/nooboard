@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { carrying, companionPose, duration, slotOpening } from './companionPose';
 import { motions } from './motions';
@@ -19,7 +19,14 @@ it('exports only the bird with all runtime pivots', async () => {
   expect(scene.children.map((node) => node.name)).toEqual(['Chick']);
   for (const name of [
     'Beak',
+    'Underbill',
+    'Face',
     'Balance',
+    'Head',
+    'Breast',
+    'WristL',
+    'WristR',
+    'Tail_fan',
     'Curl',
     'Blink',
     'Blink001',
@@ -166,3 +173,103 @@ it.each(['send', 'receive_text', 'receive_file'] as const)(
     expect(aloft.y).toBeLessThan(5.36);
   },
 );
+
+describe('Cotton deformation', () => {
+  it('exports a single weighted surface for the head and belly, with its painted down', async () => {
+    const scene = await model();
+    const body = scene.getObjectByName('Silhouette') as THREE.SkinnedMesh;
+    expect(body.isSkinnedMesh).toBe(true);
+    expect(body.geometry.hasAttribute('color')).toBe(true);
+    expect(body.morphTargetDictionary).toMatchObject({
+      Breath: expect.any(Number),
+      Cushion: expect.any(Number),
+      Cheeks: expect.any(Number),
+    });
+    const weights = body.geometry.getAttribute('skinWeight');
+    let blended = 0,
+      maxError = 0;
+    for (let i = 0; i < weights.count; i++) {
+      const sum = weights.getX(i) + weights.getY(i);
+      maxError = Math.max(maxError, Math.abs(1 - sum));
+      if (weights.getX(i) > 0.05 && weights.getY(i) > 0.05) blended++;
+    }
+    expect(maxError).toBeLessThan(1e-4);
+    expect(blended).toBeGreaterThan(0);
+    expect(scene.getObjectByName('Head')).toBeInstanceOf(THREE.Bone);
+    expect(scene.getObjectByName('Head')?.getObjectByName('Beak')).toBeDefined();
+  });
+
+  it('looks around without dragging feet, twisting the chest or scaling the body', async () => {
+    const scene = await model();
+    const gaze = new THREE.Vector2();
+    const apply = bindCompanion(scene, gaze);
+    const at = (name: string) => scene.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+    const idle = companionPose('idle', 0);
+    apply(idle, perched, 0, 0, 1);
+    const foot = at('Foot'),
+      wing = at('Wing_joint'),
+      bill = at('Bill_hinge'),
+      eye = at('Blink');
+    gaze.x = 1;
+    apply(idle, perched, 0, 0, 1);
+    expect(eye.distanceTo(at('Blink'))).toBeGreaterThan(0.01);
+    expect(at('Bill_hinge')).toEqual(bill);
+    apply(idle, perched, 1, -0.6, 1);
+    expect(at('Foot')).toEqual(foot);
+    expect(at('Wing_joint')).toEqual(wing);
+    expect(at('Bill_hinge').distanceTo(bill)).toBeGreaterThan(0.2);
+    expect(scene.getObjectByName('Balance')!.scale.toArray()).toEqual([1, 1, 1]);
+  });
+
+  it('compresses at landing, keeps the toes planted and returns to the original silhouette', async () => {
+    const scene = await model();
+    const apply = bindCompanion(scene);
+    const body = scene.getObjectByName('Silhouette') as THREE.SkinnedMesh;
+    const idle = companionPose('idle', 0);
+    const sample = (travel: ReturnType<typeof flightPose>) => {
+      apply(idle, travel, 0, 0, 1);
+      scene.updateMatrixWorld(true);
+      return {
+        skin: new THREE.Box3().setFromObject(body, true),
+        foot: new THREE.Box3().setFromObject(scene.getObjectByName('Foot')!, true),
+      };
+    };
+    const start = sample(perched);
+    const landing = sample(
+      flightPose({ phase: 0, velocity: 0, hop: { phase: 0.895, velocity: 1 } }),
+    );
+    expect(landing.skin.max.y).toBeLessThan(start.skin.max.y - 0.06);
+    expect(landing.skin.min.y).toBeGreaterThan(0);
+    expect(landing.foot.min.y).toBeCloseTo(start.foot.min.y, 4);
+    const wrist = scene.getObjectByName('WristL')!;
+    sample(flightPose({ phase: 0.35, velocity: 1 }));
+    expect(Math.abs(wrist.rotation.y)).toBeGreaterThan(0.2);
+    expect(sample(perched)).toEqual(start);
+    expect(wrist.rotation.y).toBeCloseTo(0);
+  });
+
+  it('closes both eyes and tucks the feet, then resets expression and highlights', async () => {
+    const scene = await model();
+    const apply = bindCompanion(scene);
+    const eyes = scene.children[0]
+      .getObjectsByProperty('type', 'Mesh')
+      .filter((o) => o.name.startsWith('Eye')) as THREE.Mesh[];
+    const glints = scene.children[0]
+      .getObjectsByProperty('type', 'Mesh')
+      .filter((o) => o.name.startsWith('Spark'));
+    expect(eyes).toHaveLength(2);
+    expect(glints.length).toBeGreaterThanOrEqual(2);
+    const foot = scene.getObjectByName('Foot')!;
+    const x = foot.position.x;
+    apply(companionPose('paused', duration.paused), perched, 0, 0, 1);
+    for (const eye of eyes)
+      expect(eye.morphTargetInfluences![eye.morphTargetDictionary!.Closed]).toBe(1);
+    expect(glints.every((g) => !g.visible)).toBe(true);
+    expect(Math.abs(foot.position.x)).toBeLessThan(Math.abs(x));
+    apply(companionPose('resume', duration.resume), perched, 0, 0, 1);
+    for (const eye of eyes)
+      expect(eye.morphTargetInfluences![eye.morphTargetDictionary!.Closed]).toBe(0);
+    expect(glints.every((g) => g.visible)).toBe(true);
+    expect(foot.position.x).toBeCloseTo(x);
+  });
+});
