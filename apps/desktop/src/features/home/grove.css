@@ -148,10 +148,18 @@
   width: clamp(62px, min(8vw, 12vh), 112px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: light-dark(#fffee6, #fff7d9);
+  /* The offset circle becomes transparent at night, leaving the sky visible
+     between the tips. Drop shadows follow the illuminated crescent. */
+  background: radial-gradient(
+    circle at 68% 32%,
+    light-dark(#fffee6, transparent) calc(48% - 0.5px),
+    light-dark(#fffee6, #fff7d9) calc(48% + 0.5px)
+  );
   box-shadow:
-    0 0 36px 20px light-dark(#fffad494, #f6e6b324),
-    0 0 96px 68px light-dark(#fff8c97a, #ffdf8d14);
+    0 0 36px 20px light-dark(#fffad494, transparent),
+    0 0 96px 68px light-dark(#fff8c97a, transparent);
+  filter: drop-shadow(0 0 8px light-dark(transparent, #fff0c54d))
+    drop-shadow(0 0 28px light-dark(transparent, #ffdf9a52));
 }
 
 .app-shell:has(.app-main--history, [data-choosing='true']) .sun {
