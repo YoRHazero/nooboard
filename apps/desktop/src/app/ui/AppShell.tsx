@@ -251,7 +251,7 @@ export function AppShell({
                 {grove && (
                   <Companion
                     support={support}
-                    inspecting={page === 'history' || addressOpen}
+                    surface={addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'}
                     onSettings={() => navigate('settings')}
                   />
                 )}

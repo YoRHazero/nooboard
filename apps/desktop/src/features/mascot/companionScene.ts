@@ -2,6 +2,7 @@ import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { carrying, companionPose, duration, slotOpening } from './companionPose';
+import { createIdleBehavior, applyIdle, type IdlePerch } from './idleBehavior';
 import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
 import type { Clip } from './motions';
@@ -12,6 +13,7 @@ export async function createCompanion(
   signal: AbortSignal,
   flight?: { readonly current: Flight },
   onLoadChange?: (force: number, opening: number) => void,
+  perch?: { readonly current: IdlePerch | null },
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
   if (!response.ok) throw new Error('Companion unavailable');
@@ -96,7 +98,8 @@ export async function createCompanion(
   let travelling = false;
   let interruptAt: number | undefined;
   let glancePitch = 0;
-  function draw() {
+  const idle = createIdleBehavior();
+  function draw(dt = 0) {
     const pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
     // A manual send may preempt the copy nod halfway down.
     if (!reduced && glancePitch && elapsed < 0.15) {
@@ -112,9 +115,15 @@ export async function createCompanion(
     );
     travelling = travel.weight > 0;
     const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
+    const frame = idle.advance(dt, gaze && !asleep ? perch?.current : null);
+    const attention = frame ? applyIdle(pose, frame) : 0;
+    if (host.dataset.idle !== frame?.action) {
+      if (frame) host.dataset.idle = frame.action;
+      else delete host.dataset.idle;
+    }
     // Eyes acquire the pointer before the heavier head catches up.
-    eyes.x += ((gaze ? targetX : 0) - eyes.x) * 0.64;
-    eyes.y += ((gaze ? targetY : 0) - eyes.y) * 0.64;
+    eyes.x += ((gaze ? targetX * (1 - attention) : 0) - eyes.x) * 0.64;
+    eyes.y += ((gaze ? targetY * (1 - attention) : 0) - eyes.y) * 0.64;
     lookX += (eyes.x - lookX) * 0.16;
     lookY += (eyes.y - lookY) * 0.16;
     if (travelling && flight?.current.velocity) interruptAt ??= elapsed;
@@ -155,20 +164,21 @@ export async function createCompanion(
   }
   function tick(now: number) {
     raf = 0;
-    const delta = now - last;
+    const delta = Math.max(0, now - last);
     if (
       travelling ||
       flight?.current.velocity ||
       flight?.current.hop?.velocity ||
-      delta >= (serial === null && clip !== 'paused' ? 50 : 1000 / 65)
+      delta >= (!idle.active && serial === null && clip !== 'paused' ? 50 : 1000 / 65)
     ) {
+      const dt = Math.min(0.08, delta / 1000);
       // A copy or send can arrive mid-hop. Finish the short hop before
       // presenting the prop, without delaying the transport or its result.
       if (!(serial !== null && flight?.current.hop?.velocity && !flight.current.velocity)) {
-        elapsed += Math.min(0.08, delta / 1000);
+        elapsed += dt;
       }
       last = now;
-      draw();
+      draw(dt);
       if (serial !== null && elapsed >= duration[clip]) {
         const id = serial;
         serial = null;
@@ -195,6 +205,8 @@ export async function createCompanion(
   }
   function sleep() {
     asleep = true;
+    idle.reset();
+    delete host.dataset.idle;
     cancelAnimationFrame(raf);
     raf = 0;
     resetGaze();
@@ -241,6 +253,7 @@ export async function createCompanion(
       if (reduced === value) return;
       reduced = value;
       if (value) {
+        idle.reset();
         eyes.set(0, 0);
         lookX = lookY = 0;
         cancelAnimationFrame(raf);

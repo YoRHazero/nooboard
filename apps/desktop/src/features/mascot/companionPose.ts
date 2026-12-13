@@ -21,8 +21,8 @@ function ease(value: number) {
   return t * t * (3 - 2 * t);
 }
 
-const ramp = (t: number, a: number, b: number) => ease((t - a) / (b - a));
-const beat = (t: number, start: number, peak: number, end: number) =>
+export const ramp = (t: number, a: number, b: number) => ease((t - a) / (b - a));
+export const beat = (t: number, start: number, peak: number, end: number) =>
   ramp(t, start, peak) * (1 - ramp(t, peak, end));
 
 export interface LetterPose {
@@ -113,3 +113,12 @@ export function companionPose(clip: Clip, time: number) {
     curl: 0.26 * arc - 0.21 * crouch + 0.04 * breathing,
   };
 }
+
+/** Signed values select a single wing. Positive is the bird's right in model space. */
+export type CottonPose = ReturnType<typeof companionPose> & {
+  headTurn?: number;
+  headDip?: number;
+  preen?: number;
+  fan?: number;
+  bill?: number;
+};

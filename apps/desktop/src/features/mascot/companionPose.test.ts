@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { carrying, companionPose, duration, slotOpening } from './companionPose';
 import { motions } from './motions';
 import * as THREE from 'three';
+import { applyIdle } from './idleBehavior';
 import { bindCompanion } from './companionRig';
 import { flightPose } from './perchFlight';
 import { beakTip } from './letter';
@@ -247,6 +248,37 @@ describe('Cotton deformation', () => {
     expect(sample(perched)).toEqual(start);
     expect(wrist.rotation.y).toBeCloseTo(0);
   });
+
+  it.each([-1, 1])(
+    'preens the raised wing twice on side %i without losing its footing',
+    async (side) => {
+      const scene = await model();
+      const apply = bindCompanion(scene);
+      const beak = scene.getObjectByName('Beak') as THREE.Mesh;
+      const wing = scene.getObjectByName(side === 1 ? 'Mantle001' : 'Mantle') as THREE.SkinnedMesh;
+      const feet = ['Foot', 'Foot001'].map((name) => scene.getObjectByName(name)!);
+      const standing = feet.map((foot) => foot.position.clone());
+      const gap = (t: number) => {
+        const pose = companionPose('idle', 3.6 * t);
+        applyIdle(pose, { action: 'preen', t, side, weight: 1 });
+        apply(pose, perched, 0, 0, 1);
+        scene.updateMatrixWorld(true);
+        expect(feet.map((foot) => foot.position)).toEqual(standing);
+        const tip = beak.localToWorld(beakTip(beak));
+        const vertex = new THREE.Vector3();
+        let distance = Infinity;
+        for (let i = 0; i < wing.geometry.getAttribute('position').count; i++) {
+          wing.getVertexPosition(i, vertex).applyMatrix4(wing.matrixWorld);
+          distance = Math.min(distance, tip.distanceTo(vertex));
+        }
+        return distance;
+      };
+      expect(gap(0.33)).toBeLessThan(0.03);
+      expect(gap(0.425)).toBeGreaterThan(0.09);
+      expect(gap(0.56)).toBeLessThan(0.03);
+      expect(gap(1)).toBeGreaterThan(0.6);
+    },
+  );
 
   it('closes both eyes and tucks the feet, then resets expression and highlights', async () => {
     const scene = await model();

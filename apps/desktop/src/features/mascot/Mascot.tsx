@@ -5,6 +5,7 @@ import { getBackendSnapshot, subscribeBackendSnapshot } from '../../shared/backe
 import { useI18n } from '../../shared/i18n/react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Playback, type PlaybackState } from './playback';
+import type { IdlePerch } from './idleBehavior';
 import type { Flight } from './perchFlight';
 import type { BirdScene } from './scene';
 import type { TargetLayout } from './targets';
@@ -21,6 +22,7 @@ export function Mascot({
   onLayout,
   companion = false,
   flight,
+  perch,
   onLoadChange,
   onPlayback,
   motionPreview = false,
@@ -28,6 +30,7 @@ export function Mascot({
 }: {
   companion?: boolean;
   flight?: RefObject<Flight>;
+  perch?: RefObject<IdlePerch | null>;
   onLoadChange?: (force: number, opening: number) => void;
   onLayout: (targets: TargetLayout) => void;
   onPlayback: (state: PlaybackState) => void;
@@ -60,7 +63,7 @@ export function Mascot({
     const finish = (serial: number) => control.finish(serial);
     const load = companion
       ? import('./companionScene').then((m) =>
-          m.createCompanion(host.current!, finish, abort.signal, flight, onLoadChange),
+          m.createCompanion(host.current!, finish, abort.signal, flight, onLoadChange, perch),
         )
       : import('./scene').then((module) =>
           module.createScene(
@@ -164,7 +167,7 @@ export function Mascot({
       scene.current = null;
       controller.current = null;
     };
-  }, [companion, flight, onLoadChange, onLayout, onPlayback, motionPreview]);
+  }, [companion, flight, perch, onLoadChange, onLayout, onPlayback, motionPreview]);
   useEffect(() => {
     if (
       interaction &&

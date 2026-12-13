@@ -128,6 +128,12 @@
   transform-style: preserve-3d;
   rotate: calc(30deg - var(--step, 0) * 60deg);
   animation: hover-flight 3.6s ease-in-out infinite alternate;
+  transition: translate 0.36s ease-out;
+}
+/* The butterfly edges closer before the hop. Leave the button in place. */
+.roost:has([data-idle='watch']) .butterfly {
+  translate: calc(1.45cqw - 2.9cqw * var(--step, 0)) -1.1cqw;
+  transition-duration: 0.68s;
 }
 .butterfly::before {
   content: '';

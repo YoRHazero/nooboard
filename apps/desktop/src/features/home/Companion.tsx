@@ -5,7 +5,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { X } from 'lucide-react';
 import { IconButton } from '../../shared/ui/controls';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
-import { Mascot, type Gesture } from '../mascot';
+import { Mascot, type Gesture, type IdlePerch } from '../mascot';
 import { useMailbox } from '../mailbox';
 import { useWorkspaceMotion } from '../settings';
 import { usePerchFlight } from './usePerchFlight';
@@ -13,15 +13,16 @@ import { LocalPanel } from './LocalPanel';
 
 const ignoreLayout = () => {};
 export function Companion({
-  inspecting,
+  surface,
   support,
   onSettings,
 }: {
-  inspecting: boolean;
+  surface: 'book' | 'picker' | 'tree';
   support: Support;
   onSettings(): void;
 }) {
   const { t } = useI18n();
+  const perch = useRef<IdlePerch | null>(null);
   const { onPlayback, performing, anchor } = useMailbox();
   const [interaction, gesture] = useState<{ id: number; motion: Gesture }>();
   const [open, setOpen] = useState(false);
@@ -30,32 +31,36 @@ export function Companion({
   const [near, move] = useState(false);
   const paused = useSnapshot((s) => s.settings.paused);
   const visible = useSnapshot((s) => s.host.visible !== false);
+  const inspecting = surface !== 'tree';
   const { host, flight } = usePerchFlight(inspecting, near, reduce);
   const [watching, watch] = useState(false);
-  const canHop = !reduce && !inspecting && !open && !paused && visible;
+  const available = !reduce && !open && !paused && visible;
+  const canHop = available && !inspecting;
+  const resting = available && surface !== 'picker' && !watching && !performing;
   // Use the activity being performed, not a newer item queued behind it.
   useLayoutEffect(() => {
     if (!canHop || performing) watch(false);
     if (canHop && performing && anchor) move(true);
   }, [canHop, performing, anchor]);
   useEffect(() => {
-    if (!canHop || performing) return;
+    if (!canHop || performing || !watching) return;
     // Crossing the workspace on the way to Send shouldn't call the bird.
-    if (watching) {
-      const timer = window.setTimeout(() => {
-        watch(false);
-        move(!near);
-      }, 180);
-      return () => window.clearTimeout(timer);
-    }
-    const timer = window.setInterval(
-      () => {
-        if (!document.hidden && !host.current?.matches(':hover,:focus-within')) move(!near);
-      },
-      near ? 7200 : 17500,
-    );
-    return () => window.clearInterval(timer);
-  }, [canHop, watching, performing, host, near]);
+    const timer = window.setTimeout(() => {
+      watch(false);
+      move(!near);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [canHop, watching, performing, near]);
+  useLayoutEffect(() => {
+    perch.current = resting
+      ? {
+          place: inspecting ? 'book' : near ? 'tip' : 'branch',
+          hop() {
+            if (canHop && !host.current?.matches(':hover,:focus-within')) move(!near);
+          },
+        }
+      : null;
+  }, [host, resting, inspecting, near, canHop]);
   useLayoutEffect(() => {
     support.bindFoot(host.current);
     return () => support.bindFoot(null);
@@ -112,6 +117,7 @@ export function Companion({
               <Mascot
                 companion
                 flight={flight}
+                perch={perch}
                 onLoadChange={support.load}
                 onLayout={ignoreLayout}
                 onPlayback={onPlayback}
