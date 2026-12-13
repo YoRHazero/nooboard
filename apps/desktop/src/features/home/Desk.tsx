@@ -4,6 +4,8 @@ import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useI18n } from '../../shared/i18n/react';
 import { ActivityList, useMailbox } from '../mailbox';
 import { recentTransfers } from '../transfers';
+import { Receipt } from './Receipt';
+import { latestTransfer } from './status';
 import { ClipboardPanel } from './ClipboardPanel';
 
 export function Desk({
@@ -16,13 +18,14 @@ export function Desk({
   const { t } = useI18n();
   const { batch, inbox } = useMailbox();
   const activities = useSnapshot((s) => s.activities);
+  const latest = useSnapshot((s) => latestTransfer(s) ?? null);
   const [expanded, setExpanded] = useState(false);
   const recent = recentTransfers(activities);
   const retained = batch.filter((item) => !activities.some((row) => row.id === item.id));
   const rows = expanded ? [...activities, ...retained] : recent.slice(0, 3);
   return (
     <div className="desk">
-      <ClipboardPanel inline onDevices={onDevices} onTransfers={onTransfers} />
+      <ClipboardPanel inline onDevices={onDevices} />
       <div className="journal">
         <header>
           <h2>{expanded ? t('home:allActivity') : t('home:recent')}</h2>
@@ -46,7 +49,17 @@ export function Desk({
             </button>
           </div>
         </header>
-        <ActivityList activities={rows} grouped={false} journal onTransfers={onTransfers} />
+        <ActivityList
+          activities={rows}
+          grouped={false}
+          journal
+          onTransfers={onTransfers}
+          receipt={
+            latest
+              ? { id: latest.id, node: <Receipt latest={latest} onTransfers={onTransfers} /> }
+              : undefined
+          }
+        />
       </div>
     </div>
   );

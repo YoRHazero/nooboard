@@ -11,7 +11,6 @@ import { DeviceIcon, canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
 import { TargetPicker } from '../transfers/index';
-import { Receipt } from './Receipt';
 import { SendPad } from './SendPad';
 
 function PickerSurface({ children, reduced }: { children: ReactNode; reduced: boolean }) {
@@ -44,11 +43,9 @@ function PickerSurface({ children, reduced }: { children: ReactNode; reduced: bo
 export function ClipboardPanel({
   inline = false,
   onDevices,
-  onTransfers,
 }: {
   inline?: boolean;
   onDevices?: () => void;
-  onTransfers?: (key?: string) => void;
 }) {
   const sendCurrentMutation = useSendCurrentMutation();
 
@@ -173,7 +170,6 @@ export function ClipboardPanel({
         </div>
       </div>
       <div className="clipboard-footer">
-        {inline && !choosing && onTransfers && <Receipt onTransfers={onTransfers} />}
         <div className="stage-panel__actions">
           {!peers.length && onDevices ? (
             <Button onClick={onDevices}>
@@ -237,9 +233,9 @@ export function ClipboardPanel({
               {!inline && <ChevronDown size={13} />}
             </button>
           )}
-          <Button
-            variant="primary"
-            className={support ? 'send-key' : ''}
+          <button
+            type="button"
+            className={support ? 'send-key' : 'button button--primary'}
             onLostPointerCapture={() => support?.press(false)}
             onPointerDown={(e) => {
               if (e.isPrimary && e.button === 0) support?.press(true);
@@ -272,7 +268,7 @@ export function ClipboardPanel({
                   : t('home:sendText')}
               <Send size={17} />
             </span>
-          </Button>
+          </button>
         </div>
         {sendNotice && (
           <p className="field-note" role="status">

@@ -1,15 +1,14 @@
 import { useLayoutEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 
-import { lensPosition, paintLens } from './lens';
+import { lensPosition } from './lens';
+import { NavLens } from './NavLens';
 
-const active = ':scope > button:is([aria-pressed="true"],[aria-current="page"])';
+const active = 'button:is([aria-pressed="true"],[aria-current="page"])';
 
 function place(row: HTMLDivElement, button: HTMLButtonElement | null) {
   const mark = row.firstElementChild as HTMLElement;
   mark.hidden = !button;
   if (!button) return;
-  const lens = mark.querySelector('canvas');
-  if (lens) paintLens(lens, button.offsetWidth, button.offsetHeight);
   mark.style.width = button.offsetWidth + 'px';
   mark.style.height = button.offsetHeight + 'px';
   mark.style.transform = `translate(${button.offsetLeft}px,${button.offsetTop}px)`;
@@ -20,10 +19,12 @@ function place(row: HTMLDivElement, button: HTMLButtonElement | null) {
 export function ChoiceRail({
   children,
   label,
+  glass = false,
   className = 'segmented',
 }: {
   children: ReactNode;
   label?: string;
+  glass?: boolean;
   className?: string;
 }) {
   const rail = useRef<HTMLDivElement>(null);
@@ -76,13 +77,10 @@ export function ChoiceRail({
     const button = document
       .elementFromPoint(e.clientX, e.clientY)
       ?.closest<HTMLButtonElement>('button:enabled');
-    const candidate = button?.parentElement === row ? button : null;
+    const candidate = button && row.contains(button) ? button : null;
     preview(row, candidate);
     if (!candidate) return;
-    row.style.setProperty(
-      '--shine',
-      ((e.clientX - row.getBoundingClientRect().left) / row.clientWidth) * 100 + '%',
-    );
+
     const lens = row.firstElementChild as HTMLElement;
     const position = lensPosition(
       candidate.offsetLeft,
@@ -116,7 +114,16 @@ export function ChoiceRail({
       role={label ? 'group' : undefined}
       aria-label={label}
       onPointerDown={start}
-      onPointerMove={move}
+      onPointerMove={(e) => {
+        if (glass) {
+          const bounds = e.currentTarget.getBoundingClientRect();
+          e.currentTarget.style.setProperty(
+            '--shine',
+            ((e.clientX - bounds.left) / bounds.width) * 100 + '%',
+          );
+        }
+        move(e);
+      }}
       onPointerUp={end}
       onLostPointerCapture={end}
       onPointerCancel={end}
@@ -136,10 +143,8 @@ export function ChoiceRail({
         }
       }}
     >
-      <span className="choice-mark" aria-hidden="true">
-        <canvas />
-      </span>
-      {children}
+      <span className="choice-mark" aria-hidden="true" />
+      {glass ? <NavLens>{children}</NavLens> : children}
     </div>
   );
 }

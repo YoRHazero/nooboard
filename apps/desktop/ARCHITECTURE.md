@@ -121,7 +121,7 @@ IPC 保留 `connect / disconnect / request` 三个入口。Terminal 在现有带
 
 首页与文字历史共用 `companion.glb` 和同一个 WebGL 画布。`Playback` 编排收发动作，`companionScene.ts` 根据角色姿态计算发送键承受的压力。键面和角色脚下的位移来自 `features/home/support.ts` 的同一条弹簧曲线。传输状态以实际回执为准，动画不改变业务状态。
 
-导航与筛选共用 `ChoiceRail`。`shared/ui/lens.ts` 在尺寸变化时计算边缘光照，只采样控件自身的光场。标签、图标及正文保留在原生 DOM 中。
+导航与筛选共用 `ChoiceRail`。仅顶部导航启用 `NavLens`。`shared/ui/lens.ts` 按尺寸生成折射位移图，`NavLens` 在滑动时将位移图对齐选中区域。SVG 滤镜的输入限定为导航本身的文字、图标和计数。标签仍可直接操作。开启减少动态效果后省略折射。
 
 `?mascot=business-19` 打开动画检查，兼容旧 `?mascot=motion-16` 入口；手动播放与姿态滑块不发送业务事件。图标、Blender 导出、动作约束与测试范围见 [资源文档](public/mascot/README.md)。
 

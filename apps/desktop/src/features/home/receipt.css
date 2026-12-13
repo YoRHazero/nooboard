@@ -1,52 +1,39 @@
 .recent-receipt {
-  position: absolute;
-  top: var(--rim);
-  right: var(--rim);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  z-index: 2;
+  justify-content: end;
+  color: var(--muted);
+  background: none;
   border: 0;
-  background: transparent;
-  padding: 0;
-  transition: transform 0.28s var(--release);
+  padding: 8px 0;
+  font: inherit;
+  font-size: 12px;
 }
 .recent-receipt:hover {
-  transform: translateY(-2px) scale(1.05);
-}
-.recent-receipt:active {
-  transform: scale(0.94);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .transfer-signal {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-weight: 600;
-  font-size: 11px;
+  gap: 5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  padding: 7px 10px;
-  border-radius: 18px;
-  background: var(--glaze);
-  color: var(--accent-strong);
-  box-shadow: var(--soft-edge);
 }
-.recent-receipt .transfer-signal {
-  animation: surface-in 0.36s var(--release);
+.journal .transfer-signal svg {
+  display: none;
+}
+.content-transfer .transfer-signal {
+  color: var(--muted);
 }
 .transfer-signal:is([data-state='rejected'], [data-state='unconfirmed']) {
   color: var(--danger);
 }
-.main-inner:has([data-carrying]) .recent-receipt[data-in-hand='true'] .transfer-signal {
-  animation: none;
-  opacity: 0;
+.recent-receipt .transfer-signal {
+  animation: ink-in 0.2s ease;
 }
-@media (max-width: 880px), (max-height: 660px) {
-  .recent-receipt {
-    top: 12px;
-    right: 16px;
-  }
-  .transfer-signal {
-    padding: 6px 8px;
-  }
+.main-inner:has([data-carrying]) .recent-receipt[data-in-hand='true'] .transfer-signal {
+  opacity: 0.5;
+  animation: none;
 }

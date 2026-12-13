@@ -1,5 +1,4 @@
-/** Optical edge of a rounded lens. Only the light field of the control is
- * sampled. Text and icons remain sharp DOM content. */
+/** Sample the rounded bevel in lens-local CSS pixels. */
 export function lensNormal(x: number, y: number, w: number, h: number) {
   const radius = Math.min(w, h) / 2;
   const dx = x - Math.min(w - radius, Math.max(radius, x));
@@ -9,43 +8,41 @@ export function lensNormal(x: number, y: number, w: number, h: number) {
   if (edge < 0 || edge >= radius * 0.48) return null;
   // A short elliptical bevel with a flat, readable centre.
   const sin = 1 - edge / (radius * 0.48);
-  const cos = Math.sqrt(1 - sin * sin);
   const refracted = Math.asin(sin / 1.46);
   const offset = Math.tan(Math.asin(sin) - refracted) * (radius * 0.44 + edge);
-  return { x: dx / distance, y: dy / distance, depth: sin, offset, cos };
+  return { x: dx / distance, y: dy / distance, depth: sin, offset };
 }
 
-export function paintLens(canvas: HTMLCanvasElement, width: number, height: number) {
+// R and G displace the underlying pixels along x and y. Mid-grey is neutral.
+// Taper the last pixel so dragging past a glyph never severs its outline.
+export const displacementScale = 12;
+export function displacement(x: number, y: number, w: number, h: number) {
+  const n = lensNormal(x, y, w, h);
+  if (!n) return [128, 128];
+  const taper = Math.min(1, (1 - n.depth) * 6);
+  const strength = (Math.min(5, n.offset * 0.55) * taper * 255) / displacementScale;
+  return [Math.round(128 - strength * n.x), Math.round(128 - strength * n.y)];
+}
+
+export function lensMap(w: number, h: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w * 2;
+  canvas.height = h * 2;
   const ctx = canvas.getContext('2d');
-  if (!ctx || !width || !height) return;
-  const pixels = Math.min(devicePixelRatio, 2);
-  const w = Math.round(width * pixels),
-    h = Math.round(height * pixels);
-  if (canvas.width === w && canvas.height === h) return;
-  canvas.width = w;
-  canvas.height = h;
-  const field = ctx.createImageData(w, h);
-  // Bake the normal-dependent rim only on size changes. The moving light
-  // and colour under it are composited separately by the WebView.
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const n = lensNormal(x + 0.5, y + 0.5, w, h);
-      if (!n) continue;
-      const facing = -(n.x * 0.48 + n.y * 0.88);
-      const glint = Math.pow(Math.max(0, 2 * n.depth * n.cos * facing), 6);
-      const returnLight = Math.pow(Math.max(0, -facing), 4) * n.depth ** 3;
-      const sample = (y + 0.5 - n.y * n.offset) / h;
-      const band = Math.max(0, 1 - Math.abs(sample - 0.28) * 3);
-      const light = Math.min(1, glint + 0.66 * returnLight + 0.44 * band);
-      const i = (y * w + x) * 4;
-      field.data[i] = 97 + 158 * light;
-      field.data[i + 1] = 127 + 128 * light;
-      field.data[i + 2] = 224 + 31 * light;
-      field.data[i + 3] = 255 * Math.min(0.92, n.depth ** 2 * (0.17 + light * 0.55) + glint * 0.32);
+  if (!ctx) return null;
+  const map = ctx.createImageData(canvas.width, canvas.height);
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const [r, g] = displacement((x + 0.5) / 2, (y + 0.5) / 2, w, h);
+      const i = 4 * (y * canvas.width + x);
+      map.data[i] = r;
+      map.data[i + 1] = g;
+      map.data[i + 3] = 255;
     }
-  ctx.putImageData(field, 0, 0);
+  }
+  ctx.putImageData(map, 0, 0);
+  return canvas.toDataURL();
 }
-
 /** Stretch as the pointer leaves a detent and settle over the next choice. */
 export function lensPosition(x: number, width: number, centre: number, track: number) {
   const travel = Math.max(0, Math.min(track - width, centre - width / 2));

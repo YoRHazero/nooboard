@@ -1,6 +1,6 @@
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useI18n } from '../../shared/i18n/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Clipboard } from 'lucide-react';
 import type { Activity } from '../../shared/types';
 import { activityKey, batchSummary } from '../transfers/index';
@@ -14,11 +14,13 @@ export function ActivityList({
   activities,
   grouped,
   journal = false,
+  receipt,
   onTransfers,
 }: {
   activities: readonly Activity[];
   grouped: boolean;
   journal?: boolean;
+  receipt?: { id: string; node: ReactNode };
   onTransfers: (key?: string) => void;
 }) {
   const { t } = useI18n();
@@ -114,7 +116,12 @@ export function ActivityList({
                   </span>
                 )}
                 <span className={`mailbox-activity__state is-${activity.state}`}>{label}</span>
-                {journal && <time>{clockTime(activity.at)}</time>}
+                {journal &&
+                  (canNavigate && receipt?.id === activity.id ? (
+                    receipt.node
+                  ) : (
+                    <time>{clockTime(activity.at)}</time>
+                  ))}
               </motion.li>
             );
           })}

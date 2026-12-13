@@ -36,13 +36,19 @@
   padding: 3px;
   background: none;
 }
+.page-title .home-status.is-online {
+  color: var(--muted);
+}
+.page-title .home-status.is-online i {
+  box-shadow: none;
+  background: #37906a;
+}
 .home-overview .home-status:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .page-title .home-overview__detail {
-  color: var(--ink);
-  opacity: 0.82;
+  color: var(--muted);
 }
 .page-title .home-overview__detail:before {
   content: '';
@@ -132,18 +138,17 @@
   box-shadow:
     inset 0 2px 3px #00132891,
     0 1px 1px #ffffff78;
-  background: var(--key-face);
+  background: var(--key-top);
   opacity: var(--slot, 0);
   transform: scaleY(var(--slot, 0));
 }
 
 .perch-menu {
   z-index: 150;
-  background: color-mix(in srgb, var(--raised) 83%, transparent);
   width: min(318px, calc(100vw - 24px));
   padding: 15px 20px 18px;
   color: var(--ink);
-  border-radius: 24px;
+  border-radius: 17px;
   transform-origin: var(--radix-popover-content-transform-origin);
 }
 .perch-menu .menu-point {

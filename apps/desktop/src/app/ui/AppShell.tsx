@@ -12,7 +12,6 @@ import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useI18n } from '../../shared/i18n/react';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { ChoiceRail } from '../../shared/ui/ChoiceRail';
-import { useSurfaceLighting } from '../../shared/ui/useSurfaceLighting';
 import { MotionConfig } from 'motion/react';
 import {
   Clipboard,
@@ -72,7 +71,6 @@ export function AppShell({
         .length,
   );
   const viewTransition = useWorkspaceMotion();
-  useSurfaceLighting(viewTransition);
   const [support] = useState(createSupport);
   const [addressOpen, setAddressOpen] = useState(false);
   useEffect(() => support.motion(viewTransition), [support, viewTransition]);
@@ -166,7 +164,7 @@ export function AppShell({
             <UpdateNotice />
           </div>
           <nav aria-label={t('common:navigation')}>
-            <ChoiceRail className="workspace-choices">
+            <ChoiceRail className="workspace-choices" glass>
               {(['home', 'transfers', 'terminal'] as const).map((key) => {
                 const Icon = pages[key].icon;
                 return (
@@ -197,6 +195,7 @@ export function AppShell({
           </nav>
           <div className="utilities">
             <button
+              type="button"
               className="peers-key"
               aria-current={page === 'devices' ? 'page' : undefined}
               title={pages.devices.title}
@@ -205,8 +204,7 @@ export function AppShell({
             >
               <Monitor size={17} />
               <span>{pages.devices.title}</span>
-              <i className={online && !settings.paused ? 'connected' : ''} />
-              {online}
+              {!clipboard && <span className="device-count">{online}</span>}
             </button>
             <IconButton
               disabled={!!connectionError}
@@ -251,7 +249,6 @@ export function AppShell({
                       aria-pressed={page === 'home'}
                       onClick={() => navigate('home')}
                     >
-                      <Clipboard size={15} />
                       {t('home:currentClipboard')}
                     </button>
                     <button
@@ -259,7 +256,6 @@ export function AppShell({
                       aria-pressed={page === 'history'}
                       onClick={() => navigate('history')}
                     >
-                      <History size={15} />
                       {pages.history.title}
                     </button>
                   </ChoiceRail>

@@ -19,10 +19,6 @@
   padding: var(--rim);
   row-gap: clamp(12px, 2.8vh, 28px);
   min-width: 0;
-  background:
-    radial-gradient(ellipse 24% 60% at 94% 14%, var(--support-rim), transparent 93%),
-    radial-gradient(ellipse 30% 76% at 85% 65%, var(--support-mid), transparent 100%),
-    linear-gradient(116deg, var(--paper) 0% 48%, var(--support-light) 88%);
 }
 .writing-area {
   display: flex;
@@ -42,12 +38,7 @@
   color: var(--muted);
 }
 .clipboard-card .stage-panel__meta > svg {
-  color: var(--accent);
-  background: var(--accent-soft);
-  width: 33px;
-  height: 33px;
-  padding: 7px;
-  border-radius: 12px;
+  color: var(--faint);
 }
 .clipboard-card .stage-panel__meta button {
   margin-left: auto;
@@ -94,7 +85,7 @@
 .clipboard-card .clipboard-sheet {
   padding: 0 4px;
   margin: 0;
-  font-size: clamp(17px, 1.84vw, 22px);
+  font-size: clamp(16px, 1.68vw, 19px);
   outline-offset: -1px;
 }
 .clipboard-card .is-long .clipboard-sheet {
@@ -138,7 +129,7 @@
   height: 100%;
   align-items: center;
   gap: clamp(12px, 1.6vw, 22px);
-  border-radius: 22px;
+  border-radius: 10px;
   text-align: left;
   padding: 0 0 0 4px;
   color: var(--ink);
@@ -170,31 +161,27 @@
 .selected-peers {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 .target-chip {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 11px;
-  border-radius: 19px;
-  padding: 9px 16px 9px 11px;
-  background: color-mix(in srgb, var(--raised) 74%, transparent);
-  box-shadow: var(--soft-edge);
-  transition:
-    transform 0.27s var(--release),
-    box-shadow 0.2s;
+  gap: 9px;
+  padding: 5px 0;
+}
+.target-chip + .target-chip {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
 }
 .peer-symbol {
   position: relative;
   display: grid;
   place-items: center;
-  color: var(--accent);
-  width: 33px;
-  height: 33px;
-  border-radius: 50%;
-  background: var(--accent-soft);
+  color: var(--muted);
+  width: 22px;
+  height: 25px;
   flex-shrink: 0;
 }
 .peer-symbol i {
@@ -208,7 +195,7 @@
   background: var(--faint);
 }
 .peer-symbol i.can-send {
-  background: #11b78c;
+  background: var(--green);
 }
 .target-name,
 .journal-peer {
@@ -234,38 +221,37 @@
   font-size: 12px;
   font-weight: 600;
 }
-.clipboard-targets:hover:not(:disabled) .target-chip {
-  transform: translateY(-3px);
-  box-shadow: var(--lifted-edge);
+.clipboard-targets:hover:not(:disabled) .address-heading,
+.clipboard-targets:hover:not(:disabled) .peer-symbol {
+  color: var(--ink);
 }
-.clipboard-targets:hover .target-chip:nth-child(2) {
-  transition-delay: 0.04s;
+.clipboard-targets:hover:not(:disabled) .address-heading svg {
+  transform: translateY(2px);
 }
-.clipboard-targets:active:not(:disabled) .target-chip {
-  transform: scale(0.96);
-}
-.clipboard-card .send-key {
+.send-key {
   grid-column: 2;
   grid-row: 2;
   width: 100%;
   height: 100%;
-  padding: 0;
+  display: grid;
+  place-items: center;
   position: relative;
-  background: none;
-  color: white;
-  border: none;
-  border-radius: 50px;
-  font-size: 16px;
-  font-weight: 620;
-  letter-spacing: 0.02em;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  border: 0;
   box-shadow: none;
+  background: none;
+  outline: none;
+  color: var(--on-key);
+  font-size: 15px;
+  font-weight: 580;
+  border-radius: 999px;
   isolation: isolate;
-  overflow: visible;
 }
 .send-label {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 10px;
 }
 .send-pad {
@@ -276,36 +262,45 @@
   height: 100%;
   z-index: -1;
   overflow: visible;
-  filter: drop-shadow(0 4px 2px #3941b032) drop-shadow(0 12px 11px #3440b742);
-  transition: filter 0.22s;
+  pointer-events: none;
 }
 .send-pad + .send-label {
-  margin-top: 2px;
   transform: translateY(calc(var(--key-height) * var(--depth, 0.083) * 0.44));
-  text-shadow: 0 1px 3px #23256473;
 }
-.clipboard-card .button.send-key:hover:not(:disabled) {
-  background: transparent;
-  box-shadow: none;
+.pad-feedback {
+  opacity: 0;
+  transition: opacity 0.16s ease;
 }
-.send-key:has(.send-pad):hover:not(:disabled) .send-pad {
-  filter: brightness(1.06) drop-shadow(0 6px 5px #494fbc3d) drop-shadow(0 14px 14px #392ab74d);
+.send-key:enabled:hover .pad-feedback {
+  opacity: 0.095;
 }
-.send-key:has(.send-pad):active:not(:disabled) .send-pad {
-  filter: brightness(0.97) drop-shadow(0 3px 2px #4241ac4a);
+.send-key:enabled:active .pad-feedback {
+  opacity: 0.15;
 }
 .pad-shade {
-  opacity: calc(var(--depth, 0.08) * 7);
+  opacity: calc(var(--depth, 0.08) * 6);
 }
-.send-key[disabled] {
+.send-key:focus-visible {
+  outline: none;
+}
+@media (forced-colors: active) {
+  .send-key:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+.send-key:disabled {
+  opacity: 0.46;
+}
+.send-key:focus-visible .pad-focus {
+  stroke-width: 6;
+  stroke: var(--muted);
+}
+.send-key:focus-visible .pad-feedback {
+  stroke-width: 2;
+  stroke: var(--paper);
   opacity: 1;
-  --key-face: #98a4bd;
-  --key-base: #8591ac;
-  --key-top: #b9c1d2;
-  --key-edge: #7b88a0;
-}
-.send-key[disabled] .send-pad {
-  filter: drop-shadow(0 4px 3px #38428d1a);
+  fill: transparent;
 }
 .clipboard-card .field-note {
   margin: 0;
@@ -331,7 +326,7 @@
 .main-inner[data-choosing='true'] .writing-area {
   padding-right: calc(var(--rim) + 20px);
 }
-.main-inner[data-choosing='true'] .clipboard-card :is(.send-key, .recent-receipt, .field-note) {
+.main-inner[data-choosing='true'] .clipboard-card :is(.send-key, .field-note) {
   visibility: hidden;
   transition: visibility 0s 0.21s;
   pointer-events: none;
@@ -362,13 +357,7 @@
   transition: background-color 0.18s;
 }
 .target-picker label:hover {
-  background:
-    radial-gradient(
-      ellipse 220px 90px at var(--touch-x, 50%) var(--touch-y, 50%),
-      var(--ink-wash),
-      transparent
-    ),
-    var(--ink-wash);
+  background: var(--hover);
 }
 .target-picker input {
   appearance: none;
@@ -422,7 +411,7 @@
 .clip-preview .unmask {
   border-radius: 28px;
   padding: 13px 21px;
-  background: var(--glaze);
+  background: var(--paper);
   color: var(--accent);
   box-shadow: var(--soft-edge);
   font-size: 13px;
@@ -430,7 +419,6 @@
 .clipboard-card .clip-preview:has(.unmask) {
   border-radius: 22px;
   background: var(--ink-wash);
-  box-shadow: var(--inner);
 }
 @media (forced-colors: active) {
   .target-picker input {
@@ -441,7 +429,7 @@
   }
 }
 .journal {
-  margin: clamp(25px, 4.6vh, 48px) 8px 0;
+  margin: clamp(26px, 4.8vh, 48px) 8px 0;
   --prop-rule: var(--line);
 }
 .journal > header {
@@ -452,8 +440,8 @@
   margin-bottom: 8px;
 }
 .journal h2 {
-  font-size: 16px;
-  font-weight: 590;
+  font-size: 15px;
+  font-weight: 570;
 }
 .journal .button-row {
   gap: 20px;
@@ -468,21 +456,14 @@
   gap: 10px;
 }
 .journal .mailbox-activity__type {
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  align-items: center;
   justify-content: center;
-  box-shadow: var(--soft-edge);
-  background: var(--glaze);
-  transition:
-    transform 0.3s var(--release),
-    background-color 0.2s;
+  align-items: center;
+  color: var(--muted);
 }
-.journal .mailbox-activity:has(button:hover, button:focus-visible) .mailbox-activity__type {
-  transform: scale(1.14);
-  background: var(--raised);
+.journal .mailbox-activity__type.is-received {
+  color: var(--green);
 }
+
 .journal .mailbox-activity__summary,
 .journal-peer {
   font-size: 13px;
@@ -496,16 +477,15 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.journal .mailbox-activity__state {
+.journal .mailbox-activity .mailbox-activity__state {
   justify-self: start;
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 16px;
+  font-size: 12px;
+  background: none;
+  padding: 0;
   white-space: normal;
 }
 .journal .mailbox-activity__state:is(.is-partial, .is-cancelled) {
-  background: var(--hover);
-  color: var(--ink);
+  color: var(--muted);
 }
 .journal .mailbox-activity__summary {
   padding: 8px 0;
@@ -548,7 +528,7 @@
 
 @media (max-width: 970px) {
   .target-chip {
-    padding: 9px;
+    padding: 5px 0;
     gap: 7px;
   }
   .selected-peers {
@@ -570,9 +550,7 @@
     height: 26px;
   }
   .address-heading {
-    flex-direction: column;
-    align-items: start;
-    gap: 2px;
+    gap: 3px;
   }
   .target-tray .button {
     font-size: 12px;

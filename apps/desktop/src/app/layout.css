@@ -1,21 +1,19 @@
 .app-shell {
-  --bar-height: 80px;
+  --bar-height: 76px;
   --heading-height: clamp(98px, 14.7vh, 136px);
   --panel-height: clamp(292px, 46vh, 464px);
-  --dock-width: clamp(225px, 27vw, 305px);
+  --dock-width: clamp(218px, 24vw, 268px);
   --rim: clamp(18px, 2.8vw, 36px);
-  --key-height: clamp(56px, 8.5vh, 76px);
+  --key-height: clamp(50px, 7.6vh, 65px);
   --bird-size: min(calc(var(--panel-height) * 0.65), 24vw, 270px);
   --horizon: calc(var(--bar-height) + var(--heading-height));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   min-height: 500px;
-  background: var(--ambient), var(--surface);
-}
-.app-shell[data-space='terminal'] {
   background: var(--surface);
 }
+
 .topbar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -43,14 +41,14 @@
   justify-content: center;
 }
 .topbar .brand {
-  font-size: 22px;
-  font-weight: 740;
+  font-size: 21px;
+  font-weight: 660;
   letter-spacing: -1.15px;
   padding: 0;
   gap: 10px;
 }
 .brand-mark {
-  --size: 32px;
+  --size: 27px;
   position: relative;
   display: flex;
   gap: 4px;
@@ -59,11 +57,8 @@
   width: var(--size);
   height: calc(0.86 * var(--size));
   border-radius: 58% 58% 46% 46% / 68% 68% 40% 40%;
-  background: linear-gradient(160deg, #a8c2ff, #6574eb 58%, #4b52d1);
-  box-shadow:
-    inset 2px 2px 4px #ffffff82,
-    inset -1px -2px 3px #383bb266,
-    0 4px 7px #3549aa35;
+  background: var(--ink);
+  color: var(--paper);
   transition: transform 0.38s var(--release);
 }
 .brand-mark::before {
@@ -72,16 +67,16 @@
   width: 10px;
   height: 8px;
   top: -4px;
-  left: 13px;
+  left: 11px;
   border-radius: 100% 0;
-  background: #7285ed;
+  background: var(--ink);
   rotate: 9deg;
   z-index: -1;
 }
 .brand-mark i {
   width: 4px;
   height: 6px;
-  background: white;
+  background: var(--paper);
   border-radius: 50%;
   transition: scale 0.18s var(--release);
 }
@@ -91,7 +86,7 @@
   top: 60%;
   width: 5px;
   height: 3px;
-  background: #ffda90;
+  background: var(--paper);
   border-radius: 50%;
 }
 .brand {
@@ -112,8 +107,8 @@
   height: 38px;
   min-width: 38px;
   padding: 0 10px;
-  color: var(--ink);
-  border-radius: 22px;
+  color: var(--muted);
+  border-radius: 10px;
   transition:
     background-color 0.2s,
     transform 0.3s var(--release),
@@ -122,22 +117,14 @@
 .utilities button[aria-current],
 .utilities button:hover,
 .utilities .resume-button {
-  background: var(--glaze);
-  box-shadow: var(--soft-edge);
+  background: var(--ink-wash);
   color: var(--accent);
 }
 .peers-key {
   font-variant-numeric: tabular-nums;
 }
-.peers-key i {
-  height: 7px;
-  width: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-.peers-key .connected {
-  background: #20b486;
-  box-shadow: 0 0 0 3px #3bbf9f19;
+.device-count {
+  color: var(--muted);
 }
 .app-main {
   min-width: 0;
@@ -163,8 +150,8 @@
   min-width: 0;
 }
 .page-title h1 {
-  font-size: clamp(26px, 3vw, 34px);
-  font-weight: 690;
+  font-size: clamp(24px, 2.5vw, 30px);
+  font-weight: 610;
   line-height: 1.18;
   letter-spacing: -0.04em;
   max-width: 100%;
@@ -181,9 +168,27 @@
 .page-header .page-tabs {
   margin-left: auto;
   flex-shrink: 0;
+  padding: 0;
+  gap: 15px;
+  background: none;
 }
+.page-tabs .choice-mark {
+  background: none;
+  box-shadow: none;
+}
+.page-tabs .choice-mark::after {
+  position: absolute;
+  content: '';
+  height: 2px;
+  border-radius: 1px;
+  bottom: 1px;
+  left: 5px;
+  right: 5px;
+  background: var(--ink);
+}
+
 .page-header .page-tabs button {
-  padding: 10px 15px;
+  padding: 10px 5px;
   font-size: 13px;
 }
 .app-main:is(.app-main--settings, .app-main--devices, .app-main--transfers) .page-content {
@@ -212,9 +217,6 @@
     font-size: 12px;
     gap: 4px;
   }
-  .page-header .page-tabs button:first-of-type svg {
-    display: none;
-  }
 }
 @media (max-width: 818px) {
   .brand > span:last-child {
@@ -223,9 +225,7 @@
   .topbar .utilities {
     gap: 2px;
   }
-  .page-header .page-tabs svg {
-    display: none;
-  }
+
   .page-header .page-tabs button {
     padding-inline: 8px;
   }

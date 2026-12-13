@@ -553,13 +553,12 @@
 .device-row__icon {
   color: var(--accent);
   background: var(--accent-soft);
-  border-radius: 16px;
-  box-shadow: var(--soft-edge);
+  border-radius: 11px;
   transition: transform 0.24s var(--release);
 }
 .device-row__identity:hover .device-row__icon,
 .device-row:has(.device-row__more:hover) .device-row__icon {
-  transform: translateY(-2px) scale(1.045);
+  background: var(--hover);
 }
 .device-row {
   transition: background 0.16s;
