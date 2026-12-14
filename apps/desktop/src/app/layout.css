@@ -18,7 +18,6 @@
   align-items: center;
   padding-inline: clamp(18px, 3.5vw, 52px);
   height: var(--bar-height);
-  view-transition-name: tools;
 }
 .identity,
 .utilities,
@@ -202,7 +201,6 @@
   font-size: 13px;
 }
 .app-main:is(.app-main--settings, .app-main--devices, .app-main--transfers) .page-content {
-  view-transition-name: sheet;
   background: var(--paper);
   border-radius: var(--panel-radius);
   box-shadow: var(--body-shadow);
@@ -254,14 +252,14 @@
     animation-duration: 0.31s;
     animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  :root:not([data-reduced-motion='true'])::view-transition-old(root) {
-    animation-duration: 0.13s;
-  }
-  :root:not([data-reduced-motion='true'])::view-transition-new(root) {
-    animation-duration: 0.21s;
+  /* Keep the toolbar, paper and live scene in the same snapshot. Separate
+     layers can disappear in WebKit while the Grove entrance is playing. */
+  :root:not([data-reduced-motion='true'])::view-transition-group(root) {
+    animation-duration: 0.18s;
+    animation-timing-function: ease-out;
   }
 }
-@supports not (view-transition-name: sheet) {
+@supports not (view-transition-name: root) {
   .app-main:not(.app-main--clipboard) .page-content > * {
     animation: workspace-in 0.24s ease-out;
   }

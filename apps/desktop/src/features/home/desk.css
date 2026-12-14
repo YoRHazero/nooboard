@@ -1,7 +1,3 @@
-.clipboard-card,
-.history-detail {
-  view-transition-name: sheet;
-}
 .clipboard-card {
   position: relative;
   isolation: isolate;

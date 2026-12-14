@@ -266,11 +266,13 @@
     filter 0.62s var(--unfold);
 }
 
-/* On repeat visits the perch and the letter settle together. */
+/* Fade the shared page once. Switching between history and the clipboard
+   replaces its contents without blanking the open book. */
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion='true'])
-    .app-main--clipboard
-    :is(.writing-area, .recipient-line, .companion) {
+  :root:not([data-reduced-motion='true']) .app-main--clipboard .page-content {
+    animation: grove-page 0.44s var(--unfold);
+  }
+  :root:not([data-reduced-motion='true']) .app-main--clipboard .companion {
     animation: grove-settle 0.46s var(--unfold);
   }
   :root:not([data-reduced-motion='true']) .app-main--clipboard :is(.bough, .send-sign) {
@@ -289,9 +291,13 @@
     translate: 6cqw 1.5cqw;
   }
 }
-@keyframes grove-paper {
+@keyframes grove-page {
   from {
     opacity: 0;
+  }
+}
+@keyframes grove-paper {
+  from {
     translate: -8px 10px;
     scale: 0.975 0.94;
     rotate: -1deg;
