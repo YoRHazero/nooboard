@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { carrying, companionPose, duration, slotOpening } from './companionPose';
+import { carrying, companionPose, duration, sillPose, slotOpening } from './companionPose';
 import { motions } from './motions';
 import * as THREE from 'three';
 import { applyIdle } from './idleBehavior';
@@ -287,6 +287,33 @@ describe('Cotton deformation', () => {
     expect(at('Wing_joint')).toEqual(wing);
     expect(at('Bill_hinge').distanceTo(bill)).toBeGreaterThan(0.2);
     expect(scene.getObjectByName('Balance')!.scale.toArray()).toEqual([1, 1, 1]);
+  });
+
+  it('breathes and blinks on the sill without shifting either foot or carrying a parcel', async () => {
+    const scene = await model();
+    const apply = bindCompanion(scene);
+    const body = scene.getObjectByName('Silhouette') as THREE.SkinnedMesh;
+    const feet = () =>
+      ['Foot', 'Foot001'].map((name) =>
+        scene.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()),
+      );
+    apply(sillPose(0), perched, 0, 0, 1);
+    const planted = feet();
+    const breath: number[] = [];
+    let blinks = 0;
+    let closed = false;
+    for (let frame = 0; frame <= 22 * 20; frame++) {
+      const pose = sillPose(frame / 20);
+      apply(pose, perched, 0, 0, 1);
+      breath.push(body.morphTargetInfluences![body.morphTargetDictionary!.Breath]);
+      if (!closed && pose.eyes < 0.1) blinks++;
+      closed = pose.eyes < 0.1;
+      expect(feet()).toEqual(planted);
+      expect(scene.getObjectByName('Letter')!.visible).toBe(false);
+    }
+    expect(Math.max(...breath) - Math.min(...breath)).toBeGreaterThan(0.1);
+    expect(blinks).toBeGreaterThan(1);
+    expect(closed).toBe(false);
   });
 
   it('compresses at landing, keeps the toes planted and returns to the original silhouette', async () => {

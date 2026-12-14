@@ -1,7 +1,7 @@
 import type { ContentKind } from '../../shared/contracts.generated';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { carrying, companionPose, duration, slotOpening } from './companionPose';
+import { carrying, companionPose, duration, sillPose, slotOpening } from './companionPose';
 import { createIdleBehavior, applyIdle, type IdlePerch } from './idleBehavior';
 import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
@@ -90,12 +90,14 @@ export async function createCompanion(
   let reduced = false,
     asleep = false,
     disposed = false;
+  let sill = false;
+  let sillTime = 0;
   let targetX = 0,
     targetY = 0,
     lookX = 0,
     lookY = 0;
   function pointer(event: PointerEvent) {
-    if (asleep || reduced || event.pointerType === 'touch') return;
+    if (asleep || reduced || sill || event.pointerType === 'touch') return;
     const rect = host.getBoundingClientRect();
     targetX = Math.tanh((event.clientX - rect.left - rect.width / 2) / 200);
     targetY = Math.tanh((event.clientY - rect.top - rect.height / 2) / 220);
@@ -103,6 +105,12 @@ export async function createCompanion(
   const resetGaze = () => {
     targetX = targetY = 0;
   };
+  function resetAttention() {
+    idle.reset();
+    resetGaze();
+    eyes.set(0, 0);
+    lookX = lookY = 0;
+  }
   let contentKind: ContentKind | undefined;
   let travelling = false;
   let interruptAt: number | undefined;
@@ -117,9 +125,13 @@ export async function createCompanion(
   }
   function draw(dt = 0) {
     if (asleep || disposed) return;
-    let pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
+    const interactive = !sill && !reduced;
+    if (sill) sillTime += dt;
+    let pose = sill
+      ? sillPose(reduced ? 0 : sillTime)
+      : companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
     // A manual send may preempt the copy nod halfway down.
-    if (!reduced && glancePitch && elapsed < 0.15) {
+    if (interactive && glancePitch && elapsed < 0.15) {
       pose.pitch = THREE.MathUtils.lerp(
         glancePitch,
         pose.pitch,
@@ -128,10 +140,10 @@ export async function createCompanion(
     }
     // Keep the sleeping pose when pause arrives mid-flight. The support still unloads.
     const travel = flightPose(
-      !reduced && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
+      interactive && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
     );
     travelling = travel.weight > 0;
-    const resting = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
+    const resting = interactive && !travelling && (clip === 'idle' || clip === 'offline');
     let entrance: Arrival | undefined;
     if (arrival !== null) {
       if (!reduced) entrance = arrival(pose, performance.now(), !resting || !entry?.welcome());
@@ -160,7 +172,7 @@ export async function createCompanion(
     // The book has no branch to jump from. If we leave mid-catch, fade
     // with the flight and never replay the catch when returning.
     const incoming = !!pose.delivery?.incoming;
-    const show = reduced ? 0 : visibility;
+    const show = interactive ? visibility : 0;
     if (incoming && !show) pose = companionPose('idle', 0);
     const wide = incoming && show > 0 && !flight?.current.hop?.velocity;
     if (wide !== expanded) fitCanvas(wide);
@@ -326,13 +338,18 @@ export async function createCompanion(
     sleep,
     wake,
     theme,
+    setSill(value: boolean) {
+      if (sill === value) return;
+      sill = value;
+      endArrival();
+      resetAttention();
+      draw();
+    },
     setReduced(value: boolean) {
       if (reduced === value) return;
       reduced = value;
       if (value) {
-        idle.reset();
-        eyes.set(0, 0);
-        lookX = lookY = 0;
+        resetAttention();
         cancelAnimationFrame(raf);
         raf = 0;
       }

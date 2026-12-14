@@ -149,9 +149,8 @@ export function Mascot({
           const reduced =
             usePreferenceStore.getState().appearance.reducedMotion || preference.matches;
           setReduced(reduced);
-          // Keep the same canvas and light rig, but draw a single resting pose
-          // on the sill. Resizes and theme changes can still repaint it.
-          stage.setReduced(reduced || atWindow.current);
+          if ('setSill' in stage) stage.setSill(atWindow.current);
+          stage.setReduced(reduced);
           visibility();
         };
         syncStage.current = update;

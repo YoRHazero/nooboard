@@ -157,6 +157,30 @@ function sendPose(p: number) {
   };
 }
 
+// The sill has its own rhythm. The chest rises first, then the wings and
+// forelock follow. Only the longer blink lets the head sink into the down.
+export function sillPose(time: number): CottonPose {
+  const phase = time * 1.65 + 0.18 * Math.sin(time * 0.73);
+  const breath = Math.sin(phase);
+  const t = time % 22;
+  const drowsy = beat(t, 9.3, 9.85, 10.65);
+  const blink = beat(t, 3.15, 3.29, 3.52) + beat(t, 16.8, 16.96, 17.21);
+  const slowBlink = ramp(t, 9.42, 9.69) * (1 - ramp(t, 9.96, 10.37));
+  return {
+    height: 0,
+    swing: 0,
+    tuck: 0,
+    stretch: 0.015 * breath - 0.032 * drowsy,
+    wing: 0.018 * Math.sin(phase - 0.4),
+    eyes: 1 - 0.97 * (blink + slowBlink),
+    tilt: -0.025 * drowsy,
+    pitch: 0.024 - 0.012 * breath,
+    headDip: 0.095 * drowsy,
+    yaw: 0.36,
+    curl: 0.03 * Math.sin(phase - 0.7) - 0.075 * drowsy,
+  };
+}
+
 // Angles are relative to the relaxed pose. A planted foot only leaves the surface during flight.
 export function companionPose(clip: Clip, time: number): CottonPose {
   const p = clamp(time / duration[clip]);
