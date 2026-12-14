@@ -11,9 +11,7 @@ function Home() {
       motionPreview={motionPreview}
       onDevices={() => void navigate({ viewTransition, to: '/devices' })}
       onSettings={() => void navigate({ viewTransition, to: '/settings' })}
-      onTransfers={(focus) =>
-        void navigate({ viewTransition, to: '/transfers', search: { focus } })
-      }
+      onTransfers={(focus) => void navigate({ to: '/transfers', search: { focus } })}
     />
   );
 }

@@ -52,13 +52,13 @@ export function Mascot({
   const visible = useRef(active);
   const atWindow = useRef(sill);
   const firstVisit = useRef(welcome);
-  const syncVisibility = useRef<() => void>(null);
+  const syncStage = useRef<() => void>(null);
   useLayoutEffect(() => {
     visible.current = active;
     if (atWindow.current !== sill && active) controller.current?.suspend();
     atWindow.current = sill;
     if (!active || !welcome) firstVisit.current = false;
-    syncVisibility.current?.();
+    syncStage.current?.();
   }, [active, welcome, sill]);
   const [performing, setPerforming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -137,31 +137,27 @@ export function Mascot({
           const state = getBackendSnapshot();
           if (!motionPreview)
             control.setMode(
-              state.settings.paused
-                ? 'paused'
-                : !state.peers.some((peer) => peer.online)
-                  ? 'offline'
-                  : 'idle',
-              !hidden(),
+              atWindow.current
+                ? 'idle'
+                : state.settings.paused
+                  ? 'paused'
+                  : !state.peers.some((peer) => peer.online)
+                    ? 'offline'
+                    : 'idle',
+              !atWindow.current && !hidden(),
             );
           const reduced =
             usePreferenceStore.getState().appearance.reducedMotion || preference.matches;
           setReduced(reduced);
-          stage.setReduced(reduced);
+          // Keep the same canvas and light rig, but draw a single resting pose
+          // on the sill. Resizes and theme changes can still repaint it.
+          stage.setReduced(reduced || atWindow.current);
           visibility();
         };
-        syncVisibility.current = visibility;
+        syncStage.current = update;
         subscriptions.push(
           onBackendEvent((event) => {
-            if (motionPreview || hidden()) return;
-            if (!atWindow.current) control.event(event);
-            else if (
-              (event.type === 'received' || event.type === 'sent') &&
-              event.contentTask &&
-              event.contentNode === 'started'
-            ) {
-              control.gesture(event.type === 'received' ? 'hop' : 'curious');
-            }
+            if (!motionPreview && !atWindow.current && !hidden()) control.event(event);
           }),
           subscribeBackendSnapshot(update),
           usePreferenceStore.subscribe(update),
@@ -196,7 +192,7 @@ export function Mascot({
     );
     controller.current = control;
     return () => {
-      syncVisibility.current = null;
+      syncStage.current = null;
       abort.abort();
       fallback.disconnect();
       subscriptions.forEach((unsubscribe) => unsubscribe());
@@ -209,6 +205,7 @@ export function Mascot({
   useEffect(() => {
     if (
       interaction &&
+      !atWindow.current &&
       visible.current &&
       scene.current &&
       !motionPreview &&

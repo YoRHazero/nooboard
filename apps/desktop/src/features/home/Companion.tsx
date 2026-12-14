@@ -37,8 +37,8 @@ export function Companion({
   const inspecting = surface === 'picker' || surface === 'book';
   const { host, flight, landed } = usePerchFlight(inspecting, near, reduce || !visible || sill);
   const [hoverPending, setHoverPending] = useState(false);
-  const available = !reduce && !open && !paused && visible;
-  const canHop = available && !inspecting && !sill;
+  const available = !sill && !reduce && !open && !paused && visible;
+  const canHop = available && !inspecting;
   const resting = available && surface !== 'picker' && !performing;
   // Use the activity being performed, not a newer item queued behind it.
   useLayoutEffect(() => {
@@ -68,21 +68,21 @@ export function Companion({
     if (!active) return;
     perch.current = resting
       ? {
-          place: inspecting ? 'book' : near && !sill ? 'tip' : 'branch',
+          place: inspecting ? 'book' : near ? 'tip' : 'branch',
           hop() {
             if (canHop && !host.current?.matches(':hover,:focus-within')) move(!near);
           },
         }
       : null;
-  }, [host, active, resting, inspecting, near, canHop, move, sill]);
+  }, [host, active, resting, inspecting, near, canHop, move]);
   useLayoutEffect(() => {
-    if (!active) {
+    if (!active || sill) {
       setOpen(false);
       return;
     }
     support.bindFoot(host.current);
     return () => support.bindFoot(null);
-  }, [support, host, active]);
+  }, [support, host, active, sill]);
   const react = useCallback(
     (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion })),
     [],
@@ -90,14 +90,14 @@ export function Companion({
   const addresses = useSnapshot((s) => s.manualTargets.join(','));
   const previous = useRef(addresses);
   useEffect(() => {
-    if (addresses !== previous.current && !reduce && visible) react('curious');
+    if (addresses !== previous.current && !sill && !reduce && visible) react('curious');
     previous.current = addresses;
-  }, [addresses, react, reduce, visible]);
+  }, [addresses, react, reduce, visible, sill]);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div ref={host} className="roost" hidden={!active}>
         <div className="bough" aria-hidden="true" />
-        {available && !sill && (
+        {available && (
           <button
             type="button"
             className="beckon"
@@ -122,17 +122,19 @@ export function Companion({
             </span>
           </button>
         )}
-        <div className="companion">
+        <div className="companion" inert={sill}>
           <Popover.Trigger asChild>
             <button
               className="perch"
-              aria-label={t('home:companion')}
-              title={local.deviceName + ' · ' + t('home:syncControls')}
+              disabled={sill}
+              aria-label={sill ? undefined : t('home:companion')}
+              title={sill ? undefined : local.deviceName + ' · ' + t('home:syncControls')}
               onClick={() => {
                 react('hop');
               }}
               onPointerEnter={() => {
                 if (
+                  !sill &&
                   !host.current?.hasAttribute('data-arriving') &&
                   !flight.current.velocity &&
                   !flight.current.hop?.velocity

@@ -103,14 +103,19 @@ export function AppShell({
     clearError();
   }, [pathname, clearError]);
   const clipboard = isClipboard(page);
+  const room = page === 'transfers';
+  const liveScene = clipboard || room;
   useLayoutEffect(() => {
-    // A quick reversal can leave the outgoing snapshot over the live bird.
-    if (clipboard) document.activeViewTransition?.skipTransition();
-  }, [clipboard]);
+    // A quick reversal can leave the outgoing snapshot over the live navigation.
+    if (liveScene) document.activeViewTransition?.skipTransition();
+  }, [liveScene]);
   const navigate = (next: Page) => {
-    // Grove animates the live scene on entry. WebKit can replay an earlier
-    // frame when a route snapshot hands back to the moving branch and canvas.
-    void routeNavigate({ to: paths[next], viewTransition: viewTransition && !isClipboard(next) });
+    // The live control and scene move together. A WebKit snapshot can freeze
+    // the selected segment until its slide has already finished.
+    void routeNavigate({
+      to: paths[next],
+      viewTransition: viewTransition && !isClipboard(next) && next !== 'transfers',
+    });
     main.current?.scrollTo({ top: 0 });
     clearError();
   };
@@ -145,8 +150,7 @@ export function AppShell({
   const active = clipboard ? 'home' : page;
   const inspectingMotion = motionPreview && page === 'home';
   const grove = clipboard && !inspectingMotion;
-  const room = page === 'transfers';
-  const showBird = grove || room;
+  const showBird = liveScene && !inspectingMotion;
   // Load only on the first visit. The WebGL context then lives with the shell.
   const [visitedGrove, setVisitedGrove] = useState(showBird);
   useEffect(() => {

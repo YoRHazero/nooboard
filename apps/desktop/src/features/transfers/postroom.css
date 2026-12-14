@@ -59,7 +59,7 @@
 }
 .app-shell[data-space='transfers'] .topbar {
   position: relative;
-  z-index: 4;
+  z-index: 5;
 }
 .app-shell[data-space='transfers'] .utilities {
   padding: 1px 6px;
@@ -118,19 +118,9 @@
   height: 100%;
   position: relative;
   padding-block: clamp(19px, 4vh, 50px) clamp(29px, 7vh, 86px);
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: minmax(0, 1fr);
   column-gap: clamp(16px, 3vw, 54px);
-  transition:
-    grid-template-columns var(--room-time),
-    column-gap var(--room-time);
-}
-.app-main--transfers .main-inner:has([data-ledger='open']) {
-  grid-template-columns: minmax(0, 31fr) minmax(0, 69fr);
-}
-.app-main--transfers .main-inner:has([data-ledger='wide']) {
-  grid-template-columns: minmax(0, 0fr) minmax(0, 100fr);
-  column-gap: 0;
 }
 .app-main--transfers .page-content,
 .transfers-page {
@@ -146,14 +136,6 @@
   justify-self: center;
   align-self: center;
   translate: 0 -18%;
-  transition:
-    opacity 0.22s,
-    translate var(--room-time);
-}
-.app-main--transfers .main-inner:has([data-ledger='wide']) .page-header {
-  opacity: 0;
-  pointer-events: none;
-  visibility: hidden;
 }
 .round-window,
 .window-frame {
@@ -228,10 +210,10 @@
   bottom: 17.45%;
   width: 42%;
   transform: translateX(-50%);
-  transition: rotate 0.35s var(--release);
 }
-.app-main--transfers .main-inner:has([data-drag='true']) .companion {
-  rotate: 6deg;
+.app-main--transfers .perch:disabled {
+  pointer-events: none;
+  opacity: 1;
 }
 .receive-folder {
   grid-area: 1/1;
@@ -336,14 +318,14 @@
   min-height: 0;
   align-self: center;
   justify-self: center;
-  width: 96%;
-  height: min(98%, 600px);
-  padding: clamp(19px, 3.25vw, 46px);
+  width: 98%;
+  height: min(100%, 760px);
+  padding: clamp(16px, 2.6vw, 33px);
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: clamp(10px, 2vh, 20px);
+  gap: 12px;
   background: var(--paper);
   border-radius: 9px 19px 17px 10px;
   box-shadow:
@@ -351,10 +333,6 @@
     0 2px 0 var(--trim),
     0 5px 0 var(--paper),
     0 6px 0 var(--wood);
-  transition:
-    width var(--room-time),
-    height var(--room-time),
-    padding var(--room-time);
 }
 .ledger-cover {
   position: absolute;
@@ -588,7 +566,7 @@ button.post-action {
   translate: 0 2px;
 }
 .tray-clear,
-.ledger-expand,
+.ledger-tuck,
 .entry-actions button {
   display: grid;
   place-items: center;
@@ -597,22 +575,10 @@ button.post-action {
   padding: 0;
   border-radius: 50%;
 }
-.transfers-page :is(.tray-clear, .change-folder, .ledger-expand, .entry-actions button):hover {
+.transfers-page :is(.tray-clear, .change-folder, .ledger-tuck, .entry-actions button):hover {
   background: var(--ink-wash);
 }
-[data-ledger='wide'] .receive-folder {
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-
-[data-ledger]:not([data-ledger='empty']) .post-ledger {
-  height: min(100%, 880px);
-  width: 98%;
-  padding: clamp(16px, 2.6vw, 33px);
-  gap: 12px;
-}
-[data-ledger]:not([data-ledger='empty']) .parcel-tray {
+[data-ledger='open'] .parcel-tray {
   flex: 0 0 auto;
   flex-direction: row;
   justify-content: space-between;
@@ -620,23 +586,23 @@ button.post-action {
   padding: 7px 14px 10px 5px;
   gap: 8px;
 }
-[data-ledger]:not([data-ledger='empty']) .kraft-parcel {
+[data-ledger='open'] .kraft-parcel {
   height: 56px;
   width: 78px;
   flex: none;
 }
-[data-ledger]:not([data-ledger='empty']) .parcel-copy {
+[data-ledger='open'] .parcel-copy {
   flex: 1;
   text-align: left;
 }
-[data-ledger]:not([data-ledger='empty']) .parcel-copy strong {
+[data-ledger='open'] .parcel-copy strong {
   font-size: 15px;
 }
-[data-ledger]:not([data-ledger='empty']) .parcel-copy small {
+[data-ledger='open'] .parcel-copy small {
   font-size: 11px;
   margin-top: 2px;
 }
-[data-ledger]:not([data-ledger='empty']) .parcel-actions .post-action {
+[data-ledger='open'] .parcel-actions .post-action {
   min-height: 37px;
   padding: 0 15px;
   font-size: 13px;
@@ -875,11 +841,25 @@ button.post-action {
   }
 }
 @media (max-width: 900px) {
-  .app-main--transfers .main-inner {
-    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  [data-ledger='open'] .kraft-parcel {
+    width: 54px;
   }
-  .app-main--transfers .main-inner:has([data-ledger='open']) {
-    grid-template-columns: minmax(0, 26fr) minmax(0, 74fr);
+  [data-ledger='open'] .parcel-actions .post-action {
+    padding-inline: 11px;
+    gap: 6px;
+  }
+  [data-ledger='open'] .parcel-copy button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 4px;
+    text-align: left;
+  }
+  [data-ledger='open'] .parcel-copy button span {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  [data-ledger='open'] .parcel-copy button strong {
+    font-size: 13px;
   }
   .receive-folder {
     width: 94%;
@@ -916,9 +896,6 @@ button.post-action {
   .entry-open {
     gap: 8px;
   }
-  [data-ledger='open'] .open-folder svg {
-    display: none;
-  }
 }
 @media (max-height: 660px) {
   .app-main--transfers .main-inner {
@@ -936,11 +913,9 @@ button.post-action {
   }
   .post-ledger {
     padding-block: 16px;
-  }
-  [data-ledger]:not([data-ledger='empty']) .post-ledger {
     gap: 7px;
   }
-  [data-ledger]:not([data-ledger='empty']) .kraft-parcel {
+  [data-ledger='open'] .kraft-parcel {
     height: 43px;
   }
   .content-transfer {
@@ -957,12 +932,6 @@ button.post-action {
   }
 }
 
-.app-main--transfers:has([data-ledger='wide'])::after {
-  opacity: 0;
-}
-.app-main--transfers::after {
-  transition: opacity 0.2s;
-}
 .app-main--transfers .page-header::after {
   content: '';
   pointer-events: none;
@@ -984,9 +953,6 @@ button.post-action {
 }
 [data-packed='true'] .parcel-copy button:hover strong {
   color: var(--accent);
-}
-[data-ledger='wide'] .receive-folder {
-  overflow: hidden;
 }
 .app-main--transfers .post-ledger {
   z-index: 2;
@@ -1071,10 +1037,6 @@ button.post-action {
   }
 }
 
-.ledger-controls {
-  display: flex;
-  gap: 3px;
-}
 .post-ledger .ledger-bookmark {
   display: flex;
   align-items: center;

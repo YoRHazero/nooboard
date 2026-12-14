@@ -71,6 +71,8 @@
 }
 .workspace-choices.choice-rail {
   padding: 0;
+  /* Keep WebKit's navigation layer when the scene beneath it is replaced. */
+  transform: translateZ(0);
   background: var(--glass);
   border-radius: 50px;
   box-shadow: inset 0 0 0 1px var(--glass-rim);
@@ -85,15 +87,16 @@
   transform: translateZ(0);
 }
 .topbar .workspace-choices .nav-item {
+  position: relative;
+  font-weight: 540;
   padding: 9px 18px;
   border-radius: 40px;
   font-size: 13px;
   gap: 8px;
 }
-.topbar .workspace-choices .nav-item[aria-current='page'] {
-  font-weight: 570;
-}
 .workspace-choices .choice-mark {
+  will-change: transform;
+  transition-timing-function: cubic-bezier(0.32, 0.12, 0.22, 1);
   border-radius: 60px;
   background: var(--lens);
   box-shadow:
@@ -108,9 +111,6 @@
   border-radius: inherit;
   background: radial-gradient(ellipse 45% 68% at var(--shine, 30%) -12%, var(--glint), transparent);
   opacity: 0.5;
-}
-.workspace-choices:has(button:active) .choice-mark {
-  scale: 1.012 0.98;
 }
 .workspace-choices:has([data-candidate]) .choice-mark {
   scale: 1 1.08;

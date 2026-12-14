@@ -75,8 +75,6 @@
   "emptyFlow": "No transfers in this direction yet",
   "review": "Review selected files",
   "devicesResult": "{{done}} of {{total}} delivered",
-  "expandLog": "Expand ledger",
-  "shrinkLog": "Show window sill",
   "someFailed": "Some incomplete",
   "incoming": "From {{name}}",
   "outgoing": "To {{name}}",

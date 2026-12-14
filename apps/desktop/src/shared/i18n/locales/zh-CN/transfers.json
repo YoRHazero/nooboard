@@ -75,8 +75,6 @@
   "emptyFlow": "这个方向还没有任务",
   "review": "查看所选文件",
   "devicesResult": "{{done}} / {{total}} 台已完成",
-  "expandLog": "展开登记簿",
-  "shrinkLog": "恢复窗台",
   "someFailed": "部分未完成",
   "incoming": "来自 {{name}}",
   "outgoing": "发往 {{name}}",

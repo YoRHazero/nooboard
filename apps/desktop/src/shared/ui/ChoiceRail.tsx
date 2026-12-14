@@ -34,12 +34,30 @@ export function ChoiceRail({
     const row = rail.current!;
     const sync = () =>
       place(row, row.querySelector('[data-candidate]') ?? row.querySelector(active));
-    sync();
-    const observer = new ResizeObserver(sync);
-    for (const button of row.querySelectorAll('button')) observer.observe(button);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, [children]);
+    // A route can render again with its old aria-current while the next page
+    // loads. Re-measuring on every render would pull the mark back mid-slide.
+    const size = new ResizeObserver(sync);
+    const measure = () => {
+      size.disconnect();
+      size.observe(row);
+      for (const button of row.querySelectorAll('button')) size.observe(button);
+      sync();
+    };
+    const changes = new MutationObserver((records) => {
+      if (records.some((record) => record.type === 'childList')) measure();
+      else sync();
+    });
+    changes.observe(row, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ['aria-current', 'aria-pressed'],
+    });
+    measure();
+    return () => {
+      changes.disconnect();
+      size.disconnect();
+    };
+  }, []);
 
   const preview = (row: HTMLDivElement, button: HTMLButtonElement | null) => {
     const previous = row.querySelector('[data-candidate]');
@@ -97,14 +115,18 @@ export function ChoiceRail({
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
     const candidate = row.querySelector<HTMLButtonElement>('[data-candidate]');
-    preview(row, null);
     if (
       e.type === 'pointerup' &&
       !d.cancelled &&
       candidate?.contains(document.elementFromPoint(e.clientX, e.clientY))
     ) {
+      // Keep the mark at the release point while the route is loading.
+      candidate.removeAttribute('data-candidate');
+      place(row, candidate);
       candidate.focus({ preventScroll: true });
       candidate.click();
+    } else {
+      preview(row, null);
     }
   }
   return (
@@ -140,6 +162,11 @@ export function ChoiceRail({
           e.preventDefault();
           e.stopPropagation();
           suppress.current = false;
+          return;
+        }
+        if (glass && e.target instanceof Element) {
+          const button = e.target.closest<HTMLButtonElement>('button:enabled');
+          if (button) place(e.currentTarget, button);
         }
       }}
     >

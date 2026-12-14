@@ -7,8 +7,6 @@ import {
   FolderCog,
   Send,
   X,
-  ChevronsLeft,
-  ChevronsRight,
   Upload,
 } from 'lucide-react';
 import { useI18n } from '../../shared/i18n/react';
@@ -29,15 +27,7 @@ import { LedgerEntry } from './LedgerEntry';
 
 // A single visual handoff covers a burst. Task state and the tray never
 // wait for this animation, and old rows do not replay when filters change.
-function ParcelArrival({
-  newest,
-  incoming,
-  visible,
-}: {
-  newest?: string;
-  incoming: boolean;
-  visible: boolean;
-}) {
+function OutgoingParcel({ newest, visible }: { newest?: string; visible: boolean }) {
   const previous = useRef(newest);
   const image = useRef<HTMLImageElement>(null);
   const animate = useWorkspaceMotion();
@@ -55,19 +45,17 @@ function ParcelArrival({
       parcel.getAnimations().length
     )
       return;
-    const room = parcel.closest('.main-inner');
-    const target = room?.querySelector('.entry-icon')?.getBoundingClientRect();
-    const start = room
-      ?.querySelector(incoming ? '.window-view' : '.kraft-parcel')
-      ?.getBoundingClientRect();
-    const list = room?.querySelector('.content-transfers')?.getBoundingClientRect();
+    const ledger = parcel.parentElement;
+    if (!ledger) return;
+    const target = ledger.querySelector('.entry-icon')?.getBoundingClientRect();
+    const start = ledger.querySelector('.kraft-parcel')?.getBoundingClientRect();
+    const list = ledger.querySelector('.content-transfers')?.getBoundingClientRect();
     if (!start?.width || !list || !target || target.top < list.top) return;
     const x = start.x + start.width * 0.5 - target.x - target.width / 2;
     const y = start.y + start.height * 0.5 - target.y - target.height / 2;
-    parcel.style.left =
-      target.left + target.width / 2 - parcel.parentElement!.getBoundingClientRect().left + 'px';
-    parcel.style.top =
-      target.top + target.height / 2 - parcel.parentElement!.getBoundingClientRect().top + 'px';
+    const bounds = ledger.getBoundingClientRect();
+    parcel.style.left = target.left + target.width / 2 - bounds.left + 'px';
+    parcel.style.top = target.top + target.height / 2 - bounds.top + 'px';
     parcel.animate(
       [
         { transform: `translate(${x}px, ${y}px) rotate(-9deg) scale(.6)`, opacity: 0 },
@@ -79,9 +67,9 @@ function ParcelArrival({
         { transform: 'rotate(-3deg) scale(.64)', opacity: 1, offset: 0.82 },
         { transform: 'scale(.25)', opacity: 0 },
       ],
-      { duration: incoming ? 730 : 545, easing: 'ease-in-out' },
+      { duration: 545, easing: 'ease-in-out' },
     );
-  }, [animate, incoming, newest, visible]);
+  }, [animate, newest, visible]);
   return (
     <img
       ref={image}
@@ -141,7 +129,6 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
   const available = peers.some((p) => targets.includes(p.noobId) && canSend(p));
   const [choosing, setChoosing] = useState(false);
   const [review, setReview] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<DirectionFilter>('all');
   const list = useRef<HTMLUListElement>(null);
   const { selection, over, busy, choose, clear, submit } = useParcel(targets);
@@ -152,10 +139,9 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
       : all.filter(([, group]) => group[0].incoming === (filter === 'receiving'));
   // A tucked ledger opens again when a new parcel arrives.
   const [tucked, setTucked] = useState<string>();
-  const newest = all[0]?.[0];
+  const [newest, newestGroup] = all[0] ?? [];
   const pending = tasks.some((task) => contentPending(task.stage));
   const logOpen = tasks.length > 0 && (pending || tucked !== newest);
-  const roomy = logOpen && expanded;
   const focused = tasks.some((row) => row.key === focusKey);
   useEffect(() => {
     if (!focused) return;
@@ -181,17 +167,16 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
   return (
     <div
       className="transfers-page"
-      data-ledger={!logOpen ? 'empty' : roomy ? 'wide' : 'open'}
+      data-ledger={logOpen ? 'open' : 'empty'}
       data-drag={over}
       data-packed={!!selection}
     >
       <ReceiveFolder />
       <section className="post-ledger" aria-label={t('common:transfers')}>
         <div className="ledger-cover" aria-hidden="true" />
-        <ParcelArrival
-          newest={all[0]?.[0]}
-          incoming={!!all[0]?.[1][0].incoming}
-          visible={entries[0]?.[0] === all[0]?.[0]}
+        <OutgoingParcel
+          newest={newest}
+          visible={!!newestGroup && !newestGroup[0].incoming && entries[0]?.[0] === newest}
         />
         <header className="ledger-heading">
           <h2>{t('common:transfers')}</h2>
@@ -295,33 +280,20 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
                   </button>
                 ))}
               </ChoiceRail>
-              <div className="ledger-controls">
-                {!pending && (
-                  <button
-                    type="button"
-                    className="ledger-expand ledger-tuck"
-                    title={t('transfers:tuck')}
-                    aria-label={t('transfers:tuck')}
-                    onClick={() => {
-                      setExpanded(false);
-                      setFilter('all');
-                      setTucked(newest);
-                    }}
-                  >
-                    <ChevronDown size={19} />
-                  </button>
-                )}
+              {!pending && (
                 <button
-                  className="ledger-expand"
                   type="button"
-                  aria-pressed={roomy}
-                  onClick={() => setExpanded(!roomy)}
-                  title={t(roomy ? 'transfers:shrinkLog' : 'transfers:expandLog')}
-                  aria-label={t(roomy ? 'transfers:shrinkLog' : 'transfers:expandLog')}
+                  className="ledger-tuck"
+                  title={t('transfers:tuck')}
+                  aria-label={t('transfers:tuck')}
+                  onClick={() => {
+                    setFilter('all');
+                    setTucked(newest);
+                  }}
                 >
-                  {roomy ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
+                  <ChevronDown size={19} />
                 </button>
-              </div>
+              )}
             </div>
             <ul className="content-transfers" ref={list} aria-label={t('common:transfers')}>
               {entries.map(([key, group]) => (

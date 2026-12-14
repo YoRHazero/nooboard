@@ -23,6 +23,9 @@ export function NavLens({ children }: { children: ReactNode }) {
     function update() {
       frame = 0;
       if (
+        // Refraction follows an intentional drag. During navigation the
+        // highlight moves under stationary text, including the pending count.
+        !bed.querySelector('[data-candidate]') ||
         marker.hidden ||
         media.matches ||
         document.documentElement.dataset.reducedMotion === 'true'
@@ -72,6 +75,7 @@ export function NavLens({ children }: { children: ReactNode }) {
     }
     const observer = new MutationObserver(request);
     observer.observe(marker, { attributes: true, attributeFilter: ['style', 'hidden'] });
+    observer.observe(bed, { subtree: true, attributes: true, attributeFilter: ['data-candidate'] });
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-reduced-motion'],

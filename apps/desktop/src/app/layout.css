@@ -358,6 +358,8 @@
 }
 
 .in-flight {
+  position: absolute;
+  inset: -4px -2px auto auto;
   border-radius: 6px;
   padding: 1px 5px;
   background: var(--accent);
