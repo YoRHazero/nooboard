@@ -10,7 +10,7 @@ import { PreviewBackend } from '../preview/backend';
 import { PreviewToolbar } from '../preview/PreviewToolbar';
 import { useI18n } from '../shared/i18n/react';
 import { Providers } from './providers';
-import { RouterProvider } from '@tanstack/react-router';
+import { RouterProvider, useRouterState } from '@tanstack/react-router';
 import { createAppRouter } from './router';
 export async function bootstrap(element: HTMLElement) {
   const preview = isTauri()
@@ -62,6 +62,7 @@ function DiagnosticToolbar({ subscription }: { subscription: BackendSubscription
   useConnection();
   const { t } = useI18n();
   const { execute } = useActionFeedback();
+  const inTransfers = useRouterState({ select: (s) => s.location.pathname === '/transfers' });
   if (!subscription.diagnostic) return null;
   return (
     <footer className="preview-toolbar">
@@ -70,12 +71,25 @@ function DiagnosticToolbar({ subscription }: { subscription: BackendSubscription
         <span>{t('preview:nativeEnvironment')}</span>
       </span>
       <div>
-        <button onClick={() => execute(() => subscription.probe('copy'))}>
-          {t('preview:copyTest')}
-        </button>
-        <button onClick={() => execute(() => subscription.probe('receive'))}>
-          {t('preview:receiveTest')}
-        </button>
+        {inTransfers ? (
+          <>
+            <button onClick={() => execute(() => subscription.probe('image'))}>
+              {t('preview:receiveImageTest')}
+            </button>
+            <button onClick={() => execute(() => subscription.probe('files'))}>
+              {t('preview:receiveFileTest')}
+            </button>
+          </>
+        ) : (
+          <>
+            <button onClick={() => execute(() => subscription.probe('copy'))}>
+              {t('preview:copyTest')}
+            </button>
+            <button onClick={() => execute(() => subscription.probe('receive'))}>
+              {t('preview:receiveTest')}
+            </button>
+          </>
+        )}
       </div>
     </footer>
   );

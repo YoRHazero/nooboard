@@ -418,6 +418,12 @@
         "id": {
           "$ref": "#/definitions/MessageId"
         },
+        "imageRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "incoming": {
           "type": "boolean"
         },
@@ -1106,7 +1112,9 @@
       "type": "string",
       "enum": [
         "copy",
-        "receive"
+        "receive",
+        "image",
+        "files"
       ]
     },
     "ReadyUpdate": {
@@ -1206,6 +1214,39 @@
               "type": "string",
               "enum": [
                 "done"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "names",
+                "token"
+              ],
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "token": {
+                  "type": "string"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "selection"
               ]
             }
           }
@@ -1659,14 +1700,11 @@
             "data": {
               "type": "object",
               "required": [
-                "targets"
+                "dropped"
               ],
               "properties": {
-                "targets": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+                "dropped": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
@@ -1675,6 +1713,84 @@
               "type": "string",
               "enum": [
                 "selectFiles"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "token"
+              ],
+              "properties": {
+                "token": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "discardFiles"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "openReceiveDirectory"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "targets",
+                "token"
+              ],
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "sendFiles"
               ]
             }
           },

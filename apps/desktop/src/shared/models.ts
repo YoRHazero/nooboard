@@ -62,7 +62,7 @@ export interface HistoryPage {
   items: TextItem[];
   hasMore: boolean;
 }
-export type ContentTransfer = Wire.ContentTransfer;
+export type ContentTransfer = Wire.ContentTransfer & { thumbnail?: string };
 export type DeliveryState =
   | 'queued'
   | 'sending'

@@ -23,6 +23,7 @@ pub fn content_transfers(transfers: Vec<nooboard_core::ContentTransfer>) -> Vec<
         .into_iter()
         .map(|t| ContentTransfer {
             key: t.key,
+            image_revision: t.image_revision.map(|r| r.to_string()),
             id: t.id.into(),
             peer: t.peer,
             device_name: t.device_name,

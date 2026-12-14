@@ -137,14 +137,25 @@ impl Runtime {
         };
         self.files.download(&target).await
     }
-    pub async fn select_files(&self, targets: Vec<String>) -> Result<()> {
+    pub async fn send_files(&self, token: &str, targets: Vec<String>) -> Result<()> {
         let app = self.backend.app().await?;
         let target = FileTarget {
             send: Some(app.prepare_file_send(targets)?),
             backend: &self.backend,
             app,
         };
-        self.files.send_files(&target).await
+        self.files.send_files(&target, token).await
+    }
+    pub async fn open_receive_directory(&self) -> Result<()> {
+        let directory = self
+            .backend
+            .app()
+            .await?
+            .status()
+            .settings
+            .receive_directory
+            .ok_or(crate::error::Error::ReceiveDirectory)?;
+        crate::features::file_selection::adapters::open_directory(directory).await
     }
     pub async fn select_receive_directory(&self) -> Result<()> {
         let target = FileTarget {

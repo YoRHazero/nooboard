@@ -75,15 +75,31 @@ impl Session {
         }
     }
     pub async fn copy(&self, text: String) -> Result<()> {
+        self.stage(Payload::Text(text)).await
+    }
+    pub async fn copy_png(&self, bytes: Vec<u8>) -> Result<()> {
+        use nooboard_clipboard::{ImageData, ImageEncoding};
+        self.stage(Payload::Image(ImageData::new(ImageEncoding::Png, bytes)?))
+            .await
+    }
+    async fn stage(&self, payload: Payload) -> Result<()> {
         // The input adapter is an independent pasteboard client. Wait for Core's
         // preview before accepting an immediate manual send from a diagnostic probe.
         let mut frames = self.app.subscribe();
         let previous = frames.borrow().current.revision;
-        self.input.write(Payload::Text(text.clone())).await?;
+        let expected = match &payload {
+            Payload::Text(text) => Some(text.clone()),
+            _ => None,
+        };
+        self.input.write(payload).await?;
         tokio::time::timeout(Duration::from_secs(5), async {
             frames
                 .wait_for(|frame| {
-                    frame.current.revision > previous && frame.current.text.as_ref() == Some(&text)
+                    frame.current.revision > previous
+                        && match &expected {
+                            Some(text) => frame.current.text.as_ref() == Some(text),
+                            None => frame.current.kind == crate::ClipboardKind::Image,
+                        }
                 })
                 .await
                 .map(|_| ())

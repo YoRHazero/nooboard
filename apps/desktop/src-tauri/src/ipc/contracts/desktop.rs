@@ -4,6 +4,8 @@ use super::*;
 pub enum ProbeAction {
     Copy,
     Receive,
+    Image,
+    Files,
 }
 
 use crate::features::{preferences::domain::Language, window::domain::Navigation};

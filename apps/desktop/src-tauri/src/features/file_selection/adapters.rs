@@ -69,3 +69,30 @@ impl FilePicker for NativeFilePicker {
         })
     }
 }
+
+pub async fn open_directory(directory: PathBuf) -> crate::error::Result<()> {
+    use crate::error::Error;
+    tokio::task::spawn_blocking(move || {
+        if !directory.is_absolute() {
+            return Err(Error::ReceiveDirectory);
+        }
+        std::fs::create_dir_all(&directory).map_err(|_| Error::ReceiveDirectory)?;
+        let browser = if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else if cfg!(windows) {
+            "explorer.exe"
+        } else {
+            "xdg-open"
+        };
+        let mut child = std::process::Command::new(browser)
+            .arg(directory)
+            .spawn()
+            .map_err(|_| Error::ReceiveDirectory)?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    })
+    .await
+    .map_err(|_| Error::ReceiveDirectory)?
+}

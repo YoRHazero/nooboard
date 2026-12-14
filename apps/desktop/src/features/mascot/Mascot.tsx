@@ -24,6 +24,7 @@ export function Mascot({
   companion = false,
   active = true,
   welcome = false,
+  sill = false,
   flight,
   perch,
   support,
@@ -34,6 +35,7 @@ export function Mascot({
   companion?: boolean;
   active?: boolean;
   welcome?: boolean;
+  sill?: boolean;
   flight?: RefObject<Flight>;
   perch?: RefObject<IdlePerch | null>;
   support?: CompanionSupport;
@@ -48,13 +50,16 @@ export function Mascot({
   const scene = useRef<Stage | null>(null);
   const controller = useRef<Playback | null>(null);
   const visible = useRef(active);
+  const atWindow = useRef(sill);
   const firstVisit = useRef(welcome);
   const syncVisibility = useRef<() => void>(null);
   useLayoutEffect(() => {
     visible.current = active;
+    if (atWindow.current !== sill && active) controller.current?.suspend();
+    atWindow.current = sill;
     if (!active || !welcome) firstVisit.current = false;
     syncVisibility.current?.();
-  }, [active, welcome]);
+  }, [active, welcome, sill]);
   const [performing, setPerforming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -148,7 +153,15 @@ export function Mascot({
         syncVisibility.current = visibility;
         subscriptions.push(
           onBackendEvent((event) => {
-            if (!motionPreview && !hidden()) control.event(event);
+            if (motionPreview || hidden()) return;
+            if (!atWindow.current) control.event(event);
+            else if (
+              (event.type === 'received' || event.type === 'sent') &&
+              event.contentTask &&
+              event.contentNode === 'started'
+            ) {
+              control.gesture(event.type === 'received' ? 'hop' : 'curious');
+            }
           }),
           subscribeBackendSnapshot(update),
           usePreferenceStore.subscribe(update),

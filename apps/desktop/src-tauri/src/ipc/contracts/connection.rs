@@ -88,6 +88,14 @@ pub enum Request {
         targets: Vec<String>,
     },
     SelectFiles {
+        dropped: bool,
+    },
+    DiscardFiles {
+        token: String,
+    },
+    OpenReceiveDirectory,
+    SendFiles {
+        token: String,
         targets: Vec<String>,
     },
     SelectReceiveDirectory,
@@ -127,6 +135,7 @@ pub enum Reply {
     TerminalOpened { target: TerminalTarget },
     TerminalDirectory(TerminalDirectory),
     Done,
+    Selection { token: String, names: Vec<String> },
     Sent(MessageId),
     Saved { revision: String },
     History(HistoryPage),

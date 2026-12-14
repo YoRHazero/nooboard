@@ -15,6 +15,7 @@ import './features/home/perch.css';
 import './features/home/receipt.css';
 import './features/home/desk.css';
 import './features/home/grove.css';
+import './features/transfers/postroom.css';
 void bootstrap(document.getElementById('root')!).then((dispose) => {
   if (import.meta.hot) import.meta.hot.dispose(dispose);
 });

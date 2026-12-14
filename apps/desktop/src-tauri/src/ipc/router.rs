@@ -35,14 +35,44 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
                 .probe(match action {
                     ProbeAction::Copy => "copy",
                     ProbeAction::Receive => "receive",
+                    ProbeAction::Image => "image",
+                    ProbeAction::Files => "files",
                 })
                 .await
                 .map_err(errors::desktop)?;
             return Ok(Reply::Done);
         }
-        Request::SelectFiles { targets } => {
+        Request::SelectFiles { dropped } => {
+            let selection = runtime
+                .files
+                .select(dropped)
+                .await
+                .map_err(errors::desktop)?;
+            return Ok(match selection {
+                Some(parcel) => Reply::Selection {
+                    token: parcel.token,
+                    names: parcel.names,
+                },
+                None => Reply::Selection {
+                    token: String::new(),
+                    names: vec![],
+                },
+            });
+        }
+        Request::DiscardFiles { token } => {
+            runtime.files.discard(&token);
+            return Ok(Reply::Done);
+        }
+        Request::OpenReceiveDirectory => {
             runtime
-                .select_files(targets)
+                .open_receive_directory()
+                .await
+                .map_err(errors::desktop)?;
+            return Ok(Reply::Done);
+        }
+        Request::SendFiles { token, targets } => {
+            runtime
+                .send_files(&token, targets)
                 .await
                 .map_err(errors::desktop)?;
             return Ok(Reply::Done);
@@ -109,6 +139,9 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
         | Request::AcknowledgeNavigation { .. }
         | Request::Probe { .. }
         | Request::SelectFiles { .. }
+        | Request::DiscardFiles { .. }
+        | Request::OpenReceiveDirectory
+        | Request::SendFiles { .. }
         | Request::SelectReceiveDirectory => unreachable!("handled at the desktop boundary"),
     }
     .map_err(errors::core)?;

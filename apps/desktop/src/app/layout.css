@@ -200,7 +200,7 @@
   padding: 10px 5px;
   font-size: 13px;
 }
-.app-main:is(.app-main--settings, .app-main--devices, .app-main--transfers) .page-content {
+.app-main:is(.app-main--settings, .app-main--devices) .page-content {
   background: var(--paper);
   border-radius: var(--panel-radius);
   box-shadow: var(--body-shadow);

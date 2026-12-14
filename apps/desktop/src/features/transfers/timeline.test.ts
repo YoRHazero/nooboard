@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSeed } from '../../preview/seed';
 import type { ContentTransfer } from '../../shared/types';
-import { pendingTransferCount, transferRows } from './timeline';
+import { pendingTransferCount, transferRows, parcels } from './timeline';
 
 const file: ContentTransfer = {
   at: 20,
@@ -46,4 +46,13 @@ it('filters images and files by direction without reordering the source snapshot
   expect(transferRows(tasks, 'sending')).toEqual([image]);
   expect(transferRows(tasks, 'receiving')).toEqual([file]);
   expect(tasks).toEqual([file, image]);
+});
+
+it('keeps peer receipts together without colliding with inbound ids or a second batch', () => {
+  const peer = { ...image, peer: 'b', key: 'peer-b' };
+  const later = { ...image, key: 'later', at: 50, id: { ...image.id, sequence: '2' } };
+  const tasks = [image, file, later, peer];
+  expect(parcels(tasks, 'all').map(([, group]) => group)).toEqual([[later], [image, peer], [file]]);
+  expect(parcels(tasks, 'receiving').map(([, group]) => group)).toEqual([[file]]);
+  expect(tasks).toEqual([image, file, later, peer]);
 });

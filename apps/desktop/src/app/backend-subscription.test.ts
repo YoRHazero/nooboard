@@ -1,5 +1,6 @@
 import { copyReceived } from '../features/transfers/queries/useCopyReceivedMutation';
 import { selectTargets } from '../features/transfers/queries/useSelectTargetsMutation';
+import { sendFiles } from '../features/transfers/queries/useSendFilesMutation';
 import { selectFiles } from '../features/transfers/queries/useSelectFilesMutation';
 import { deleteHistory } from '../features/history/queries/useDeleteHistoryMutation';
 import { configurePeer } from '../features/devices/queries/useConfigurePeerMutation';
@@ -206,8 +207,15 @@ it('preserves independent peer patches, native dialog actions and full-width his
     type: 'deleteHistory',
     data: { id: '9223372036854775807' },
   });
-  await selectFiles([noobId]);
-  expect(request).toHaveBeenLastCalledWith({ type: 'selectFiles', data: { targets: [noobId] } });
+  const { token } = await selectFiles(false);
+  expect(request).toHaveBeenLastCalledWith({ type: 'selectFiles', data: { dropped: false } });
+  expect(getBackendSnapshot().contentTransfers).toHaveLength(0);
+  await sendFiles({ token, targets: [noobId] });
+  expect(request).toHaveBeenLastCalledWith({
+    type: 'sendFiles',
+    data: { token, targets: [noobId] },
+  });
+  expect(getBackendSnapshot().contentTransfers[0].incoming).toBe(false);
   await copyReceived(['task-key']);
   expect(request).toHaveBeenLastCalledWith({ type: 'copyReceived', data: { key: 'task-key' } });
   await runtime.dispose();

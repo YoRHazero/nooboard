@@ -13,10 +13,6 @@ import sys
 import bpy
 from mathutils import Vector
 
-args = sys.argv[sys.argv.index("--") + 1 :]
-output = Path(args[0])
-scale = int(args[1]) if len(args) > 1 else 2
-layer = args[2] if len(args) > 2 else "all"
 rand = random.uniform
 choose = random.choice
 sin, cos, pi = math.sin, math.cos, math.pi
@@ -292,45 +288,50 @@ def light(direction, color, power, angle):
     return sun.data
 
 
-for build, w, h in [(bough, 960, 396), (canopy, 540, 360), (valley, 1120, 370), (clouds, 1120, 153)]:
-    if layer not in ("all", build.__name__):
-        continue
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    materials = {}
-    random.seed(27)
-    build()
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = 12 if scale > 1 else 6
-    scene.cycles.max_bounces = 3
-    scene.cycles.use_denoising = True
-    scene.render.resolution_x = w * scale
-    scene.render.resolution_y = h * scale
-    scene.render.resolution_percentage = 100
-    scene.render.film_transparent = True
-    scene.render.image_settings.color_mode = "RGBA"
-    scene.view_settings.view_transform = "Khronos PBR Neutral"
-    scene.world = bpy.data.worlds.new("Open air")
-    scene.world.use_nodes = True
-    bg = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs[0].default_value = rgb("E6F5FF")
-    bg.inputs[1].default_value = 0.69
-    key = light((-5, -4, 7), "FFF2CA", 2.5, 0.26)
-    rim = light((-4, 6, 4), "FFF4BF", 3.2, 0.52)
-    dx = -60 if build == canopy else 0
-    dy = 48 if build == bough else 0
-    bpy.ops.object.camera_add(location=(w / 200 + dx / 100, -20, -h / 200 + dy / 100),
-                              rotation=(pi / 2, 0, 0))
-    scene.camera = bpy.context.object
-    scene.camera.data.type = "ORTHO"
-    scene.camera.data.ortho_scale = w / 100
-    scene.render.filepath = str(output / (build.__name__ + ".png"))
-    bpy.ops.render.render(write_still=True)
-    if build in (canopy, bough):
-        key.color = rgb("98C1FF")[:3]
-        key.energy = 1.5
-        rim.color = rgb("E6EDFF")[:3]
-        rim.energy = 4.0
-        bg.inputs[0].default_value = rgb("5888D6")
-        scene.render.filepath = str(output / (build.__name__ + "-night.png"))
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    output = Path(args[0])
+    scale = int(args[1]) if len(args) > 1 else 2
+    layer = args[2] if len(args) > 2 else "all"
+    for build, w, h in [(bough, 960, 396), (canopy, 540, 360), (valley, 1120, 370), (clouds, 1120, 153)]:
+        if layer not in ("all", build.__name__):
+            continue
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        materials = {}
+        random.seed(27)
+        build()
+        scene.render.engine = "CYCLES"
+        scene.cycles.samples = 12 if scale > 1 else 6
+        scene.cycles.max_bounces = 3
+        scene.cycles.use_denoising = True
+        scene.render.resolution_x = w * scale
+        scene.render.resolution_y = h * scale
+        scene.render.resolution_percentage = 100
+        scene.render.film_transparent = True
+        scene.render.image_settings.color_mode = "RGBA"
+        scene.view_settings.view_transform = "Khronos PBR Neutral"
+        scene.world = bpy.data.worlds.new("Open air")
+        scene.world.use_nodes = True
+        bg = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
+        bg.inputs[0].default_value = rgb("E6F5FF")
+        bg.inputs[1].default_value = 0.69
+        key = light((-5, -4, 7), "FFF2CA", 2.5, 0.26)
+        rim = light((-4, 6, 4), "FFF4BF", 3.2, 0.52)
+        dx = -60 if build == canopy else 0
+        dy = 48 if build == bough else 0
+        bpy.ops.object.camera_add(location=(w / 200 + dx / 100, -20, -h / 200 + dy / 100),
+                                  rotation=(pi / 2, 0, 0))
+        scene.camera = bpy.context.object
+        scene.camera.data.type = "ORTHO"
+        scene.camera.data.ortho_scale = w / 100
+        scene.render.filepath = str(output / (build.__name__ + ".png"))
         bpy.ops.render.render(write_still=True)
+        if build in (canopy, bough):
+            key.color = rgb("98C1FF")[:3]
+            key.energy = 1.5
+            rim.color = rgb("E6EDFF")[:3]
+            rim.energy = 4.0
+            bg.inputs[0].default_value = rgb("5888D6")
+            scene.render.filepath = str(output / (build.__name__ + "-night.png"))
+            bpy.ops.render.render(write_still=True)

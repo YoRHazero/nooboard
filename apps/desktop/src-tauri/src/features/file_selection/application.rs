@@ -1,12 +1,32 @@
 use super::ports::{FilePicker, SelectedFiles, SelectedTransfers};
 use crate::error::Result;
-use std::sync::Arc;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+struct Tray {
+    dropped: Option<(Instant, Vec<PathBuf>)>,
+    parcel: Option<(u64, Vec<PathBuf>)>,
+    serial: u64,
+}
+pub struct Selection {
+    pub token: String,
+    pub names: Vec<String>,
+}
+
 pub struct FileSelection {
     picker: Arc<dyn FilePicker>,
+    tray: Mutex<Tray>,
 }
 impl FileSelection {
     pub fn new(picker: Arc<dyn FilePicker>) -> Self {
-        Self { picker }
+        Self {
+            picker,
+            tray: Mutex::default(),
+        }
     }
     pub async fn upload(&self, target: &dyn SelectedTransfers, folder: bool) -> Result<()> {
         let selected = if folder {
@@ -25,12 +45,86 @@ impl FileSelection {
         }
         Ok(())
     }
-    pub async fn send_files(&self, target: &dyn SelectedFiles) -> Result<()> {
-        if let Some(paths) = self.picker.files().await? {
-            target.send(paths).await?;
-        }
-        Ok(())
+    // Only the OS picker or a native drop can supply paths. The webview
+    // receives display names and a handle for one explicit send.
+    pub fn dropped(&self, paths: Vec<PathBuf>) {
+        self.tray.lock().unwrap_or_else(|p| p.into_inner()).dropped = Some((Instant::now(), paths));
     }
+
+    pub async fn select(&self, dropped: bool) -> Result<Option<Selection>> {
+        let paths = if dropped {
+            let mut tray = self.tray.lock().unwrap_or_else(|p| p.into_inner());
+            tray.dropped
+                .take()
+                .filter(|(at, _)| at.elapsed() < Duration::from_secs(5))
+                .ok_or(crate::error::Error::Selection)?
+                .1
+        } else {
+            let Some(paths) = self.picker.files().await? else {
+                return Ok(None);
+            };
+            paths
+        };
+        if paths.is_empty() || paths.len() > 256 {
+            return Err(crate::error::Error::Selection);
+        }
+        let paths = tokio::task::spawn_blocking(move || {
+            if paths
+                .iter()
+                .all(|p| p.is_absolute() && p.symlink_metadata().is_ok_and(|m| m.is_file()))
+            {
+                Ok(paths)
+            } else {
+                Err(crate::error::Error::Selection)
+            }
+        })
+        .await
+        .map_err(|_| crate::error::Error::Selection)??;
+        let names = paths
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        let mut tray = self.tray.lock().unwrap_or_else(|p| p.into_inner());
+        tray.serial += 1;
+        let token = tray.serial;
+        tray.parcel = Some((token, paths));
+        Ok(Some(Selection {
+            token: token.to_string(),
+            names,
+        }))
+    }
+
+    pub fn discard(&self, token: &str) {
+        self.tray
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .parcel
+            .take_if(|(id, _)| id.to_string() == token);
+    }
+
+    pub async fn send_files(&self, target: &dyn SelectedFiles, token: &str) -> Result<()> {
+        let (id, paths) = self
+            .tray
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .parcel
+            .take_if(|(id, _)| id.to_string() == token)
+            .ok_or(crate::error::Error::Selection)?;
+        let result = target.send(paths.clone()).await;
+        if result.is_err() {
+            let mut tray = self.tray.lock().unwrap_or_else(|p| p.into_inner());
+            if tray.serial == id {
+                tray.parcel = Some((id, paths))
+            }
+        }
+        result
+    }
+
     pub async fn receive_directory(&self, target: &dyn SelectedFiles) -> Result<()> {
         if let Some(path) = self.picker.directory().await? {
             target.set_receive_directory(path).await?;
@@ -43,11 +137,11 @@ impl FileSelection {
 mod tests {
     use super::*;
     use crate::error::{Error, Future};
-    use std::{path::PathBuf, sync::Mutex};
+
     struct Picker(bool);
     impl FilePicker for Picker {
         fn files(&self) -> Future<'_, Option<Vec<PathBuf>>> {
-            Box::pin(async { Ok(self.0.then(|| vec![PathBuf::from("selected")])) })
+            Box::pin(async { Ok(self.0.then(|| vec![std::env::current_exe().unwrap()])) })
         }
         fn directory(&self) -> Future<'_, Option<PathBuf>> {
             Box::pin(async { Ok(self.0.then(|| PathBuf::from("directory"))) })
@@ -69,12 +163,35 @@ mod tests {
     async fn cancelling_a_picker_has_no_effect_and_apply_failures_reach_the_caller() {
         let target = Target(Mutex::new(vec![]));
         let cancelled = FileSelection::new(Arc::new(Picker(false)));
-        cancelled.send_files(&target).await.unwrap();
+        assert!(cancelled.select(false).await.unwrap().is_none());
         cancelled.receive_directory(&target).await.unwrap();
         assert!(target.0.lock().unwrap().is_empty());
         let selected = FileSelection::new(Arc::new(Picker(true)));
-        selected.send_files(&target).await.unwrap();
-        assert_eq!(*target.0.lock().unwrap(), vec![PathBuf::from("selected")]);
+        let pick = selected.select(false).await.unwrap().unwrap();
+        assert!(target.0.lock().unwrap().is_empty());
+        selected.send_files(&target, &pick.token).await.unwrap();
+        assert_eq!(
+            *target.0.lock().unwrap(),
+            vec![std::env::current_exe().unwrap()]
+        );
+        assert!(selected.send_files(&target, &pick.token).await.is_err());
         assert!(selected.receive_directory(&target).await.is_err());
+    }
+    #[tokio::test]
+    async fn a_drop_is_claimed_once_and_must_match_the_current_selection() {
+        let service = FileSelection::new(Arc::new(Picker(true)));
+        let target = Target(Mutex::new(vec![]));
+        let old = service.select(false).await.unwrap().unwrap();
+        service.dropped(vec![std::env::current_exe().unwrap()]);
+        let current = service.select(true).await.unwrap().unwrap();
+        assert!(service.select(true).await.is_err());
+        assert!(service.send_files(&target, &old.token).await.is_err());
+        service.discard(&old.token);
+        service.send_files(&target, &current.token).await.unwrap();
+        service.dropped(vec![std::env::temp_dir()]);
+        assert!(service.select(true).await.is_err());
+        let other = service.select(false).await.unwrap().unwrap();
+        service.discard(&other.token);
+        assert!(service.send_files(&target, &other.token).await.is_err());
     }
 }

@@ -25,6 +25,16 @@ pub fn dispatch(handle: &AppHandle, event: tauri::RunEvent) {
     match event {
         tauri::RunEvent::WindowEvent {
             label,
+            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            ..
+        }
+        | tauri::RunEvent::WebviewEvent {
+            label,
+            event: tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            ..
+        } if label == "main" => runtime.files.dropped(paths),
+        tauri::RunEvent::WindowEvent {
+            label,
             event: tauri::WindowEvent::CloseRequested { api, .. },
             ..
         } if label == "main" => {

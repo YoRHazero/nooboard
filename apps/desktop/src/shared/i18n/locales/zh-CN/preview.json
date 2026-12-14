@@ -18,5 +18,7 @@
   "demoCode": "演示配对码：48217396 · ",
   "birdMotion": "动画检查",
   "originalStage": "业务联动",
-  "connectionScenario": "模拟设备状态"
+  "connectionScenario": "模拟设备状态",
+  "receiveImageTest": "接收测试图片",
+  "receiveFileTest": "接收测试文件"
 }

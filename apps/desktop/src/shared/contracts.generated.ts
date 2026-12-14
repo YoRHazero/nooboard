@@ -71,6 +71,7 @@ export type ContentTransfer = {
   deviceName: string;
   error?: TransferFailure | null;
   id: MessageId;
+  imageRevision?: string | null;
   incoming: boolean;
   key: string;
   kind: ContentKind;
@@ -171,13 +172,14 @@ export type Peer = {
 export type PeerConnectionState = 'connected' | 'paused' | 'offline' | 'unconnected' | 'unpaired';
 export type PeerPatch = { address?: AddressChange | null; autoSend?: boolean | null };
 export type PeerSettings = { address?: string | null; autoSend: boolean };
-export type ProbeAction = 'copy' | 'receive';
+export type ProbeAction = 'copy' | 'receive' | 'image' | 'files';
 export type ReadyUpdate = { installing: boolean; version: string };
 export type Reply =
   | { data: { id: string }; type: 'terminalSaved' }
   | { data: { target: TerminalTarget }; type: 'terminalOpened' }
   | { data: TerminalDirectory; type: 'terminalDirectory' }
   | { type: 'done' }
+  | { data: { names: Array<string>; token: string }; type: 'selection' }
   | { data: MessageId; type: 'sent' }
   | { data: { revision: string }; type: 'saved' }
   | { data: HistoryPage; type: 'history' }
@@ -195,7 +197,10 @@ export type Request =
   | { data: { targets: Array<string> }; type: 'selectTargets' }
   | { data: { noobId: string }; type: 'unpair' }
   | { data: { revision: string; session: string; targets: Array<string> }; type: 'sendCurrent' }
-  | { data: { targets: Array<string> }; type: 'selectFiles' }
+  | { data: { dropped: boolean }; type: 'selectFiles' }
+  | { data: { token: string }; type: 'discardFiles' }
+  | { type: 'openReceiveDirectory' }
+  | { data: { targets: Array<string>; token: string }; type: 'sendFiles' }
   | { type: 'selectReceiveDirectory' }
   | { data: { key: string }; type: 'cancelTransfer' }
   | { data: { key: string }; type: 'copyReceived' }

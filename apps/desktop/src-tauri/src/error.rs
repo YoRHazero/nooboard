@@ -4,6 +4,10 @@ pub enum Error {
     BackendUnavailable,
     #[error("application is closing")]
     Closing,
+    #[error("selection unavailable")]
+    Selection,
+    #[error("cannot open receive directory")]
+    ReceiveDirectory,
     #[error("desktop preference operation failed")]
     Preferences,
     #[error("tray is unsupported")]

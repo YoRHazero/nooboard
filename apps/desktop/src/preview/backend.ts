@@ -1,5 +1,5 @@
 import { PreviewTerminal } from './terminal';
-import type { BackendTransport, Session } from '../shared/backend-contract';
+import type { BackendTransport, FileDrop, Session } from '../shared/backend-contract';
 import type { Frame, Reply, Request, PeerConnectionState } from '../shared/contracts.generated';
 import { fail } from '../shared/i18n/errors';
 import {
@@ -22,6 +22,8 @@ export class PreviewBackend implements BackendTransport {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
   private sequence = 1;
+  private parcel?: { token: string; names: string[] };
+  private dropped: string[] = [];
   private initializedPreferences = false;
   constructor(private updatePreview: string | null = null) {
     if (updatePreview === 'ready' || updatePreview === 'failed') {
@@ -41,6 +43,28 @@ export class PreviewBackend implements BackendTransport {
       this.listeners.forEach((receive) => receive(frame));
     },
   );
+  async onFileDrop(listener: (event: FileDrop) => void) {
+    // Preview only needs names to lay out the tray. Never read the files.
+    const drag = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      const type = event.type === 'drop' ? 'drop' : 'over';
+      if (type === 'drop') this.dropped = Array.from(event.dataTransfer.files, (file) => file.name);
+      listener({ type, x: event.clientX, y: event.clientY, paths: this.dropped });
+    };
+    const leave = (event: DragEvent) => {
+      if (!event.relatedTarget) listener({ type: 'leave', x: 0, y: 0, paths: [] });
+    };
+    window.addEventListener('dragover', drag);
+    window.addEventListener('drop', drag);
+    window.addEventListener('dragleave', leave);
+    return () => {
+      window.removeEventListener('dragover', drag);
+      window.removeEventListener('drop', drag);
+      window.removeEventListener('dragleave', leave);
+      this.dropped = [];
+    };
+  }
   async locale() {
     return typeof navigator === 'undefined' ? 'en' : navigator.language;
   }
@@ -262,9 +286,52 @@ export class PreviewBackend implements BackendTransport {
         this.publish();
         return { type: 'sent', data: id };
       }
-      case 'selectFiles':
-        await this.sampleFiles();
+      case 'selectFiles': {
+        const names = request.data.dropped ? this.dropped : [...exampleFileNames];
+        this.dropped = [];
+        if (!names.length || names.length > 256) throw fail('invalidSelection');
+        this.parcel = { token: String(++this.sequence), names };
+        return { type: 'selection', data: this.parcel };
+      }
+      case 'discardFiles':
+        if (request.data.token === this.parcel?.token) this.parcel = undefined;
         return { type: 'done' };
+      case 'openReceiveDirectory':
+        return { type: 'done' };
+      case 'sendFiles': {
+        if (request.data.token !== this.parcel?.token) throw fail('invalidSelection');
+        const { names } = this.parcel;
+        this.parcel = undefined;
+        const id = { session: this.snapshot.session, sequence: String(++this.sequence) };
+        const at = Date.now();
+        for (const peer of this.snapshot.peers.filter((p) =>
+          request.data.targets.includes(p.noobId),
+        )) {
+          const key = `package-${id.sequence}-${peer.noobId}`;
+          this.snapshot.contentTransfers.unshift({
+            id,
+            key,
+            at,
+            kind: 'Files',
+            names,
+            peer: peer.noobId,
+            deviceName: peer.deviceName,
+            incoming: false,
+            stage: 'Sending',
+            completedBytes: 512,
+            totalBytes: 2048,
+            savedPaths: [],
+          });
+          this.later(() => {
+            const job = this.snapshot.contentTransfers.find((t) => t.key === key);
+            if (!job || job.stage !== 'Sending') return;
+            job.stage = peer.online && peer.accepting ? 'Completed' : 'Failed';
+            if (job.stage === 'Completed') job.completedBytes = job.totalBytes;
+            else job.error = peer.online ? 'Denied' : 'Offline';
+          });
+        }
+        break;
+      }
       case 'selectReceiveDirectory':
         this.snapshot.settings.receiveDirectory = '/Downloads/Nooboard';
         break;
@@ -339,7 +406,8 @@ export class PreviewBackend implements BackendTransport {
         break;
       case 'probe':
         if (request.data.action === 'copy') await this.sampleCopy();
-        else await this.sampleReceive();
+        else if (request.data.action === 'receive') await this.sampleReceive();
+        else await this.sampleFiles();
         return { type: 'done' };
       default: {
         const exhaustive: never = request;

@@ -14,3 +14,15 @@ export function transferRows(tasks: readonly ContentTransfer[], filter: Directio
     .filter((task) => filter === 'all' || task.incoming === (filter === 'receiving'))
     .sort((a, b) => b.at - a.at);
 }
+
+/** One outbound selection can fan out to several peers. Inbound ids are scoped to a sender. */
+export function parcels(tasks: readonly ContentTransfer[], filter: DirectionFilter) {
+  const groups = new Map<string, ContentTransfer[]>();
+  for (const task of transferRows(tasks, filter)) {
+    const key = task.incoming ? task.key : JSON.stringify([task.id.session, task.id.sequence]);
+    const group = groups.get(key);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
+  }
+  return [...groups.entries()];
+}

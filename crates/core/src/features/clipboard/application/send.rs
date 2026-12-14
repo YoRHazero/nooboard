@@ -103,6 +103,8 @@ impl Runtime {
             .await?;
         self.view.operations.push_front(Operation {
             incoming_peer: None,
+            image_revision: (kind == Some(crate::ContentKind::Image))
+                .then_some(self.view.current.revision),
             id: id.clone(),
             automatic,
             deliveries,

@@ -180,3 +180,40 @@ it('keeps one push-only Query entry across unmounted views and updates selectors
   queryClient.clear();
   vi.useRealTimers();
 });
+
+it('keeps only matching image thumbnails within one core session', () => {
+  const store = new SnapshotProjection(createQueryClient());
+  const frame = snapshotFixture();
+  const host = hostFixture();
+  frame.current.kind = 'Image';
+  frame.current.revision = '12';
+  frame.current.preview = 'data:image/png;base64,first';
+  frame.contentTransfers = [
+    {
+      key: 'image',
+      id: { session: frame.session, sequence: '456' },
+      kind: 'Image',
+      peer: 'a',
+      incoming: true,
+      deviceName: 'A',
+      at: 7,
+      stage: 'Completed',
+      names: ['image.png'],
+      totalBytes: 30,
+      completedBytes: 30,
+      savedPaths: [],
+      imageRevision: '12',
+    },
+  ];
+  frame.revision = '2';
+  store.apply(frame, host);
+  expect(store.getSnapshot().contentTransfers[0].thumbnail).toBe(frame.current.preview);
+  frame.revision = '3';
+  frame.current.revision = '13';
+  frame.current.preview = 'data:image/png;base64,other';
+  store.apply(frame, host);
+  expect(store.getSnapshot().contentTransfers[0].thumbnail).toBe('data:image/png;base64,first');
+  frame.session = 'another-session';
+  store.apply(frame, host);
+  expect(store.getSnapshot().contentTransfers[0].thumbnail).toBeUndefined();
+});

@@ -20,6 +20,7 @@ pub(crate) struct Operation {
     pub bytes: usize,
     pub names: Vec<String>,
     pub kind: Option<ContentKind>,
+    pub image_revision: Option<u64>,
     pub at_ms: i64,
 }
 

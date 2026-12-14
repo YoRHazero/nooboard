@@ -69,6 +69,8 @@ pub struct ContentTransfer {
     pub device_name: String,
     pub incoming: bool,
     pub kind: ContentKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_revision: Option<String>,
     pub names: Vec<String>,
     pub total_bytes: u64,
     pub completed_bytes: u64,

@@ -177,7 +177,7 @@ export class BackendSubscription {
       throw new ProblemError(problem);
     }
   }
-  async probe(action: 'copy' | 'receive') {
+  async probe(action: 'copy' | 'receive' | 'image' | 'files') {
     await backendRequest({ type: 'probe', data: { action } }, 'done');
   }
   async dispose() {

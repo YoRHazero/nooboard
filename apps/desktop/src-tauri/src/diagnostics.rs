@@ -7,6 +7,7 @@ pub struct Diagnostics {
     pub local: Session,
     peers: Vec<Session>,
     sequence: u64,
+    sandbox: tempfile::TempDir,
 }
 fn request(app: &App) -> PeerFixture {
     PeerFixture {
@@ -18,7 +19,8 @@ fn request(app: &App) -> PeerFixture {
     }
 }
 impl Diagnostics {
-    pub async fn start() -> nooboard_core::Result<Self> {
+    pub async fn start() -> crate::error::Result<Self> {
+        let sandbox = tempfile::tempdir().map_err(|_| crate::error::Error::AppDirectory)?;
         let defaults = nooboard_core::Settings {
             listen_address: "127.0.0.1:0".into(),
             pairing_listen_address: "127.0.0.1:0".into(),
@@ -27,6 +29,7 @@ impl Diagnostics {
         };
         let local = Session::with_settings(nooboard_core::Settings {
             device_name: "本机原生验证".into(),
+            receive_directory: Some(sandbox.path().join("Nooboard")),
             ..defaults.clone()
         })
         .await?;
@@ -34,6 +37,7 @@ impl Diagnostics {
         for name in ["验证设备 A", "验证设备 B"] {
             let peer = Session::with_settings(nooboard_core::Settings {
                 device_name: name.into(),
+                receive_directory: Some(sandbox.path().join(name)),
                 ..defaults.clone()
             })
             .await?;
@@ -52,6 +56,7 @@ impl Diagnostics {
             local,
             peers,
             sequence: 0,
+            sandbox,
         })
     }
     pub async fn action(&mut self, action: &str) -> crate::error::Result<()> {
@@ -65,6 +70,25 @@ impl Diagnostics {
                 ))
                 .await
                 .map_err(crate::error::Error::from),
+            "image" => {
+                let peer = &self.peers[0];
+                peer.copy_png(include_bytes!("../icons/icon.png").to_vec())
+                    .await?;
+                peer.app
+                    .send_to(vec![self.local.app.status().noob_id])
+                    .await?;
+                Ok(())
+            }
+            "files" => {
+                let sample = self.sandbox.path().join("Grove.webp");
+                std::fs::write(&sample, include_bytes!("../../public/mascot/parcel.webp"))
+                    .map_err(|_| crate::error::Error::AppDirectory)?;
+                self.peers[1]
+                    .app
+                    .send_files_to(vec![sample], vec![self.local.app.status().noob_id])
+                    .await?;
+                Ok(())
+            }
             "receive" => {
                 let peer = &self.peers[0];
                 peer.copy(format!(

@@ -38,6 +38,22 @@ export class SnapshotProjection {
     if (same && BigInt(frame.revision) <= BigInt(this.snapshot!.revision)) return false;
     const before = this.snapshot;
     const next = decode(frame, host);
+    // Reuse the existing clipboard preview only for an exact image revision.
+    // Keep recent thumbnails with their jobs in memory for this session.
+    const previews = new Map<string, string>();
+    if (next.current.kind === 'Image' && next.current.preview)
+      previews.set(next.current.revision, next.current.preview);
+    if (same && before) {
+      for (const row of before.contentTransfers) {
+        if (previews.size >= 8) break;
+        if (row.thumbnail && row.imageRevision) previews.set(row.imageRevision, row.thumbnail);
+      }
+    }
+    next.contentTransfers = next.contentTransfers.map((task) => {
+      const thumbnail =
+        task.kind === 'Image' && task.imageRevision && previews.get(task.imageRevision);
+      return thumbnail ? { ...task, thumbnail } : task;
+    });
     const events = this.cues.project(frame, next, before, recovering);
     this.publish(next);
     if (before && before.session !== next.session) {

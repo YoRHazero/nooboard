@@ -90,6 +90,8 @@ pub fn desktop(error: crate::error::Error) -> UiError {
         Error::Core(error) => core(error),
         Error::BackendUnavailable => ui("backendNotConnected"),
         Error::Closing => ui("closing"),
+        Error::Selection => ui("invalidSelection"),
+        Error::ReceiveDirectory => ui("receiveDirectory"),
         Error::Preferences => ui("desktopPreferences"),
         Error::TrayUnsupported => ui("trayUnsupported"),
         Error::Subscription => ui("subscription"),

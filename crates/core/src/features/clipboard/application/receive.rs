@@ -53,6 +53,7 @@ impl Runtime {
                     bytes: 0,
                     names: files.iter().map(|f| f.name.clone()).collect(),
                     kind: Some(kind),
+                    image_revision: None,
                     at_ms: crate::clock::now_ms(),
                 });
                 self.network
@@ -99,6 +100,15 @@ impl Runtime {
                 };
                 let clear_generation = self.history.clear_generation();
                 let result = self.apply(payload, Some(peer.clone())).await;
+                if result.is_ok()
+                    && let Some(op) = self.view.operations.iter_mut().find(|op| {
+                        op.id == transfer_id
+                            && op.incoming_peer.as_ref() == Some(&peer)
+                            && op.kind == Some(crate::ContentKind::Image)
+                    })
+                {
+                    op.image_revision = Some(self.view.current.revision);
+                }
                 if result.is_err() && text.is_none() {
                     self.view
                         .application_failures

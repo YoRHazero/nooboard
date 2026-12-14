@@ -18,5 +18,7 @@
   "demoCode": "Demo code: 48217396 · ",
   "birdMotion": "Inspect animations",
   "originalStage": "Live stage",
-  "connectionScenario": "Simulated device state"
+  "connectionScenario": "Simulated device state",
+  "receiveImageTest": "Receive test image",
+  "receiveFileTest": "Receive test file"
 }

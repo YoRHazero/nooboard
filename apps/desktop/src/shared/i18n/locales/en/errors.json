@@ -64,5 +64,7 @@
   "terminalFileExists": "A file or folder with this name already exists",
   "terminalInvalidFileName": "Enter a file name without slashes; . and .. are not valid names.",
   "updateUnavailable": "The update is no longer available. Restart nooboard to try again.",
-  "updateInstall": "Could not install the update. Please try again."
+  "updateInstall": "Could not install the update. Please try again.",
+  "invalidSelection": "Choose 1–256 available files. Compress folders before sending.",
+  "receiveDirectory": "Could not open the receive folder. Choose another folder."
 }

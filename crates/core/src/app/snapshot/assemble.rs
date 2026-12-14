@@ -72,6 +72,7 @@ pub(crate) fn assemble(
             let kind = op.kind?;
             Some(ContentTransfer {
                 key: transfer_key(row),
+                image_revision: op.image_revision,
                 id: row.id.clone(),
                 peer: row.peer.clone(),
                 device_name: name(&row.peer),

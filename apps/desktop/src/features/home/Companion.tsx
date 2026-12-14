@@ -18,7 +18,7 @@ export function Companion({
   support,
   onSettings,
 }: {
-  surface: 'book' | 'picker' | 'tree';
+  surface: 'book' | 'picker' | 'tree' | 'sill';
   active: boolean;
   support: Support;
   onSettings(): void;
@@ -33,11 +33,12 @@ export function Companion({
   const reduce = !useWorkspaceMotion();
   const paused = useSnapshot((s) => s.settings.paused);
   const visible = useSnapshot((s) => s.host.visible !== false) && active;
-  const inspecting = surface !== 'tree';
-  const { host, flight, landed } = usePerchFlight(inspecting, near, reduce || !visible);
+  const sill = surface === 'sill';
+  const inspecting = surface === 'picker' || surface === 'book';
+  const { host, flight, landed } = usePerchFlight(inspecting, near, reduce || !visible || sill);
   const [hoverPending, setHoverPending] = useState(false);
   const available = !reduce && !open && !paused && visible;
-  const canHop = available && !inspecting;
+  const canHop = available && !inspecting && !sill;
   const resting = available && surface !== 'picker' && !performing;
   // Use the activity being performed, not a newer item queued behind it.
   useLayoutEffect(() => {
@@ -67,13 +68,13 @@ export function Companion({
     if (!active) return;
     perch.current = resting
       ? {
-          place: inspecting ? 'book' : near ? 'tip' : 'branch',
+          place: inspecting ? 'book' : near && !sill ? 'tip' : 'branch',
           hop() {
             if (canHop && !host.current?.matches(':hover,:focus-within')) move(!near);
           },
         }
       : null;
-  }, [host, active, resting, inspecting, near, canHop, move]);
+  }, [host, active, resting, inspecting, near, canHop, move, sill]);
   useLayoutEffect(() => {
     if (!active) {
       setOpen(false);
@@ -96,7 +97,7 @@ export function Companion({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div ref={host} className="roost" hidden={!active}>
         <div className="bough" aria-hidden="true" />
-        {available && (
+        {available && !sill && (
           <button
             type="button"
             className="beckon"
@@ -142,6 +143,7 @@ export function Companion({
               <Mascot
                 companion
                 active={active}
+                sill={sill}
                 welcome={canHop && !performing}
                 flight={flight}
                 perch={perch}

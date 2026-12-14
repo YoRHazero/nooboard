@@ -145,11 +145,13 @@ export function AppShell({
   const active = clipboard ? 'home' : page;
   const inspectingMotion = motionPreview && page === 'home';
   const grove = clipboard && !inspectingMotion;
+  const room = page === 'transfers';
+  const showBird = grove || room;
   // Load only on the first visit. The WebGL context then lives with the shell.
-  const [visitedGrove, setVisitedGrove] = useState(grove);
+  const [visitedGrove, setVisitedGrove] = useState(showBird);
   useEffect(() => {
-    if (grove) setVisitedGrove(true);
-  }, [grove]);
+    if (showBird) setVisitedGrove(true);
+  }, [showBird]);
   return (
     <MotionConfig reducedMotion={viewTransition ? 'never' : 'always'}>
       <div
@@ -228,7 +230,7 @@ export function AppShell({
         >
           <div className="main-inner" inert={!!connectionError} data-choosing={addressOpen}>
             <header className="page-header" hidden={page === 'terminal'}>
-              <div className="page-title">
+              <div className={room ? 'sr-only' : 'page-title'}>
                 <h1 title={clipboard ? localName : undefined}>
                   {clipboard ? localName || pages.home.title : pages[page].title}
                 </h1>
@@ -252,11 +254,22 @@ export function AppShell({
                   </button>
                 </ChoiceRail>
               )}
-              {(grove || visitedGrove) && (
+              {room && (
+                <div className="round-window" aria-hidden="true">
+                  <div className="window-view">
+                    <i />
+                    <div />
+                  </div>
+                  <div className="window-frame" />
+                </div>
+              )}
+              {(showBird || visitedGrove) && (
                 <Companion
-                  active={grove}
+                  active={showBird}
                   support={support}
-                  surface={addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'}
+                  surface={
+                    room ? 'sill' : addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'
+                  }
                   onSettings={() => navigate('settings')}
                 />
               )}

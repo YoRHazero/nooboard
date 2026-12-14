@@ -77,6 +77,9 @@ pub struct ContentTransfer {
     pub device_name: String,
     pub incoming: bool,
     pub kind: ContentKind,
+    /// Match only the clipboard thumbnail produced by this image operation.
+    #[serde(skip)]
+    pub image_revision: Option<u64>,
     pub names: Vec<String>,
     pub total_bytes: u64,
     pub completed_bytes: u64,

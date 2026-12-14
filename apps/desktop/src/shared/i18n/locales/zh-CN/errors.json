@@ -64,5 +64,7 @@
   "terminalFileExists": "已存在同名文件或文件夹",
   "terminalInvalidFileName": "名称不能包含斜杠，也不能是 . 或 ..。",
   "updateUnavailable": "更新已不可用，请重启 nooboard 后重试。",
-  "updateInstall": "更新安装失败，请重试。"
+  "updateInstall": "更新安装失败，请重试。",
+  "invalidSelection": "请选择 1 至 256 个可读取的普通文件。文件夹请先压缩。",
+  "receiveDirectory": "无法打开接收目录。请重新选择目录。"
 }
