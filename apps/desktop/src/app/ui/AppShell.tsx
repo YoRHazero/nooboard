@@ -217,7 +217,6 @@ export function AppShell({
             >
               <Monitor size={17} />
               <span>{pages.devices.title}</span>
-              {!clipboard && <span className="device-count">{online}</span>}
             </button>
             <IconButton
               label={pages.settings.title}

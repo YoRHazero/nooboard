@@ -115,12 +115,6 @@
   background: var(--ink-wash);
   color: var(--accent);
 }
-.peers-key {
-  font-variant-numeric: tabular-nums;
-}
-.device-count {
-  color: var(--muted);
-}
 .app-main {
   min-width: 0;
   overflow: auto;
