@@ -9,7 +9,7 @@ import { useAcknowledgeNavigationMutation } from '../../shared/queries/useAcknow
 import { AuthenticationPrompt, TerminalNotices } from '../../features/terminal/index';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useI18n } from '../../shared/i18n/react';
-import { useEffect, useState, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, type ReactNode } from 'react';
 import { ChoiceRail } from '../../shared/ui/ChoiceRail';
 import { MotionConfig } from 'motion/react';
 import {
@@ -45,6 +45,7 @@ const paths = {
   terminal: '/terminal',
 } as const;
 type Page = keyof typeof paths;
+const isClipboard = (page: Page) => page === 'home' || page === 'history';
 
 export function AppShell({
   footer,
@@ -106,11 +107,15 @@ export function AppShell({
     main.current?.scrollTo({ top: 0 });
     clearError();
   }, [pathname, clearError]);
-  const clipboard = page === 'home' || page === 'history';
+  const clipboard = isClipboard(page);
+  useLayoutEffect(() => {
+    // A quick reversal can leave the outgoing snapshot over the live bird.
+    if (clipboard) document.activeViewTransition?.skipTransition();
+  }, [clipboard]);
   const navigate = (next: Page) => {
-    // Keep the live WebGL canvas visible during the in-place history transition.
-    const withinClipboard = clipboard && (next === 'home' || next === 'history');
-    void routeNavigate({ to: paths[next], viewTransition: !withinClipboard && viewTransition });
+    // Grove animates the live scene on entry. WebKit can replay an earlier
+    // frame when a route snapshot hands back to the moving branch and canvas.
+    void routeNavigate({ to: paths[next], viewTransition: viewTransition && !isClipboard(next) });
     main.current?.scrollTo({ top: 0 });
     clearError();
   };
