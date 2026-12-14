@@ -204,7 +204,14 @@ export function TerminalNotices() {
   useEffect(() => {
     if (notice === 'lagged')
       toast.warning(t('terminal:lagged'), { id: 'terminal-lagged', duration: Infinity });
-    if (notice) clearNotice();
+    // Keep a failed line visible on the switchboard until acknowledged.
+    if (
+      notice &&
+      (notice === 'lagged' ||
+        notice.kind === 'file' ||
+        (notice.result !== 'failed' && !notice.error))
+    )
+      clearNotice();
   }, [notice, clearNotice, t]);
   useEffect(() => {
     const issue = workspace.issue;

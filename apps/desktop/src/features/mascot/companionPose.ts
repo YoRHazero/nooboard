@@ -159,7 +159,8 @@ function sendPose(p: number) {
 
 // The sill has its own rhythm. The chest rises first, then the wings and
 // forelock follow. Only the longer blink lets the head sink into the down.
-export function sillPose(time: number): CottonPose {
+export function sillPose(time: number, wire = false): CottonPose {
+  const glance = wire ? beat(time % 18, 4.8, 6.05, 7.45) : 0;
   const phase = time * 1.65 + 0.18 * Math.sin(time * 0.73);
   const breath = Math.sin(phase);
   const t = time % 22;
@@ -173,9 +174,10 @@ export function sillPose(time: number): CottonPose {
     stretch: 0.015 * breath - 0.032 * drowsy,
     wing: 0.018 * Math.sin(phase - 0.4),
     eyes: 1 - 0.97 * (blink + slowBlink),
-    tilt: -0.025 * drowsy,
+    tilt: -0.025 * drowsy - 0.105 * glance,
     pitch: 0.024 - 0.012 * breath,
-    headDip: 0.095 * drowsy,
+    headDip: 0.095 * drowsy + 0.16 * glance,
+    headTurn: 0.27 * glance,
     yaw: 0.36,
     curl: 0.03 * Math.sin(phase - 0.7) - 0.075 * drowsy,
   };

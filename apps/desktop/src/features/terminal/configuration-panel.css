@@ -31,12 +31,6 @@
 .tree-chevron[aria-expanded='true'] > svg {
   transform: rotate(90deg);
 }
-.terminal-config-count {
-  margin-left: 8px;
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 400;
-}
 .terminal-config-tools,
 .tree-actions {
   display: flex;
@@ -44,7 +38,6 @@
   gap: 2px;
 }
 .terminal-config-body {
-  max-height: min(32vh, 320px);
   overflow: auto;
   border-top: 1px solid var(--line);
   padding: 7px;

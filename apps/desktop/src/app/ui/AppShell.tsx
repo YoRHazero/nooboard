@@ -6,7 +6,13 @@ import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
 import { useActionFeedback } from '../../shared/action-feedback';
 import { useReconnectMutation } from '../../shared/queries/useReconnectMutation';
 import { useAcknowledgeNavigationMutation } from '../../shared/queries/useAcknowledgeNavigationMutation';
-import { AuthenticationPrompt, TerminalNotices } from '../../features/terminal/index';
+import {
+  AuthenticationPrompt,
+  TerminalNotices,
+  StationSignal,
+  Lookout,
+  useWorkbenchVisible,
+} from '../../features/terminal/index';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useI18n } from '../../shared/i18n/react';
 import { useEffect, useLayoutEffect, useState, useRef, type ReactNode } from 'react';
@@ -104,7 +110,10 @@ export function AppShell({
   }, [pathname, clearError]);
   const clipboard = isClipboard(page);
   const room = page === 'transfers';
-  const liveScene = clipboard || room;
+  const terminal = page === 'terminal';
+  const workbench = useWorkbenchVisible();
+  const station = terminal && !workbench;
+  const liveScene = clipboard || room || terminal;
   useLayoutEffect(() => {
     // A quick reversal can leave the outgoing snapshot over the live navigation.
     if (liveScene) document.activeViewTransition?.skipTransition();
@@ -114,7 +123,8 @@ export function AppShell({
     // the selected segment until its slide has already finished.
     void routeNavigate({
       to: paths[next],
-      viewTransition: viewTransition && !isClipboard(next) && next !== 'transfers',
+      viewTransition:
+        viewTransition && !isClipboard(next) && next !== 'transfers' && next !== 'terminal',
     });
     main.current?.scrollTo({ top: 0 });
     clearError();
@@ -150,7 +160,7 @@ export function AppShell({
   const active = clipboard ? 'home' : page;
   const inspectingMotion = motionPreview && page === 'home';
   const grove = clipboard && !inspectingMotion;
-  const showBird = liveScene && !inspectingMotion;
+  const showBird = (clipboard || room || station) && !inspectingMotion;
   // Load only on the first visit. The WebGL context then lives with the shell.
   const [visitedGrove, setVisitedGrove] = useState(showBird);
   useEffect(() => {
@@ -162,6 +172,7 @@ export function AppShell({
         className="app-shell"
         data-space={inspectingMotion ? 'preview' : active}
         data-paused={settings.paused}
+        data-working={terminal && workbench}
       >
         {grove && <Grove support={support} />}
         <header className="topbar">
@@ -190,6 +201,7 @@ export function AppShell({
                   >
                     <Icon size={16} />
                     <span>{pages[key].title}</span>
+                    {key === 'terminal' && <StationSignal />}
                     {key === 'transfers' && pending > 0 && (
                       <span
                         className="in-flight"
@@ -232,8 +244,8 @@ export function AppShell({
           ref={main}
         >
           <div className="main-inner" inert={!!connectionError} data-choosing={addressOpen}>
-            <header className="page-header" hidden={page === 'terminal'}>
-              <div className={room ? 'sr-only' : 'page-title'}>
+            <header className="page-header" aria-hidden={terminal || undefined}>
+              <div className={room || terminal ? 'sr-only' : 'page-title'}>
                 <h1 title={clipboard ? localName : undefined}>
                   {clipboard ? localName || pages.home.title : pages[page].title}
                 </h1>
@@ -266,12 +278,21 @@ export function AppShell({
                   <div className="window-frame" />
                 </div>
               )}
+              {terminal && <Lookout />}
               {(showBird || visitedGrove) && (
                 <Companion
                   active={showBird}
                   support={support}
                   surface={
-                    room ? 'sill' : addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'
+                    terminal
+                      ? 'wire'
+                      : room
+                        ? 'sill'
+                        : addressOpen
+                          ? 'picker'
+                          : page === 'history'
+                            ? 'book'
+                            : 'tree'
                   }
                   onSettings={() => navigate('settings')}
                 />

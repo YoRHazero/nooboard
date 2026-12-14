@@ -35,7 +35,7 @@ export function Mascot({
   companion?: boolean;
   active?: boolean;
   welcome?: boolean;
-  sill?: boolean;
+  sill?: false | 'sill' | 'wire';
   flight?: RefObject<Flight>;
   perch?: RefObject<IdlePerch | null>;
   support?: CompanionSupport;

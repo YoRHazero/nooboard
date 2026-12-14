@@ -197,5 +197,19 @@
   "autoInputDuplicate": "Each prompt prefix must be unique.",
   "addAutoInput": "Add input rule",
   "autoInputFailed": "Automatic input failed · {{name}}",
-  "autoInputsHelp": "About automatic input"
+  "autoInputsHelp": "About automatic input",
+  "switchboard": "Switchboard",
+  "boardHint": "Back to switchboard · keep tasks running",
+  "standby": "Standby",
+  "liveLines_one": "{{count, number}} active line",
+  "liveLines_other": "{{count, number}} active lines",
+  "stationIdle": "No active lines",
+  "stationHelp": "Start a session, command or tunnel from your configurations.",
+  "needHost": "Add an SSH target first.",
+  "stopImpact": "Stopping this command will also stop these tasks.",
+  "openRun": "Open {{name}}",
+  "searchConfigs": "Find a configuration",
+  "noMatches": "No matching configurations",
+  "attention": "Needs attention",
+  "linked": "Connected to {{names}}"
 }

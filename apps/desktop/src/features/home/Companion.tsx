@@ -18,7 +18,7 @@ export function Companion({
   support,
   onSettings,
 }: {
-  surface: 'book' | 'picker' | 'tree' | 'sill';
+  surface: 'book' | 'picker' | 'tree' | 'sill' | 'wire';
   active: boolean;
   support: Support;
   onSettings(): void;
@@ -33,7 +33,7 @@ export function Companion({
   const reduce = !useWorkspaceMotion();
   const paused = useSnapshot((s) => s.settings.paused);
   const visible = useSnapshot((s) => s.host.visible !== false) && active;
-  const sill = surface === 'sill';
+  const sill = surface === 'sill' || surface === 'wire';
   const inspecting = surface === 'picker' || surface === 'book';
   const { host, flight, landed } = usePerchFlight(inspecting, near, reduce || !visible || sill);
   const [hoverPending, setHoverPending] = useState(false);
@@ -145,7 +145,7 @@ export function Companion({
               <Mascot
                 companion
                 active={active}
-                sill={sill}
+                sill={sill ? surface : false}
                 welcome={canHop && !performing}
                 flight={flight}
                 perch={perch}

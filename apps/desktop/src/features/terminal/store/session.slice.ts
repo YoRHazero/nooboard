@@ -1,6 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { TerminalTarget, TerminalEnded, TerminalWorkspaceView } from '../../../shared/types';
 export interface TerminalSessionState {
+  workbench: boolean;
   selected: TerminalTarget | null;
   draining: TerminalTarget | null;
   collapsed: readonly string[];
@@ -16,6 +17,7 @@ export interface TerminalSessionState {
 export interface SessionSlice extends TerminalSessionState {
   selectionIntent: number;
   select(target: TerminalTarget | null): void;
+  showBoard(): void;
   clearNotice(): void;
   observedRuns: readonly string[];
   collapse(target: TerminalTarget, workspace: TerminalWorkspaceView): void;
@@ -26,6 +28,7 @@ export interface SessionSlice extends TerminalSessionState {
   resetSession(): void;
 }
 export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice> = (set, get) => ({
+  workbench: false,
   selected: null,
   draining: null,
   collapsed: [],
@@ -37,10 +40,15 @@ export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice
     set((state) => ({
       selectionIntent: state.selectionIntent + 1,
       selected: target,
+      workbench: !!target,
       collapsed: target
         ? state.collapsed.filter((key) => key !== `${target.kind}:${target.id}`)
         : state.collapsed,
     })),
+  // Leave every tab and its bounded output subscription intact. Invalidate
+  // outstanding start requests so their replies cannot take focus back.
+  showBoard: () =>
+    set((state) => ({ workbench: false, selectionIntent: state.selectionIntent + 1 })),
   clearNotice: () => set({ notice: null }),
   collapse: (target, workspace) => {
     const key = `${target.kind}:${target.id}`;
@@ -88,6 +96,7 @@ export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice
     ) {
       set({
         selected,
+        workbench: !!selected && state.workbench,
         collapsed: [...collapsed],
         observedRuns: [...current],
       });
@@ -95,6 +104,7 @@ export const createSessionSlice: StateCreator<SessionSlice, [], [], SessionSlice
   },
   resetSession: () =>
     set({
+      workbench: false,
       selected: null,
       draining: null,
       collapsed: [],

@@ -83,6 +83,8 @@ export class TerminalStreams {
   private show(target: TerminalTarget | null) {
     this.publish({
       selected: target,
+      // A shell needs keyboard focus. Commands and tunnels can start in place.
+      workbench: target?.kind === 'terminal' || this.state.workbench,
       collapsed: target
         ? this.state.collapsed.filter((key) => key !== terminalKey(target))
         : this.state.collapsed,

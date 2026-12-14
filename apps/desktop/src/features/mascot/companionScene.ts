@@ -90,7 +90,7 @@ export async function createCompanion(
   let reduced = false,
     asleep = false,
     disposed = false;
-  let sill = false;
+  let sill: false | 'sill' | 'wire' = false;
   let sillTime = 0;
   let targetX = 0,
     targetY = 0,
@@ -128,7 +128,7 @@ export async function createCompanion(
     const interactive = !sill && !reduced;
     if (sill) sillTime += dt;
     let pose = sill
-      ? sillPose(reduced ? 0 : sillTime)
+      ? sillPose(reduced ? 0 : sillTime, sill === 'wire')
       : companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
     // A manual send may preempt the copy nod halfway down.
     if (interactive && glancePitch && elapsed < 0.15) {
@@ -338,7 +338,7 @@ export async function createCompanion(
     sleep,
     wake,
     theme,
-    setSill(value: boolean) {
+    setSill(value: typeof sill) {
       if (sill === value) return;
       sill = value;
       endArrival();

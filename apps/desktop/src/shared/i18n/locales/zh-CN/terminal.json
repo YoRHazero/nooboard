@@ -197,5 +197,19 @@
   "autoInputDuplicate": "提示前缀不能重复。",
   "addAutoInput": "添加输入规则",
   "autoInputFailed": "自动输入失败 · {{name}}",
-  "autoInputsHelp": "自动输入说明"
+  "autoInputsHelp": "自动输入说明",
+  "switchboard": "值班台",
+  "boardHint": "返回值班台，任务继续运行",
+  "standby": "待机",
+  "liveLines_one": "{{count, number}} 条线路",
+  "liveLines_other": "{{count, number}} 条线路",
+  "stationIdle": "暂无运行中的任务",
+  "stationHelp": "从左侧配置启动会话、命令或隧道。",
+  "needHost": "请先添加 SSH 目标。",
+  "stopImpact": "停止此命令会同时停止以下任务。",
+  "openRun": "查看 {{name}}",
+  "searchConfigs": "查找配置",
+  "noMatches": "没有匹配的配置",
+  "attention": "需处理",
+  "linked": "关联任务 {{names}}"
 }

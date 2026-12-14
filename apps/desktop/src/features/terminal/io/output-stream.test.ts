@@ -286,3 +286,60 @@ it('rebuilds the display without sending terminal replies twice after remount or
   expect(io.outputCursor(target)).not.toBe(first);
   io.dispose();
 });
+
+it('returns to the switchboard without closing the shell or losing output', async () => {
+  const workspace = terminalFixture();
+  const ui = createTerminalStore();
+  const p = pendingTransport();
+  const io = new TerminalStreams(
+    p.transport,
+    () => true,
+    () => 64,
+    ui,
+    () => workspace,
+  );
+  const target: TerminalTarget = { kind: 'terminal', id: 'live' };
+  const opening = io.startLocal('local');
+  workspace.runs = [run(target)];
+  io.reconcile(workspace);
+  p.finish(target);
+  await opening;
+  expect(ui.getState().workbench).toBe(true);
+  const buffer = io.buffer(target)!;
+  ui.getState().showBoard();
+  expect(ui.getState().workbench).toBe(false);
+  expect(p.aborted()).toBe(false);
+  await buffer.accept({ type: 'data', data: { sequence: '1', offset: '0', bytes: [65, 66] } });
+  io.reconcile(workspace);
+  expect(ui.getState().workbench).toBe(false);
+  ui.getState().select(target);
+  expect(ui.getState().workbench).toBe(true);
+  expect(io.buffer(target)).toBe(buffer);
+  expect([...buffer.observe(() => {}).bytes]).toEqual([65, 66]);
+  expect(p.transport.request).not.toHaveBeenCalled();
+  io.dispose();
+});
+it('keeps commands on the board and ignores late start replies after returning', async () => {
+  const ui = createTerminalStore();
+  const p = pendingTransport();
+  const io = new TerminalStreams(
+    p.transport,
+    () => true,
+    () => 64,
+    ui,
+    terminalFixture,
+  );
+  const opening = io.start({ kind: 'command', id: 'config' });
+  const command: TerminalTarget = { kind: 'command', id: 'running' };
+  p.finish(command);
+  await opening;
+  expect(ui.getState().workbench).toBe(false);
+  ui.getState().select(command);
+  const local = io.startLocal('local');
+  ui.getState().showBoard();
+  p.finish({ kind: 'terminal', id: 'reply' });
+  await local;
+  expect(ui.getState().workbench).toBe(false);
+  expect(ui.getState().selected).toEqual(command);
+  io.dispose();
+});

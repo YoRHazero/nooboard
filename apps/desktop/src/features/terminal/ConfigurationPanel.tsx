@@ -12,7 +12,8 @@ import {
   Plus,
   Server,
   Settings2,
-  Square,
+  Search,
+  X,
   TerminalSquare,
   Trash2,
 } from 'lucide-react';
@@ -22,15 +23,15 @@ import { useI18n } from '../../shared/i18n/react';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { Menu, type MenuAction } from '../../shared/ui/Menu';
 import { Dialog } from '../../shared/ui/Dialog';
-import type { TerminalConfigView, TerminalResourceKind, TerminalRunView } from '../../shared/types';
+import type { TerminalConfigView, TerminalResourceKind } from '../../shared/types';
 import { useDeleteConfigMutation } from './queries/useDeleteConfigMutation';
 import { useCopyConfigMutation } from './queries/useCopyConfigMutation';
 import { useStartMutation } from './queries/useStartMutation';
 import { useStartLocalMutation } from './queries/useStartLocalMutation';
-import { useStopMutation } from './queries/useStopMutation';
+
 import { useTerminalStore } from './store';
 import { configParent, configUsage, LOCAL_SHELL, LOCAL_TARGET } from './configuration';
-import { terminalKey } from './identity';
+
 import { ConfigEditor } from './ConfigEditor';
 import { RuntimeOptions } from './RuntimeOptions';
 import './configuration-panel.css';
@@ -129,13 +130,16 @@ export function ConfigurationPanel() {
   const startLocal = useStartLocalMutation();
   const copy = useCopyConfigMutation();
   const remove = useDeleteConfigMutation();
-  const stop = useStopMutation();
-  const { execute, pending } = useActionFeedback([start, startLocal, copy, remove, stop]);
+  const [query, setQuery] = useState<string | null>(null);
+  const term = query?.trim().toLocaleLowerCase() ?? '';
+  const matches = (name: string) => name.toLocaleLowerCase().includes(term);
+  const { execute, pending } = useActionFeedback([start, startLocal, copy, remove]);
   const { t } = useI18n();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState<TerminalConfigView | null>(null);
   const [options, setOptions] = useState(false);
-  const opened = (id: string) => !ui.foldedNodes.includes(id);
+  const [chooseHost, setChooseHost] = useState(false);
+  const opened = (id: string) => !!term || !ui.foldedNodes.includes(id);
   const configs = workspace.configs;
   const configActions = (config: TerminalConfigView): MenuAction[] => {
     const usage = configUsage(config.id, workspace, ui.pending);
@@ -223,30 +227,6 @@ export function ConfigurationPanel() {
       }))}
     />
   );
-  const runRow = (run: TerminalRunView) => (
-    <TreeRow
-      key={terminalKey(run.target)}
-      label={run.name}
-      icon={<span className={`terminal-status terminal-status--${run.phase}`} />}
-      selected={
-        !ui.selectedConfig && !!ui.selected && terminalKey(ui.selected) === terminalKey(run.target)
-      }
-      detail={`${t(`terminal:${run.phase}`)}${ui.collapsed.includes(terminalKey(run.target)) ? ` · ${t('terminal:minimized')}` : ''}`}
-      onSelect={() => {
-        ui.clearConfigSelection();
-        ui.select(run.target);
-      }}
-      actions={
-        <IconButton
-          label={t('terminal:stopNamed', { name: run.name })}
-          disabled={run.phase === 'stopping' || stop.isPending}
-          onClick={() => void execute(() => stop.mutateAsync({ target: run.target }))}
-        >
-          <Square size={12} />
-        </IconButton>
-      }
-    />
-  );
   const configRow = (config: TerminalConfigView) => {
     const Icon = icons[config.kind];
     const runs = workspace.runs.filter((r) => r.configId === config.id);
@@ -257,9 +237,10 @@ export function ConfigurationPanel() {
         icon={<Icon size={15} />}
         selected={ui.selectedConfig === config.id}
         detail={`${t(`terminal:${config.kind}`)}${runs.length ? ` · ${runs.length}` : ''}`}
-        open={opened(config.id)}
-        onToggle={() => ui.toggleNode(config.id)}
-        onSelect={() => ui.revealConfig(config.id, configParent(config))}
+        onSelect={() => {
+          if (runs.length === 1) ui.select(runs[0].target);
+          else ui.revealConfig(config.id, configParent(config));
+        }}
         actions={
           <>
             <IconButton
@@ -275,9 +256,7 @@ export function ConfigurationPanel() {
             {more(config)}
           </>
         }
-      >
-        {runs.map(runRow)}
-      </TreeRow>
+      />
     );
   };
   const targets: (TerminalConfigView | null)[] = [null, ...configs.filter((c) => c.kind === 'ssh')];
@@ -286,28 +265,87 @@ export function ConfigurationPanel() {
     <>
       <section className="terminal-config-panel" aria-label={t('terminal:configurations')}>
         <header className="terminal-config-header">
-          <button
-            className="terminal-config-toggle"
-            aria-label={t('terminal:configurations')}
-            title={t('terminal:configurations')}
-            aria-expanded={ui.configurationsOpen}
-            aria-controls="configuration-tree"
-            onClick={ui.toggleConfigurations}
-          >
-            <ChevronRight size={16} />
-            <span>{t('terminal:configurations')}</span>
-            <span className="terminal-config-count">
-              {workspace.runs.length} {t('terminal:active')}
-            </span>
-          </button>
-          <div className="terminal-config-tools">
-            <IconButton label={t('terminal:newTarget')} onClick={() => setEditor({ kind: 'ssh' })}>
-              <Plus size={17} />
-            </IconButton>
-            <IconButton label={t('terminal:options')} onClick={() => setOptions(true)}>
-              <Settings2 size={17} />
-            </IconButton>
-          </div>
+          {query !== null ? (
+            <label className="station-search">
+              <Search size={15} />
+              <input
+                autoFocus
+                type="text"
+                aria-label={t('terminal:searchConfigs')}
+                placeholder={t('terminal:searchConfigs')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setQuery(null);
+                }}
+              />
+              <IconButton label={t('common:close')} onClick={() => setQuery(null)}>
+                <X size={15} />
+              </IconButton>
+            </label>
+          ) : (
+            <>
+              <button
+                className="terminal-config-toggle"
+                aria-label={t('terminal:configurations')}
+                title={t('terminal:configurations')}
+                aria-expanded={ui.configurationsOpen}
+                aria-controls="configuration-tree"
+                onClick={ui.toggleConfigurations}
+              >
+                <ChevronRight size={16} />
+                <span>{t('terminal:configurations')}</span>
+              </button>
+              <div className="terminal-config-tools">
+                <IconButton
+                  label={t('terminal:searchConfigs')}
+                  onClick={() => {
+                    if (!ui.configurationsOpen) ui.toggleConfigurations();
+                    setQuery('');
+                  }}
+                >
+                  <Search size={15} />
+                </IconButton>
+                <Menu
+                  trigger={
+                    <IconButton label={t('terminal:new')}>
+                      <Plus size={17} />
+                    </IconButton>
+                  }
+                  actions={[
+                    {
+                      label: t('terminal:newTarget'),
+                      icon: <Server size={15} />,
+                      onSelect: () => setEditor({ kind: 'ssh' }),
+                    },
+                    {
+                      label: t('terminal:terminal'),
+                      icon: <TerminalSquare size={15} />,
+                      onSelect: () => setEditor({ kind: 'terminal' }),
+                    },
+                    {
+                      label: t('terminal:command'),
+                      icon: <Command size={15} />,
+                      onSelect: () => setEditor({ kind: 'command' }),
+                    },
+                    {
+                      label: t('terminal:tunnel'),
+                      icon: <Cable size={15} />,
+                      disabled: targets.length === 1,
+                      reason: targets.length === 1 ? t('terminal:needHost') : undefined,
+                      onSelect: () =>
+                        targets.length === 2
+                          ? setEditor({ kind: 'tunnel', sshTarget: targets[1]?.id })
+                          : setChooseHost(true),
+                    },
+                  ]}
+                />
+                <IconButton label={t('terminal:options')} onClick={() => setOptions(true)}>
+                  <Settings2 size={17} />
+                </IconButton>
+              </div>
+            </>
+          )}
         </header>
         <div className="tree-reveal" inert={!ui.configurationsOpen}>
           <div className="terminal-config-body" id="configuration-tree">
@@ -318,10 +356,15 @@ export function ConfigurationPanel() {
             >
               {targets.map((target) => {
                 const id = target?.id ?? LOCAL_TARGET;
-                const children = configs.filter((c) => c.kind !== 'ssh' && configParent(c) === id);
-                const directRuns = workspace.runs.filter(
-                  (r) => !r.configId && (r.sshTarget || LOCAL_TARGET) === id,
+                const hostMatches = matches(target?.data.name ?? t('terminal:local'));
+                const children = configs.filter(
+                  (c) =>
+                    c.kind !== 'ssh' &&
+                    configParent(c) === id &&
+                    (hostMatches || matches(c.data.name)),
                 );
+                const localShell = !target && (hostMatches || matches(t('terminal:localShell')));
+                if (!hostMatches && !children.length && !localShell) return null;
                 return (
                   <TreeRow
                     key={id}
@@ -342,14 +385,13 @@ export function ConfigurationPanel() {
                       </>
                     }
                   >
-                    {!target && (
+                    {localShell && (
                       <TreeRow
                         label={t('terminal:localShell')}
                         icon={<TerminalSquare size={15} />}
                         detail={t('terminal:builtinConfig')}
-                        open={opened(LOCAL_SHELL)}
-                        onToggle={() => ui.toggleNode(LOCAL_SHELL)}
-                        onSelect={() => ui.toggleNode(LOCAL_SHELL)}
+                        selected={ui.selectedConfig === LOCAL_SHELL}
+                        onSelect={() => ui.revealConfig(LOCAL_SHELL, LOCAL_TARGET)}
                         actions={
                           <IconButton
                             label={t('terminal:newLocal')}
@@ -364,19 +406,41 @@ export function ConfigurationPanel() {
                             <Play size={14} />
                           </IconButton>
                         }
-                      >
-                        {directRuns.map(runRow)}
-                      </TreeRow>
+                      />
                     )}
                     {children.map(configRow)}
-                    {target && directRuns.map(runRow)}
                   </TreeRow>
                 );
               })}
             </ul>
+            <p className="station-no-match">{t('terminal:noMatches')}</p>
           </div>
         </div>
       </section>
+      {chooseHost && (
+        <Dialog title={t('terminal:selectTarget')} onClose={() => setChooseHost(false)}>
+          <div className="station-hosts">
+            {configs.map(
+              (config) =>
+                config.kind === 'ssh' && (
+                  <Button
+                    key={config.id}
+                    onClick={() => {
+                      setChooseHost(false);
+                      setEditor({ kind: 'tunnel', sshTarget: config.id });
+                    }}
+                  >
+                    <Server size={16} />
+                    {config.data.name}
+                    <small>
+                      {config.data.username}@{config.data.address.value}
+                    </small>
+                  </Button>
+                ),
+            )}
+          </div>
+        </Dialog>
+      )}
       {editor &&
         ('kind' in editor ? (
           <ConfigEditor
