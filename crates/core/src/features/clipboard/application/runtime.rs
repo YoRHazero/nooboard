@@ -33,7 +33,7 @@ pub(crate) enum Request {
     Files {
         pause_generation: u64,
         targets: Vec<String>,
-        paths: Vec<std::path::PathBuf>,
+        sources: Vec<crate::FileSource>,
         reply: Reply<()>,
     },
     Cancel {
@@ -390,17 +390,12 @@ impl Runtime {
             }
             Request::Files {
                 pause_generation,
-                paths,
+                sources,
                 targets,
                 reply,
             } => {
                 let result = self
-                    .send_payload(
-                        crate::contracts::clipboard::Payload::Files(paths),
-                        targets,
-                        false,
-                        pause_generation,
-                    )
+                    .send_input(send::Input::Selection(sources), targets, pause_generation)
                     .await
                     .map(|_| ());
                 self.reply(reply, result);

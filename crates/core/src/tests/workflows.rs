@@ -152,6 +152,93 @@ async fn images_and_files_share_application_path_and_saved_files_survive_clipboa
     sb.shutdown().await.unwrap();
 }
 #[tokio::test]
+async fn selected_folders_arrive_as_files_but_clipboard_paths_never_recurse() {
+    let (a, b) = (Clipboard::new(), Clipboard::new());
+    let (mut sa, aa) = start(&a).await;
+    let (mut sb, ab) = start(&b).await;
+    pair(&aa, &ab).await;
+    let source = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    ab.set_settings(Settings {
+        receive_directory: Some(destination.path().into()),
+        ..ab.status().settings
+    })
+    .await
+    .unwrap();
+    let folder = source.path().join("pictures");
+    let plain = source.path().join("notes.txt");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("one"), b"picture").unwrap();
+    std::fs::write(&plain, b"notes").unwrap();
+    a.copy(Payload::Files(vec![folder.clone()]));
+    let id = aa.send_current().await.unwrap();
+    wait(&aa, |s| {
+        s.content_transfers
+            .iter()
+            .any(|t| t.id == id && t.stage == ContentStage::Failed)
+    })
+    .await;
+    assert_eq!(std::fs::read_dir(destination.path()).unwrap().count(), 0);
+
+    aa.prepare_file_send(vec![ab.status().noob_id])
+        .unwrap()
+        .send_selection(vec![FileSource::File(plain), FileSource::ZipFolder(folder)])
+        .await
+        .unwrap();
+    wait(&aa, |s| {
+        s.content_transfers
+            .iter()
+            .any(|t| t.stage == ContentStage::Completed && t.names == ["notes.txt", "pictures.zip"])
+    })
+    .await;
+    let snapshot = b.state.borrow().clone().unwrap();
+    let ReadState::Ready(Payload::Files(paths)) = snapshot.content else {
+        panic!("expected files")
+    };
+    assert_eq!(paths.len(), 2);
+    assert_eq!(std::fs::read(&paths[0]).unwrap(), b"notes");
+    assert_eq!(paths[1].file_name().unwrap(), "pictures.zip");
+    assert!(std::fs::read(&paths[1]).unwrap().starts_with(b"PK\x03\x04"));
+    sa.shutdown().await.unwrap();
+    sb.shutdown().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn archive_links_fail_before_any_part_of_a_mixed_batch_arrives() {
+    let (a, b) = (Clipboard::new(), Clipboard::new());
+    let (mut sa, aa) = start(&a).await;
+    let (mut sb, ab) = start(&b).await;
+    pair(&aa, &ab).await;
+    let source = tempfile::tempdir().unwrap();
+    let directory = source.path().join("album");
+    std::fs::create_dir(&directory).unwrap();
+    let file = source.path().join("notes.txt");
+    std::fs::write(&file, b"notes").unwrap();
+    std::os::unix::fs::symlink(&file, directory.join("link")).unwrap();
+    aa.prepare_file_send(vec![ab.status().noob_id])
+        .unwrap()
+        .send_selection(vec![
+            FileSource::File(file),
+            FileSource::ZipFolder(directory),
+        ])
+        .await
+        .unwrap();
+    wait(&aa, |s| {
+        s.content_transfers.iter().any(|row| {
+            row.stage == ContentStage::Failed
+                && row.error == Some(TransferFailure::ArchiveLink)
+                && row.prepared_files.is_none()
+                && row.completed_bytes == 0
+        })
+    })
+    .await;
+    assert!(ab.snapshot().content_transfers.is_empty());
+    sa.shutdown().await.unwrap();
+    sb.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn real_pairing_persists_verified_identity_and_dismiss_does_not_revoke_success() {
     let a = Clipboard::new();
     let b = Clipboard::new();

@@ -65,6 +65,6 @@
   "terminalInvalidFileName": "Enter a file name without slashes; . and .. are not valid names.",
   "updateUnavailable": "The update is no longer available. Restart nooboard to try again.",
   "updateInstall": "Could not install the update. Please try again.",
-  "invalidSelection": "Choose 1–256 available files. Compress folders before sending.",
+  "invalidSelection": "Choose files or drop files and folders. Add up to 256 readable items without links.",
   "receiveDirectory": "Could not open the receive folder. Choose another folder."
 }

@@ -17,6 +17,10 @@ pub enum ErrorKind {
     FileIo,
     Timeout,
     Cancelled,
+    ArchiveLink,
+    ArchiveName,
+    ArchiveEntry,
+    ArchiveLocation,
     TooLarge,
     SourceChanged,
     Integrity,
@@ -85,6 +89,14 @@ pub(crate) enum Failure {
     InvalidArgument(&'static str),
     #[error("operation cancelled")]
     Cancelled,
+    #[error("folder contains a link")]
+    ArchiveLink,
+    #[error("name cannot be represented safely in a ZIP")]
+    ArchiveName,
+    #[error("folder contains a special file")]
+    ArchiveEntry,
+    #[error("folder contains transfer staging")]
+    ArchiveLocation,
     #[error("content too large")]
     TooLarge,
     #[error("source changed")]
@@ -111,6 +123,10 @@ impl Failure {
             Self::NotFound => ErrorKind::NotFound,
             Self::InvalidArgument(_) => ErrorKind::InvalidInput,
             Self::Cancelled => ErrorKind::Cancelled,
+            Self::ArchiveLink => ErrorKind::ArchiveLink,
+            Self::ArchiveName => ErrorKind::ArchiveName,
+            Self::ArchiveEntry => ErrorKind::ArchiveEntry,
+            Self::ArchiveLocation => ErrorKind::ArchiveLocation,
             Self::TooLarge => ErrorKind::TooLarge,
             Self::SourceChanged => ErrorKind::SourceChanged,
             Self::Integrity => ErrorKind::Integrity,

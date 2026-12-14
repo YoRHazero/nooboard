@@ -131,13 +131,22 @@ pub enum Request {
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum Reply {
-    TerminalSaved { id: String },
-    TerminalOpened { target: TerminalTarget },
+    TerminalSaved {
+        id: String,
+    },
+    TerminalOpened {
+        target: TerminalTarget,
+    },
     TerminalDirectory(TerminalDirectory),
     Done,
-    Selection { token: String, names: Vec<String> },
+    Selection {
+        token: String,
+        items: Vec<SelectionItem>,
+    },
     Sent(MessageId),
-    Saved { revision: String },
+    Saved {
+        revision: String,
+    },
     History(HistoryPage),
     Host(Snapshot),
 }

@@ -15,6 +15,16 @@ export function transferRows(tasks: readonly ContentTransfer[], filter: Directio
     .sort((a, b) => b.at - a.at);
 }
 
+export function taskPacking(task: ContentTransfer) {
+  return !task.incoming && task.stage === 'Preparing' ? task.packing : undefined;
+}
+
+// All destinations share a single source read. One peer can be offline or
+// cancelled while another still needs the archive.
+export function parcelPacking(tasks: readonly ContentTransfer[]) {
+  return tasks.find(taskPacking)?.packing;
+}
+
 /** One outbound selection can fan out to several peers. Inbound ids are scoped to a sender. */
 export function parcels(tasks: readonly ContentTransfer[], filter: DirectionFilter) {
   const groups = new Map<string, ContentTransfer[]>();

@@ -1058,3 +1058,57 @@ button.post-action {
     display: none;
   }
 }
+
+.parcel-review li {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding-block: 5px;
+}
+.parcel-review li svg,
+.parcel-review li small {
+  color: var(--accent);
+  flex: none;
+}
+.parcel-review li small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.parcel-copy .packing-hint {
+  color: var(--accent);
+}
+.packing-progress {
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.packing-progress::before {
+  content: '';
+  height: 2px;
+  flex: 1;
+  border-radius: 2px;
+  background: repeating-linear-gradient(115deg, var(--accent) 0 4px, transparent 4px 6px) left /
+    13px 100%;
+  opacity: 0.56;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .packing-bow {
+    transform-origin: 17px 10px;
+    animation: tie-bow 0.64s var(--release);
+  }
+  :root:not([data-reduced-motion='true']) .packing-progress::before {
+    animation: pull-twine 1.15s linear infinite;
+  }
+}
+@keyframes tie-bow {
+  from {
+    transform: scale(0.2) rotate(-15deg);
+  }
+  65% {
+    transform: scale(1.2) rotate(4deg);
+  }
+}
+@keyframes pull-twine {
+  to {
+    background-position-x: 13px;
+  }
+}

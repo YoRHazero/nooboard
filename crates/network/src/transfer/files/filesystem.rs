@@ -95,6 +95,9 @@ pub(super) fn numbered_name(name: &str, suffix: usize) -> String {
     }
 }
 pub(super) fn safe_name(name: &str) -> String {
+    safe_name_with_suffix(name, "")
+}
+pub(super) fn safe_name_with_suffix(name: &str, suffix: &str) -> String {
     let mut result = String::new();
     for c in name.chars() {
         let c = if c.is_control() || "<>:\"/\\|?*".contains(c) {
@@ -102,7 +105,7 @@ pub(super) fn safe_name(name: &str) -> String {
         } else {
             c
         };
-        if result.len() + c.len_utf8() > 180 {
+        if result.len() + c.len_utf8() + suffix.len() > 180 {
             break;
         }
         result.push(c);
@@ -124,6 +127,7 @@ pub(super) fn safe_name(name: &str) -> String {
     {
         result.insert(0, '_');
     }
+    result.push_str(suffix);
     result
 }
 

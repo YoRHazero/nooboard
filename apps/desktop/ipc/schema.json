@@ -439,6 +439,16 @@
             "type": "string"
           }
         },
+        "packing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PackingProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "peer": {
           "type": "string"
         },
@@ -902,6 +912,25 @@
         }
       }
     },
+    "PackingProgress": {
+      "type": "object",
+      "required": [
+        "bytes",
+        "files"
+      ],
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "Page": {
       "type": "string",
       "enum": [
@@ -1228,14 +1257,14 @@
             "data": {
               "type": "object",
               "required": [
-                "names",
+                "items",
                 "token"
               ],
               "properties": {
-                "names": {
+                "items": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "$ref": "#/definitions/SelectionItem"
                   }
                 },
                 "token": {
@@ -2077,6 +2106,28 @@
           },
           "additionalProperties": false
         }
+      ]
+    },
+    "SelectionItem": {
+      "type": "object",
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/SelectionKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "SelectionKind": {
+      "type": "string",
+      "enum": [
+        "File",
+        "ZipFolder"
       ]
     },
     "SendMode": {
@@ -4235,6 +4286,10 @@
         "Denied",
         "Directory",
         "Unsupported",
+        "ArchiveLink",
+        "ArchiveName",
+        "ArchiveEntry",
+        "ArchiveLocation",
         "TooLarge",
         "SourceChanged",
         "Integrity",

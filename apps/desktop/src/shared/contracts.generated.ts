@@ -76,6 +76,7 @@ export type ContentTransfer = {
   key: string;
   kind: ContentKind;
   names: Array<string>;
+  packing?: PackingProgress | null;
   peer: string;
   savedPaths: Array<string>;
   stage: ContentStage;
@@ -134,6 +135,7 @@ export type Onboarding = {
   nearby: Array<NearbyDevice>;
   session?: PairingSession | null;
 };
+export type PackingProgress = { bytes: number; files: number };
 export type Page = 'home' | 'transfers' | 'settings';
 export type PairingSession = {
   attemptsLeft: number;
@@ -179,7 +181,7 @@ export type Reply =
   | { data: { target: TerminalTarget }; type: 'terminalOpened' }
   | { data: TerminalDirectory; type: 'terminalDirectory' }
   | { type: 'done' }
-  | { data: { names: Array<string>; token: string }; type: 'selection' }
+  | { data: { items: Array<SelectionItem>; token: string }; type: 'selection' }
   | { data: MessageId; type: 'sent' }
   | { data: { revision: string }; type: 'saved' }
   | { data: HistoryPage; type: 'history' }
@@ -212,6 +214,8 @@ export type Request =
   | { data: { legacyLanguage?: Language | null; patch: Patch }; type: 'hostPreferences' }
   | { data: { id: number }; type: 'acknowledgeNavigation' }
   | { data: { action: ProbeAction }; type: 'probe' };
+export type SelectionItem = { kind: SelectionKind; name: string };
+export type SelectionKind = 'File' | 'ZipFolder';
 export type SendMode = 'manual' | 'automatic';
 export type Snapshot = {
   closeToTray: boolean;
@@ -445,6 +449,10 @@ export type TransferFailure =
   | 'Denied'
   | 'Directory'
   | 'Unsupported'
+  | 'ArchiveLink'
+  | 'ArchiveName'
+  | 'ArchiveEntry'
+  | 'ArchiveLocation'
   | 'TooLarge'
   | 'SourceChanged'
   | 'Integrity'

@@ -1,6 +1,12 @@
 import { PreviewTerminal } from './terminal';
 import type { BackendTransport, FileDrop, Session } from '../shared/backend-contract';
-import type { Frame, Reply, Request, PeerConnectionState } from '../shared/contracts.generated';
+import type {
+  Frame,
+  Reply,
+  Request,
+  PeerConnectionState,
+  SelectionItem,
+} from '../shared/contracts.generated';
 import { fail } from '../shared/i18n/errors';
 import {
   examples,
@@ -22,8 +28,8 @@ export class PreviewBackend implements BackendTransport {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
   private sequence = 1;
-  private parcel?: { token: string; names: string[] };
-  private dropped: string[] = [];
+  private parcel?: { token: string; items: SelectionItem[] };
+  private dropped: SelectionItem[] = [];
   private initializedPreferences = false;
   constructor(private updatePreview: string | null = null) {
     if (updatePreview === 'ready' || updatePreview === 'failed') {
@@ -49,8 +55,20 @@ export class PreviewBackend implements BackendTransport {
       if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
       const type = event.type === 'drop' ? 'drop' : 'over';
-      if (type === 'drop') this.dropped = Array.from(event.dataTransfer.files, (file) => file.name);
-      listener({ type, x: event.clientX, y: event.clientY, paths: this.dropped });
+      if (type === 'drop') {
+        const items = Array.from(event.dataTransfer.items).filter((item) => item.kind === 'file');
+        this.dropped = Array.from(event.dataTransfer.files, (file, i) =>
+          items[i]?.webkitGetAsEntry?.()?.isDirectory
+            ? { kind: 'ZipFolder', name: file.name + '.zip' }
+            : { kind: 'File', name: file.name },
+        );
+      }
+      listener({
+        type,
+        x: event.clientX,
+        y: event.clientY,
+        paths: this.dropped.map((item) => item.name),
+      });
     };
     const leave = (event: DragEvent) => {
       if (!event.relatedTarget) listener({ type: 'leave', x: 0, y: 0, paths: [] });
@@ -287,10 +305,12 @@ export class PreviewBackend implements BackendTransport {
         return { type: 'sent', data: id };
       }
       case 'selectFiles': {
-        const names = request.data.dropped ? this.dropped : [...exampleFileNames];
+        const items: SelectionItem[] = request.data.dropped
+          ? this.dropped
+          : exampleFileNames.map((name) => ({ name, kind: 'File' }));
         this.dropped = [];
-        if (!names.length || names.length > 256) throw fail('invalidSelection');
-        this.parcel = { token: String(++this.sequence), names };
+        if (!items.length || items.length > 256) throw fail('invalidSelection');
+        this.parcel = { token: String(++this.sequence), items };
         return { type: 'selection', data: this.parcel };
       }
       case 'discardFiles':
@@ -300,7 +320,9 @@ export class PreviewBackend implements BackendTransport {
         return { type: 'done' };
       case 'sendFiles': {
         if (request.data.token !== this.parcel?.token) throw fail('invalidSelection');
-        const { names } = this.parcel;
+        const { items } = this.parcel;
+        const names = items.map((item) => item.name);
+        const packing = items.some((item) => item.kind === 'ZipFolder');
         this.parcel = undefined;
         const id = { session: this.snapshot.session, sequence: String(++this.sequence) };
         const at = Date.now();
@@ -317,18 +339,35 @@ export class PreviewBackend implements BackendTransport {
             peer: peer.noobId,
             deviceName: peer.deviceName,
             incoming: false,
-            stage: 'Sending',
-            completedBytes: 512,
-            totalBytes: 2048,
+            stage: packing ? 'Preparing' : 'Sending',
+            packing: packing ? { files: 0, bytes: 0 } : undefined,
+            completedBytes: packing ? 0 : 512,
+            totalBytes: packing ? 0 : 2048,
             savedPaths: [],
           });
-          this.later(() => {
-            const job = this.snapshot.contentTransfers.find((t) => t.key === key);
+          const find = () => this.snapshot.contentTransfers.find((t) => t.key === key);
+          const finish = () => {
+            const job = find();
             if (!job || job.stage !== 'Sending') return;
             job.stage = peer.online && peer.accepting ? 'Completed' : 'Failed';
             if (job.stage === 'Completed') job.completedBytes = job.totalBytes;
             else job.error = peer.online ? 'Denied' : 'Offline';
-          });
+          };
+          if (!packing) this.later(finish);
+          else
+            this.later(() => {
+              const job = find();
+              if (job?.stage !== 'Preparing') return;
+              job.packing = { files: 8, bytes: 16384 };
+              this.later(() => {
+                if (job.stage !== 'Preparing') return;
+                delete job.packing;
+                job.stage = 'Sending';
+                job.completedBytes = 512;
+                job.totalBytes = 2048;
+                this.later(finish);
+              });
+            });
         }
         break;
       }
@@ -337,7 +376,10 @@ export class PreviewBackend implements BackendTransport {
         break;
       case 'cancelTransfer': {
         const task = this.snapshot.contentTransfers.find((t) => t.key === request.data.key);
-        if (task) task.stage = 'Cancelled';
+        if (task) {
+          task.stage = 'Cancelled';
+          delete task.packing;
+        }
         break;
       }
       case 'copyReceived':

@@ -16,7 +16,7 @@ pub use crate::{
     features::history::domain::model::HistoryEntry,
 };
 pub use nooboard_network::{
-    ContentKind, LocalAddress, NearbyDevice, PairingStage, TransferId as MessageId,
+    ContentKind, FileSource, LocalAddress, NearbyDevice, PairingStage, TransferId as MessageId,
 };
 // Backend selection is a startup concern; business APIs contain no SQL or driver types.
 pub use nooboard_storage::{BackendConfig, SqliteOptions};
@@ -363,10 +363,15 @@ pub struct PendingFileSend {
 }
 impl PendingFileSend {
     pub async fn send(&self, paths: Vec<std::path::PathBuf>) -> Result<()> {
+        self.send_selection(paths.into_iter().map(FileSource::File).collect())
+            .await
+    }
+    /// Only explicitly selected folders may be read recursively.
+    pub async fn send_selection(&self, sources: Vec<FileSource>) -> Result<()> {
         request(&self.app.sync, &self.app.stopped, |reply| {
             sync::Request::Files {
                 pause_generation: self.pause_generation,
-                paths,
+                sources,
                 targets: self.targets.clone(),
                 reply,
             }

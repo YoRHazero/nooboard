@@ -15,9 +15,9 @@ pub use crate::{
     peers::{PublicIdentity, TrustedPeer},
     runtime::{NetworkStatus, ServiceState},
     transfer::{
-        ApplicationOutcome, ContentKind, FileEntry, IncomingId, MAX_TEXT_BYTES, OutgoingContent,
-        QueuePolicy, ReceiveDecision, ReceiveWindow, ReceivedContent, SendRequest, TransferId,
-        TransferStage, TransferStatus,
+        ApplicationOutcome, ContentKind, FileEntry, FileSource, IncomingId, MAX_TEXT_BYTES,
+        OutgoingContent, PackingProgress, QueuePolicy, ReceiveDecision, ReceiveWindow,
+        ReceivedContent, SendRequest, TransferId, TransferStage, TransferStatus,
     },
 };
 use std::net::SocketAddr;

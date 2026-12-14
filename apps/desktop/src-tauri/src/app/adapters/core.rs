@@ -2,7 +2,7 @@
 use crate::{
     error::{Error, Future, Result},
     features::{
-        file_selection::ports::SelectedFiles,
+        file_selection::ports::{SelectedFiles, SelectedPath},
         lifecycle::{
             domain::{ExitControl, PendingWork},
             ports::{BackendControl, Interaction},
@@ -214,12 +214,19 @@ pub struct FileTarget<'a> {
     pub app: App,
 }
 impl SelectedFiles for FileTarget<'_> {
-    fn send(&self, paths: Vec<PathBuf>) -> Future<'_, ()> {
+    fn send(&self, paths: Vec<SelectedPath>) -> Future<'_, ()> {
         Box::pin(async move {
+            let sources = paths
+                .into_iter()
+                .map(|path| match path {
+                    SelectedPath::File(path) => nooboard_core::FileSource::File(path),
+                    SelectedPath::Folder(path) => nooboard_core::FileSource::ZipFolder(path),
+                })
+                .collect();
             self.send
                 .as_ref()
                 .ok_or(nooboard_core::Error::NoTargets)?
-                .send(paths)
+                .send_selection(sources)
                 .await?;
             Ok(())
         })

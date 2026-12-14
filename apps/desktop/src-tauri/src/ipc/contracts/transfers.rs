@@ -18,6 +18,10 @@ core_enum!(TransferFailure {
     Denied,
     Directory,
     Unsupported,
+    ArchiveLink,
+    ArchiveName,
+    ArchiveEntry,
+    ArchiveLocation,
     TooLarge,
     SourceChanged,
     Integrity,
@@ -41,6 +45,17 @@ core_enum!(DeliveryState {
     Superseded,
     QueueFull
 });
+#[derive(Clone, Serialize, JsonSchema)]
+pub struct PackingProgress {
+    pub files: u64,
+    pub bytes: u64,
+}
+core_enum!(SelectionKind { File, ZipFolder });
+#[derive(Clone, Serialize, JsonSchema)]
+pub struct SelectionItem {
+    pub name: String,
+    pub kind: SelectionKind,
+}
 #[derive(Clone, Serialize, JsonSchema)]
 pub struct MessageId {
     pub session: String,
@@ -74,6 +89,8 @@ pub struct ContentTransfer {
     pub names: Vec<String>,
     pub total_bytes: u64,
     pub completed_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packing: Option<PackingProgress>,
     pub stage: ContentStage,
     pub error: Option<TransferFailure>,
     pub saved_paths: Vec<String>,

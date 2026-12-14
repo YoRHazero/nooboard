@@ -70,6 +70,9 @@ pub(crate) fn assemble(
         .filter_map(|row| {
             let op = s.operations.iter().find(|op| op.matches(row))?;
             let kind = op.kind?;
+            let packing = row
+                .packing
+                .filter(|_| row.stage == nooboard_network::TransferStage::Preparing);
             Some(ContentTransfer {
                 key: transfer_key(row),
                 image_revision: op.image_revision,
@@ -81,7 +84,8 @@ pub(crate) fn assemble(
                 names: op.names.clone(),
                 total_bytes: row.total_bytes,
                 completed_bytes: row.completed_bytes,
-                prepared_bytes: 0,
+                prepared_files: packing.map(|p| p.files),
+                prepared_bytes: packing.map_or(0, |p| p.bytes),
                 stage: content_stage(row.stage),
                 error: if row.incoming
                     && s.application_failures
@@ -168,6 +172,10 @@ fn transfer_failure(error: nooboard_network::ErrorKind) -> TransferFailure {
     match error {
         ErrorKind::Directory => TransferFailure::Directory,
         ErrorKind::FileIo => TransferFailure::Io,
+        ErrorKind::ArchiveLink => TransferFailure::ArchiveLink,
+        ErrorKind::ArchiveName => TransferFailure::ArchiveName,
+        ErrorKind::ArchiveEntry => TransferFailure::ArchiveEntry,
+        ErrorKind::ArchiveLocation => TransferFailure::ArchiveLocation,
         ErrorKind::TooLarge => TransferFailure::TooLarge,
         ErrorKind::SourceChanged => TransferFailure::SourceChanged,
         ErrorKind::Integrity => TransferFailure::Integrity,

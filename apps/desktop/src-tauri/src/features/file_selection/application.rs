@@ -1,4 +1,4 @@
-use super::ports::{FilePicker, SelectedFiles, SelectedTransfers};
+use super::ports::{FilePicker, SelectedFiles, SelectedPath, SelectedTransfers};
 use crate::error::Result;
 use std::{
     path::PathBuf,
@@ -9,12 +9,56 @@ use std::{
 #[derive(Default)]
 struct Tray {
     dropped: Option<(Instant, Vec<PathBuf>)>,
-    parcel: Option<(u64, Vec<PathBuf>)>,
+    parcel: Option<(u64, Vec<SelectedPath>)>,
     serial: u64,
 }
 pub struct Selection {
     pub token: String,
-    pub names: Vec<String>,
+    pub items: Vec<SelectedItem>,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct SelectedItem {
+    pub name: String,
+    pub folder: bool,
+}
+
+fn select_path(path: PathBuf, dropped: bool) -> Result<(SelectedPath, SelectedItem)> {
+    use crate::error::Error;
+    if !path.is_absolute() {
+        return Err(Error::Selection);
+    }
+    let name = path
+        .file_name()
+        .ok_or(Error::Selection)?
+        .to_string_lossy()
+        .into_owned();
+    let metadata = path.symlink_metadata().map_err(|_| Error::Selection)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(Error::Selection);
+        }
+    }
+    if metadata.is_file() {
+        Ok((
+            SelectedPath::File(path),
+            SelectedItem {
+                name,
+                folder: false,
+            },
+        ))
+    } else if dropped && metadata.is_dir() {
+        Ok((
+            SelectedPath::Folder(path),
+            SelectedItem {
+                name: format!("{name}.zip"),
+                folder: true,
+            },
+        ))
+    } else {
+        Err(Error::Selection)
+    }
 }
 
 pub struct FileSelection {
@@ -68,34 +112,22 @@ impl FileSelection {
         if paths.is_empty() || paths.len() > 256 {
             return Err(crate::error::Error::Selection);
         }
-        let paths = tokio::task::spawn_blocking(move || {
-            if paths
-                .iter()
-                .all(|p| p.is_absolute() && p.symlink_metadata().is_ok_and(|m| m.is_file()))
-            {
-                Ok(paths)
-            } else {
-                Err(crate::error::Error::Selection)
-            }
+        let (paths, items) = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .map(|path| select_path(path, dropped))
+                .collect::<Result<Vec<_>>>()
+                .map(|items| items.into_iter().unzip())
         })
         .await
         .map_err(|_| crate::error::Error::Selection)??;
-        let names = paths
-            .iter()
-            .map(|p| {
-                p.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
         let mut tray = self.tray.lock().unwrap_or_else(|p| p.into_inner());
         tray.serial += 1;
         let token = tray.serial;
         tray.parcel = Some((token, paths));
         Ok(Some(Selection {
             token: token.to_string(),
-            names,
+            items,
         }))
     }
 
@@ -147,9 +179,9 @@ mod tests {
             Box::pin(async { Ok(self.0.then(|| PathBuf::from("directory"))) })
         }
     }
-    struct Target(Mutex<Vec<PathBuf>>);
+    struct Target(Mutex<Vec<SelectedPath>>);
     impl SelectedFiles for Target {
-        fn send(&self, paths: Vec<PathBuf>) -> Future<'_, ()> {
+        fn send(&self, paths: Vec<SelectedPath>) -> Future<'_, ()> {
             Box::pin(async move {
                 self.0.lock().unwrap().extend(paths);
                 Ok(())
@@ -172,7 +204,7 @@ mod tests {
         selected.send_files(&target, &pick.token).await.unwrap();
         assert_eq!(
             *target.0.lock().unwrap(),
-            vec![std::env::current_exe().unwrap()]
+            vec![SelectedPath::File(std::env::current_exe().unwrap())]
         );
         assert!(selected.send_files(&target, &pick.token).await.is_err());
         assert!(selected.receive_directory(&target).await.is_err());
@@ -188,10 +220,62 @@ mod tests {
         assert!(service.send_files(&target, &old.token).await.is_err());
         service.discard(&old.token);
         service.send_files(&target, &current.token).await.unwrap();
-        service.dropped(vec![std::env::temp_dir()]);
+        service.dropped(vec![PathBuf::from("relative")]);
         assert!(service.select(true).await.is_err());
         let other = service.select(false).await.unwrap().unwrap();
         service.discard(&other.token);
         assert!(service.send_files(&target, &other.token).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn drops_preview_archives_but_authorize_only_the_original_typed_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("相册.2026");
+        let b = root.path().join("empty");
+        let file = root.path().join("notes.zip");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        std::fs::write(&file, b"unchanged").unwrap();
+        let service = FileSelection::new(Arc::new(Picker(false)));
+        let target = Target(Mutex::default());
+        service.dropped(vec![a.clone()]);
+        let single = service.select(true).await.unwrap().unwrap();
+        assert_eq!(
+            single.items,
+            [SelectedItem {
+                name: "相册.2026.zip".into(),
+                folder: true
+            }]
+        );
+        service.discard(&single.token);
+        assert!(!root.path().join("相册.2026.zip").exists());
+        service.dropped(vec![a.clone(), file.clone(), b.clone()]);
+        let mixed = service.select(true).await.unwrap().unwrap();
+        assert_eq!(
+            mixed.items,
+            [
+                SelectedItem {
+                    name: "相册.2026.zip".into(),
+                    folder: true
+                },
+                SelectedItem {
+                    name: "notes.zip".into(),
+                    folder: false
+                },
+                SelectedItem {
+                    name: "empty.zip".into(),
+                    folder: true
+                },
+            ]
+        );
+        service.send_files(&target, &mixed.token).await.unwrap();
+        assert_eq!(
+            *target.0.lock().unwrap(),
+            [
+                SelectedPath::Folder(a),
+                SelectedPath::File(file),
+                SelectedPath::Folder(b),
+            ]
+        );
     }
 }

@@ -7,8 +7,13 @@ pub trait FilePicker: Send + Sync {
         self.directory()
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SelectedPath {
+    File(PathBuf),
+    Folder(PathBuf),
+}
 pub trait SelectedFiles: Send + Sync {
-    fn send(&self, paths: Vec<PathBuf>) -> Future<'_, ()>;
+    fn send(&self, paths: Vec<SelectedPath>) -> Future<'_, ()>;
     fn set_receive_directory(&self, path: PathBuf) -> Future<'_, ()>;
 }
 

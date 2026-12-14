@@ -32,6 +32,10 @@ pub fn content_transfers(transfers: Vec<nooboard_core::ContentTransfer>) -> Vec<
             names: t.names,
             total_bytes: t.total_bytes,
             completed_bytes: t.completed_bytes,
+            packing: t.prepared_files.map(|files| PackingProgress {
+                files,
+                bytes: t.prepared_bytes,
+            }),
             stage: t.stage.into(),
             error: t.error.map(Into::into),
             saved_paths: t

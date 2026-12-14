@@ -51,11 +51,22 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
             return Ok(match selection {
                 Some(parcel) => Reply::Selection {
                     token: parcel.token,
-                    names: parcel.names,
+                    items: parcel
+                        .items
+                        .into_iter()
+                        .map(|item| SelectionItem {
+                            name: item.name,
+                            kind: if item.folder {
+                                SelectionKind::ZipFolder
+                            } else {
+                                SelectionKind::File
+                            },
+                        })
+                        .collect(),
                 },
                 None => Reply::Selection {
                     token: String::new(),
-                    names: vec![],
+                    items: vec![],
                 },
             });
         }

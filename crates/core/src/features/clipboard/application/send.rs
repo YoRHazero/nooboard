@@ -1,5 +1,13 @@
 use super::*;
 use crate::contracts::clipboard::{Payload, ReadState};
+use crate::contracts::network::OutgoingContent;
+
+pub(super) enum Input {
+    Automatic(String),
+    Clipboard(Payload),
+    Selection(Vec<crate::FileSource>),
+}
+
 impl Runtime {
     pub(super) async fn send_current(
         &mut self,
@@ -17,14 +25,13 @@ impl Runtime {
         let ReadState::Ready(payload) = snapshot.content else {
             return Err(Error::Ineligible);
         };
-        self.send_payload(payload, targets, false, pause_generation)
+        self.send_input(Input::Clipboard(payload), targets, pause_generation)
             .await
     }
-    pub(super) async fn send_payload(
+    pub(super) async fn send_input(
         &mut self,
-        payload: Payload,
+        input: Input,
         targets: Vec<String>,
-        automatic: bool,
         pause_generation: u64,
     ) -> Result<MessageId> {
         let config = self.config.current();
@@ -35,15 +42,24 @@ impl Runtime {
             return Err(Error::NoTargets);
         }
         config.targets(&targets)?;
-        let (kind, names, bytes, summary) = match &payload {
-            Payload::Text(t) => (None, vec![], t.len(), Some(activity_summary(t))),
-            Payload::Image(image) => (
+        let automatic = matches!(input, Input::Automatic(_));
+        let (kind, names, bytes, summary) = match &input {
+            Input::Automatic(t) | Input::Clipboard(Payload::Text(t)) => {
+                (None, vec![], t.len(), Some(activity_summary(t)))
+            }
+            Input::Clipboard(Payload::Image(image)) => (
                 Some(crate::ContentKind::Image),
                 vec!["image.png".into()],
                 image.bytes().len(),
                 None,
             ),
-            Payload::Files(paths) => (
+            Input::Selection(sources) => (
+                Some(crate::ContentKind::Files),
+                sources.iter().map(crate::FileSource::name).collect(),
+                0,
+                None,
+            ),
+            Input::Clipboard(Payload::Files(paths)) => (
                 Some(crate::ContentKind::Files),
                 paths
                     .iter()
@@ -58,7 +74,11 @@ impl Runtime {
                 None,
             ),
         };
-        let content = self.content.outgoing(payload).await?;
+        let content = match input {
+            Input::Selection(sources) => OutgoingContent::Selection(sources),
+            Input::Clipboard(payload) => self.content.outgoing(payload).await?,
+            Input::Automatic(text) => self.content.outgoing(Payload::Text(text)).await?,
+        };
         // Recheck policy after potentially expensive image conversion.
         let latest = self.config.current();
         latest.targets(&targets)?;

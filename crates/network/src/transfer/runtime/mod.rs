@@ -190,6 +190,10 @@ impl Context {
     }
 }
 pub(super) enum WorkerEvent {
+    Packing {
+        id: TransferId,
+        progress: PackingProgress,
+    },
     Progress {
         key: Key,
         generation: u64,
@@ -497,6 +501,66 @@ mod tests {
             )
             .unwrap();
         outbox
+    }
+
+    #[tokio::test]
+    async fn packing_is_shared_but_late_samples_cannot_revive_cancelled_or_queued_rows() {
+        let mut runtime = runtime();
+        let peers = ["a".repeat(64), "b".repeat(64)];
+        let _routes = peers.each_ref().map(|peer| connect(&mut runtime, peer, 1));
+        let dir = tempfile::tempdir().unwrap();
+        let mut jobs = JoinSet::new();
+        let id = runtime
+            .send(
+                SendRequest {
+                    targets: peers.to_vec(),
+                    content: OutgoingContent::Selection(vec![FileSource::ZipFolder(
+                        dir.path().to_owned(),
+                    )]),
+                    queue: QueuePolicy::Append,
+                },
+                None,
+                &mut jobs,
+            )
+            .unwrap();
+        let keys = peers.each_ref().map(|peer| Key {
+            id: id.clone(),
+            peer: peer.clone(),
+            incoming: false,
+        });
+        let sample = |files| WorkerEvent::Packing {
+            id: id.clone(),
+            progress: PackingProgress { files, bytes: 2048 },
+        };
+        for key in &keys {
+            assert_eq!(
+                runtime.rows[key].status.packing,
+                Some(PackingProgress::default())
+            );
+        }
+        runtime.update(sample(1));
+        for key in &keys {
+            assert_eq!(runtime.rows[key].status.packing.unwrap().files, 1);
+            assert_eq!(runtime.rows[key].status.completed_bytes, 0);
+        }
+        runtime.cancel_targets(&id, Some(&peers[0])).unwrap();
+        assert!(!runtime.preparing[&id].load(Ordering::Acquire));
+        let Completion::Prepared {
+            id: ready_id,
+            result,
+        } = jobs.join_next().await.unwrap().unwrap()
+        else {
+            panic!("expected preparation")
+        };
+        runtime.prepared(ready_id, result, &mut jobs);
+        runtime.update(sample(2));
+        let cancelled = &runtime.rows[&keys[0]].status;
+        assert_eq!(cancelled.stage, TransferStage::Cancelled);
+        assert_eq!(cancelled.packing, None);
+        let ready = &runtime.rows[&keys[1]].status;
+        assert_eq!(ready.stage, TransferStage::Queued);
+        assert_eq!(ready.packing, None);
+        assert!(ready.total_bytes > 0);
     }
 
     #[tokio::test]

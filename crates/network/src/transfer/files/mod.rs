@@ -1,4 +1,5 @@
 //! Bounded disk staging and publication. No network or clipboard dependencies.
+mod archive;
 mod filesystem;
 mod prepare;
 mod receive;

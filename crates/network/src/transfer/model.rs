@@ -40,10 +40,37 @@ pub enum QueuePolicy {
     /// Replace only the adjacent, unstarted text at the queue tail with this key.
     ReplaceTail(String),
 }
+/// Recursion is explicitly authorized per selected folder, never inferred
+/// from the type of a path when a worker opens it later.
+#[derive(Clone, PartialEq, Eq)]
+pub enum FileSource {
+    File(PathBuf),
+    ZipFolder(PathBuf),
+}
+impl FileSource {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        match self {
+            Self::File(path) | Self::ZipFolder(path) => path,
+        }
+    }
+    pub fn name(&self) -> String {
+        let name = self
+            .path()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        match self {
+            Self::File(_) => name.into_owned(),
+            Self::ZipFolder(_) => format!("{name}.zip"),
+        }
+    }
+}
 pub enum OutgoingContent {
     Text(String),
     Image(Vec<u8>),
+    /// Ordinary files only, including paths read from the clipboard.
     Files(Vec<PathBuf>),
+    Selection(Vec<FileSource>),
 }
 impl std::fmt::Debug for OutgoingContent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -51,6 +78,7 @@ impl std::fmt::Debug for OutgoingContent {
             Self::Text(v) => f.debug_tuple("TextBytes").field(&v.len()).finish(),
             Self::Image(v) => f.debug_tuple("ImageBytes").field(&v.len()).finish(),
             Self::Files(v) => f.debug_tuple("FileCount").field(&v.len()).finish(),
+            Self::Selection(v) => f.debug_tuple("FileCount").field(&v.len()).finish(),
         }
     }
 }
@@ -106,6 +134,13 @@ impl SendRequest {
                     || paths.iter().any(|p| p.as_os_str().is_empty()) =>
             {
                 Err(Failure::InvalidArgument("files"))
+            }
+            OutgoingContent::Selection(items)
+                if items.is_empty()
+                    || items.len() > MAX_FILES
+                    || items.iter().any(|item| item.path().file_name().is_none()) =>
+            {
+                Err(Failure::InvalidArgument("selection"))
             }
             _ => Ok(()),
         }
@@ -184,12 +219,21 @@ impl TransferStage {
         )
     }
 }
+/// Single pass over a shared selection, before the size on the wire is known.
+/// Counts source files (including loose files) and uncompressed bytes read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PackingProgress {
+    pub files: u64,
+    pub bytes: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferStatus {
     pub id: TransferId,
     pub peer: String,
     pub incoming: bool,
     pub stage: TransferStage,
+    pub packing: Option<PackingProgress>,
     pub completed_bytes: u64,
     pub total_bytes: u64,
     pub error: Option<ErrorKind>,

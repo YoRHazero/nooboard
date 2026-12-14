@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSeed } from '../../preview/seed';
 import type { ContentTransfer } from '../../shared/types';
-import { pendingTransferCount, transferRows, parcels } from './timeline';
+import { pendingTransferCount, transferRows, parcels, parcelPacking } from './timeline';
 
 const file: ContentTransfer = {
   at: 20,
@@ -55,4 +55,19 @@ it('keeps peer receipts together without colliding with inbound ids or a second 
   expect(parcels(tasks, 'all').map(([, group]) => group)).toEqual([[later], [image, peer], [file]]);
   expect(parcels(tasks, 'receiving').map(([, group]) => group)).toEqual([[file]]);
   expect(tasks).toEqual([image, file, later, peer]);
+});
+
+it('reports a shared pack once, even if a peer is cancelled or the first file is empty', () => {
+  const task: ContentTransfer = {
+    ...file,
+    incoming: false,
+    stage: 'Preparing',
+    packing: { files: 0, bytes: 0 },
+  };
+  const cancelled: ContentTransfer = { ...task, stage: 'Cancelled' };
+  expect(parcelPacking([task])).toEqual({ files: 0, bytes: 0 });
+  const packing = { files: 12, bytes: 9000 };
+  expect(parcelPacking([cancelled, { ...task, packing }, { ...task, packing }])).toEqual(packing);
+  expect(parcelPacking([cancelled, { ...task, stage: 'Sending' }])).toBeUndefined();
+  expect(parcelPacking([{ ...task, packing: null, names: ['existing.zip'] }])).toBeUndefined();
 });

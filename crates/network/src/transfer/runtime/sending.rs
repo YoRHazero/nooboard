@@ -23,6 +23,8 @@ impl Runtime {
             OutgoingContent::Image(s) => s.len() as u64,
             _ => 0,
         };
+        let packing = matches!(&input.content, OutgoingContent::Selection(sources)
+            if sources.iter().any(|s| matches!(s, FileSource::ZipFolder(_))));
         let mut needs_preparation = false;
         for peer in input.targets {
             let key = Key {
@@ -78,21 +80,49 @@ impl Runtime {
                     }
                 }
             }
-            needs_preparation |= row.status.stage == TransferStage::Preparing;
+            if row.status.stage == TransferStage::Preparing {
+                needs_preparation = true;
+                if packing {
+                    row.status.packing = Some(PackingProgress::default());
+                }
+            }
             self.rows.insert(key, row);
         }
         if needs_preparation {
             let cancel = Arc::new(AtomicBool::new(false));
             self.preparing.insert(id.clone(), cancel.clone());
             let prepared_id = id.clone();
+            let updates = self.updates.clone();
+            let progress_id = id.clone();
             jobs.spawn(async move {
                 let result = tokio::task::spawn_blocking(move || {
                     files::check_cancelled(&cancel)?;
                     let (kind, batch) = match input.content {
-                        OutgoingContent::Files(paths) => (
-                            ContentKind::Files,
-                            PreparedBatch::from_paths(&paths, &cancel, |_, _| {})?,
-                        ),
+                        OutgoingContent::Files(paths) => {
+                            let sources =
+                                paths.into_iter().map(FileSource::File).collect::<Vec<_>>();
+                            (
+                                ContentKind::Files,
+                                PreparedBatch::from_sources(&sources, &cancel)?,
+                            )
+                        }
+                        OutgoingContent::Selection(sources) => {
+                            let mut last = Instant::now();
+                            let mut report = |progress| {
+                                if packing && last.elapsed() >= PROGRESS_INTERVAL {
+                                    // Progress must never block the worker or delay cancellation.
+                                    last = Instant::now();
+                                    let _ = updates.try_send(WorkerEvent::Packing {
+                                        id: progress_id.clone(),
+                                        progress,
+                                    });
+                                }
+                            };
+                            (
+                                ContentKind::Files,
+                                PreparedBatch::prepare(&sources, &cancel, &mut report)?,
+                            )
+                        }
                         OutgoingContent::Image(bytes) => (
                             ContentKind::Image,
                             PreparedBatch::from_bytes("image.png", &bytes)?,
@@ -142,6 +172,7 @@ impl Runtime {
                     let (tx, rx) = mpsc::channel(8);
                     let row = self.rows.get_mut(&key).unwrap();
                     row.worker = Some(tx);
+                    row.status.packing = None;
                     row.status.total_bytes = batch.bytes();
                     row.status.stage = TransferStage::Queued;
                     let context = self.context(&key);
@@ -171,6 +202,7 @@ impl Runtime {
                 continue;
             }
             found = true;
+            row.status.packing = None;
             row.cancel.store(true, Ordering::Release);
             if row.text {
                 if row.outbox.cancel(id) {

@@ -3,6 +3,8 @@ import {
   ChevronDown,
   BookOpen,
   FolderOpen,
+  FolderArchive,
+  File,
   FolderInput,
   FolderCog,
   Send,
@@ -163,7 +165,8 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
         : !available
           ? t('home:noneConnected')
           : null;
-  const count = selection?.names.length ?? 0;
+  const count = selection?.items.length ?? 0;
+  const folders = selection?.items.filter((item) => item.kind === 'ZipFolder').length ?? 0;
   return (
     <div
       className="transfers-page"
@@ -215,9 +218,9 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
               <button
                 type="button"
                 onClick={() => setReview(true)}
-                title={selection.names.join('\n')}
+                title={selection.items.map((item) => item.name).join('\n')}
               >
-                <strong>{selection.names[0]}</strong>
+                <strong>{selection.items[0]?.name}</strong>
                 {count > 1 && <span>{t('transfers:moreFiles', { count: count - 1 })}</span>}
                 <ChevronDown size={16} />
               </button>
@@ -226,6 +229,8 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
             )}
             {notice ? (
               <small>{notice}</small>
+            ) : folders ? (
+              <small className="packing-hint">{t('transfers:zipOnSend', { count: folders })}</small>
             ) : !selection && !logOpen ? (
               <small>{t('transfers:trayHint')}</small>
             ) : null}
@@ -307,9 +312,13 @@ export function TransfersPanel({ focusKey }: { focusKey?: string }) {
       {choosing && <TargetPicker onClose={() => setChoosing(false)} />}
       {selection && review && (
         <Dialog title={t('transfers:selectedFiles')} onClose={() => setReview(false)}>
-          <ul className="parcel-names">
-            {selection.names.map((name, i) => (
-              <li key={i}>{name}</li>
+          <ul className="parcel-names parcel-review">
+            {selection.items.map(({ name, kind }, i) => (
+              <li key={i}>
+                {kind === 'ZipFolder' ? <FolderArchive size={17} /> : <File size={17} />}
+                <span>{name}</span>
+                {kind === 'ZipFolder' && <small>{t('transfers:willZip')}</small>}
+              </li>
             ))}
           </ul>
           <button

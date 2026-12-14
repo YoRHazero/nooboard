@@ -92,6 +92,10 @@ network 配对事件 → devices 保存待确认交互 → 用户通过 App 接�
 
 外部复制 → sync 观察来源及 revision → 按策略提交文字历史 → 选择已就绪的自动目标 → `Network::send`。自动发送仅处理文字，手动发送支持文字、图片和文件。一次发送固定一份内容，目标结果独立。桌面通过 `send_preview` 校验预览的会话与剪贴板版本。内容变化会拒绝本次发送。`send_to` 和 `send_files_to` 使用本次指定的目标，只有 `select_targets` 修改默认选择。
 
+桌面拖放在选择时固定每一项的类型。调用 `prepare_file_send(targets)` 后，用 `PendingFileSend::send_selection` 提交普通文件 `FileSource::File(path)` 和待压缩文件夹 `FileSource::ZipFolder(path)`。传输记录按原顺序显示文件名和生成的 ZIP 名。剪贴板路径、`send_files`、`send_files_to` 和 `PendingFileSend::send` 仍只接受普通文件。
+
+打包过程中，`ContentTransfer.prepared_files` 为已完成读取的源文件数，`prepared_bytes` 为已读取的源字节数。前者为 `None` 时不显示打包进度。桌面端只将带类型的预览名称和令牌交给界面，点击发送才开始打包。归档中的链接、无法表示的名称、特殊文件和包含暂存根目录的选择会分别返回具体失败原因。
+
 应用自身写入不会自动发送，也不会由观察回调重复记入历史。启动、恢复自动模式、为单个设备启用自动发送和设备重新就绪时，分别为新获得发送资格的目标建立复制基线。处理剪贴板通知前也会核对目标并补齐基线，因此通知处理顺序不会导致启用前的内容被补发。clipboard 的 watch 订阅可能合并快速变化，core 只承诺处理实际观察到的内容。
 
 configuration 为各目标记录最近一次启用的配置版本，sync 将它与复制基线关联。即使快速关闭再开启造成 watch 合并通知，也会重新建立基线；名称等无关配置变更不会重置它。启用版本只用于当前运行期，不写入持久化文档。

@@ -71,6 +71,7 @@ impl Runtime {
                 peer: key.peer.clone(),
                 incoming: key.incoming,
                 stage,
+                packing: None,
                 completed_bytes: 0,
                 total_bytes: bytes,
                 error: None,
@@ -94,6 +95,7 @@ impl Runtime {
     pub(super) fn finish_row(&mut self, key: &Key, stage: TransferStage, error: Option<ErrorKind>) {
         if let Some(row) = self.rows.get_mut(key) {
             row.status.stage = stage;
+            row.status.packing = None;
             row.status.error = error;
         }
     }
@@ -118,6 +120,15 @@ impl Runtime {
     }
     pub(super) fn update(&mut self, event: WorkerEvent) {
         match event {
+            WorkerEvent::Packing { id, progress } => {
+                // A sample may be queued behind completion or a per-peer cancellation.
+                for (key, row) in &mut self.rows {
+                    if !key.incoming && key.id == id && row.status.stage == TransferStage::Preparing
+                    {
+                        row.status.packing = Some(progress);
+                    }
+                }
+            }
             WorkerEvent::Progress {
                 key,
                 generation,
@@ -233,6 +244,7 @@ impl Runtime {
 
 impl Row {
     pub(super) fn interrupt(&mut self) {
+        self.status.packing = None;
         self.status.stage = if self.text
             && self.status.stage == TransferStage::Queued
             && !self.outbox.cancel(&self.status.id)
