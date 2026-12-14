@@ -1,5 +1,5 @@
 import { useWorkspaceMotion } from '../../features/settings';
-import { contentPending } from '../../shared/types';
+import { pendingTransferCount } from '../../features/transfers';
 import { useConnection } from '../../shared/store';
 import { useFeedback } from '../../shared/store/index';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
@@ -68,12 +68,7 @@ export function AppShell({
   };
   const localName = useSnapshot((s) => s.localDevice.deviceName);
   const online = useSnapshot((s) => s.peers.filter((peer) => peer.online).length);
-  const pending = useSnapshot(
-    (s) =>
-      s.contentTransfers.filter((task) => contentPending(task.stage)).length +
-      s.activities.filter((a) => a.kind === 'sent' && !a.contentTask && a.state === 'pending')
-        .length,
-  );
+  const pending = useSnapshot(pendingTransferCount);
   const viewTransition = useWorkspaceMotion();
   const [support] = useState(createSupport);
   const [addressOpen, setAddressOpen] = useState(false);

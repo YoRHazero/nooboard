@@ -240,18 +240,28 @@ fn pending(
     snapshot: &nooboard_core::AppSnapshot,
     files: &[nooboard_core::terminal::FileOperationRun],
 ) -> PendingWork {
+    // Pending text receipts still matter when quitting, even though they
+    // don't appear in the tray's transfer count.
+    let mut work = pending_transfers(snapshot, files);
+    work.total += snapshot
+        .status
+        .transfers
+        .iter()
+        .filter(|t| t.pending())
+        .count();
+    work
+}
+
+fn pending_transfers(
+    snapshot: &nooboard_core::AppSnapshot,
+    files: &[nooboard_core::terminal::FileOperationRun],
+) -> PendingWork {
     let mut work = pending_files(files);
     work.total += snapshot
         .content_transfers
         .iter()
         .filter(|t| t.stage.pending())
-        .count()
-        + snapshot
-            .status
-            .transfers
-            .iter()
-            .filter(|t| t.pending())
-            .count();
+        .count();
     work
 }
 
@@ -273,7 +283,7 @@ pub fn tray_summary(snapshot: &nooboard_core::AppSnapshot) -> Summary {
     Summary::Running {
         paused: snapshot.status.settings.paused,
         connected: snapshot.status.peers.iter().filter(|p| p.online).count(),
-        transfers: pending(snapshot, &snapshot.terminal.runs.file_operation_runs).total,
+        transfers: pending_transfers(snapshot, &snapshot.terminal.runs.file_operation_runs).total,
     }
 }
 

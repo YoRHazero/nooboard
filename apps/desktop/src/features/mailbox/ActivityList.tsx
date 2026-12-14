@@ -3,12 +3,10 @@ import { useI18n } from '../../shared/i18n/react';
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Clipboard } from 'lucide-react';
 import type { Activity } from '../../shared/types';
-import { activityKey, batchSummary } from '../transfers/index';
+import { batchSummary, contentStageLabel, TransferDialog } from '../transfers/index';
 import { shortNoobId } from '../devices/index';
 import { motion } from 'motion/react';
 import { fullTime } from '../../shared/ui/text';
-import { TransferDialog } from '../transfers/index';
-import { contentStageLabel } from '../transfers/index';
 
 export function ActivityList({
   activities,
@@ -25,12 +23,10 @@ export function ActivityList({
     sent: { icon: ArrowUpRight, label: t('common:send') },
     received: { icon: ArrowDownLeft, label: t('common:receive') },
   };
-  const latest = useSnapshot((s) => s.activities);
   const peers = useSnapshot((s) => s.peers);
   const tasks = useSnapshot((s) => s.contentTransfers);
   const taskKeys = new Set(tasks.map((task) => task.key));
   const [selected, setSelected] = useState<Activity | null>(null);
-  const detail = selected && (latest.find((a) => a.id === selected.id) ?? selected);
   return (
     <section className="mailbox-events" aria-label={t('home:activity')}>
       <header className="mailbox-section-heading">
@@ -40,7 +36,8 @@ export function ActivityList({
       {activities.length ? (
         <ul className="mailbox-activity-list" tabIndex={0} aria-label={t('home:activityList')}>
           {activities.map((activity) => {
-            const canNavigate = activity.contentTask ? taskKeys.has(activity.contentTask) : false;
+            const task = activity.contentTask;
+            const canNavigate = task && taskKeys.has(task);
             const hasDetails = activity.kind === 'sent' && !activity.contentTask;
             const type = types[activity.kind];
             const Icon = type.icon;
@@ -90,9 +87,11 @@ export function ActivityList({
                       }
                       const row = e.currentTarget.closest('li');
                       if (row) row.style.viewTransitionName = 'transfer-task';
-                      onTransfers(activityKey(activity));
+                      onTransfers(task);
                     }}
-                    aria-label={t('home:resultLabel', { summary })}
+                    aria-label={
+                      canNavigate ? t('home:resultLabel', { summary }) : t('transfers:deliveryList')
+                    }
                   >
                     {summary}
                   </button>
@@ -107,7 +106,7 @@ export function ActivityList({
       ) : (
         <p className="field-note">{t('home:noActivity')}</p>
       )}
-      {detail && <TransferDialog activity={detail} onClose={() => setSelected(null)} />}
+      {selected && <TransferDialog activity={selected} onClose={() => setSelected(null)} />}
     </section>
   );
 }

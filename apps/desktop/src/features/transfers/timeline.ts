@@ -1,40 +1,16 @@
-import type { Activity, ContentTransfer } from '../../shared/types';
+import { contentPending, type ContentTransfer, type DesktopSnapshot } from '../../shared/types';
 
 export type DirectionFilter = 'all' | 'sending' | 'receiving';
-export const activityKey = (activity: Activity) => activity.contentTask ?? `text:${activity.id}`;
 
-// One row per content task, even when the activity stream has both start and finish events.
-// Text batches keep their per-device receipts and aren't present in contentTransfers.
-export function transferRows(
-  tasks: readonly ContentTransfer[],
-  activities: readonly Activity[],
-  filter: DirectionFilter,
-) {
-  const content = tasks.map((task) => ({
-    key: task.key,
-    at: task.at,
-    incoming: task.incoming,
-    task,
-  }));
-  const messages = activities
-    .filter((a) => a.kind !== 'copied' && !a.contentTask)
-    .map((activity) => ({
-      key: activityKey(activity),
-      at: activity.at,
-      incoming: activity.kind === 'received',
-      activity,
-    }));
-  return [...content, ...messages]
-    .filter((row) => filter === 'all' || row.incoming === (filter === 'receiving'))
-    .sort((a, b) => b.at - a.at);
+// Only image and file jobs belong in Transfers. Text acknowledgements live on the clipboard.
+export function pendingTransferCount({
+  contentTransfers,
+}: Pick<DesktopSnapshot, 'contentTransfers'>) {
+  return contentTransfers.filter((task) => contentPending(task.stage)).length;
 }
 
-export function recentTransfers(activities: readonly Activity[]) {
-  const seen = new Set<string>();
-  return activities.filter((activity) => {
-    const key = activityKey(activity);
-    if (activity.kind === 'copied' || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+export function transferRows(tasks: readonly ContentTransfer[], filter: DirectionFilter) {
+  return tasks
+    .filter((task) => filter === 'all' || task.incoming === (filter === 'receiving'))
+    .sort((a, b) => b.at - a.at);
 }

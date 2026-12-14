@@ -1,20 +1,9 @@
 import { expect, it } from 'vitest';
-import type { Activity, ContentTransfer } from '../../shared/types';
-import { activityKey, recentTransfers, transferRows } from './timeline';
+import { createSeed } from '../../preview/seed';
+import type { ContentTransfer } from '../../shared/types';
+import { pendingTransferCount, transferRows } from './timeline';
 
-const text: Activity = {
-  id: '1',
-  at: 30,
-  kind: 'sent',
-  sourceNoobId: null,
-  title: 'sample',
-  state: 'partial',
-  targets: [
-    { noobId: 'a', deviceName: 'Office', state: 'applied' },
-    { noobId: 'b', deviceName: 'Home', state: 'unconfirmed' },
-  ],
-};
-const task: ContentTransfer = {
+const file: ContentTransfer = {
   at: 20,
   completedBytes: 10,
   totalBytes: 10,
@@ -28,35 +17,33 @@ const task: ContentTransfer = {
   savedPaths: [],
   stage: 'Completed',
 };
-const started: Activity = {
-  id: '2',
-  at: 20,
-  kind: 'received',
-  sourceNoobId: 'a',
-  state: 'pending',
-  title: 'sample',
-  contentTask: 'job',
-  contentNode: 'started',
+const image: ContentTransfer = {
+  ...file,
+  at: 30,
+  key: 'picture',
+  kind: 'Image',
+  names: ['image.png'],
+  incoming: false,
+  stage: 'Sending',
 };
-const finished: Activity = {
-  ...started,
-  id: '3',
-  at: 21,
-  state: 'applied',
-  contentNode: 'finished',
-};
-const local: Activity = { ...text, kind: 'copied', id: '4' };
-const log = [local, text, finished, started];
-it('links the recent entry to the same chronological transfer without replaying both file events', () => {
-  const recent = recentTransfers(log);
-  expect(recent).toEqual([text, finished]);
-  const rows = transferRows([task], log, 'all');
-  expect(rows.map((row) => row.key)).toEqual(recent.map(activityKey));
-  expect(rows[0]).toMatchObject({ activity: { state: 'partial', targets: text.targets } });
-  expect(rows[1]).toMatchObject({ task });
+
+it('excludes sent and received text even when awaiting a receipt', () => {
+  const state = createSeed();
+  state.activities = [
+    ...state.activities,
+    { id: 'text', kind: 'sent', title: 'sample', sourceNoobId: null, at: 50, state: 'pending' },
+  ];
+  expect(transferRows(state.contentTransfers, 'all')).toEqual([]);
+  expect(pendingTransferCount(state)).toBe(0);
+  state.contentTransfers = [file, image];
+  expect(pendingTransferCount(state)).toBe(1);
+  expect(transferRows(state.contentTransfers, 'all')).toEqual([image, file]);
 });
-it('filters by direction and never turns a retired file event into a text receipt', () => {
-  expect(transferRows([task], log, 'receiving').map((row) => row.key)).toEqual(['job']);
-  expect(transferRows([task], log, 'sending').map((row) => row.key)).toEqual(['text:1']);
-  expect(transferRows([], log, 'receiving')).toEqual([]);
+
+it('filters images and files by direction without reordering the source snapshot', () => {
+  const tasks = [file, image];
+  expect(transferRows(tasks, 'all')).toEqual([image, file]);
+  expect(transferRows(tasks, 'sending')).toEqual([image]);
+  expect(transferRows(tasks, 'receiving')).toEqual([file]);
+  expect(tasks).toEqual([file, image]);
 });

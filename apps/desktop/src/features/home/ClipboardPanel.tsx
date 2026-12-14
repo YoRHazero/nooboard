@@ -12,7 +12,8 @@ import { Check, Send, Eye, EyeOff, ChevronDown, Type, Plus, File, Image } from '
 import { canSend, shortNoobId } from '../devices/index';
 import { Button, IconButton } from '../../shared/ui/controls';
 import { characterCount, clockTime } from '../../shared/ui/text';
-import { TargetPicker } from '../transfers/index';
+import type { Activity } from '../../shared/types';
+import { TargetPicker, TransferDialog } from '../transfers/index';
 import { RecipientLine } from './RecipientLine';
 import { SendPad } from './SendPad';
 
@@ -63,7 +64,8 @@ export function ClipboardPanel({
   const [choosing, setChoosing] = useState(false);
   const pendingTargets = usePendingTargets(session);
   const displayed = pendingTargets ?? manualTargets;
-  const receipt = useReceipt();
+  const [delivery, setDelivery] = useState<Activity | null>(null);
+  const receipt = useReceipt(delivery?.id);
   const sent = sendCurrentMutation.data;
   const delivered =
     receipt?.kind === 'sent' &&
@@ -296,12 +298,15 @@ export function ClipboardPanel({
           {pendingTargets ? (
             t('common:saving')
           ) : inline && receipt && onTransfers ? (
-            <Receipt latest={receipt} onTransfers={onTransfers} />
+            <Receipt latest={receipt} onDelivery={setDelivery} onTransfers={onTransfers} />
           ) : (
             sendNotice
           )}
         </div>
       </div>
+      {delivery && (
+        <TransferDialog activity={delivery} showExcerpt={false} onClose={() => setDelivery(null)} />
+      )}
       <AnimatePresence initial={false}>
         {choosing && inline && (
           <PickerSurface reduced={reduced}>

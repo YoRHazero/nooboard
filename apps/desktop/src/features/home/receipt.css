@@ -13,11 +13,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.desk-receipt:hover {
+button.desk-receipt:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.desk-receipt:not([data-state='applied'], [data-state='pending']) {
+button.desk-receipt:not([data-state='applied'], [data-state='pending']) {
   color: var(--danger);
   font-weight: 600;
   background: var(--paper);
