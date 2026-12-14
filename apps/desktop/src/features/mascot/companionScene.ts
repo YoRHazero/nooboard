@@ -5,11 +5,13 @@ import { carrying, companionPose, duration, slotOpening } from './companionPose'
 import { createIdleBehavior, applyIdle, type IdlePerch } from './idleBehavior';
 import { bindCompanion } from './companionRig';
 import { flightPose, type Flight } from './perchFlight';
+import { createWelcome, type Arrival } from './welcome';
 import type { Clip } from './motions';
 
 export interface CompanionSupport {
   load(force: number, opening: number, gust: number): void;
   pegBounds(): DOMRect | undefined;
+  arrive(pose: Arrival | null): void;
 }
 
 export async function createCompanion(
@@ -19,6 +21,7 @@ export async function createCompanion(
   flight?: { readonly current: Flight },
   support?: CompanionSupport,
   perch?: { readonly current: IdlePerch | null },
+  entry?: { startedAt: number; welcome(): boolean },
 ) {
   const response = await fetch('/mascot/companion.glb', { signal });
   if (!response.ok) throw new Error('Companion unavailable');
@@ -106,7 +109,14 @@ export async function createCompanion(
   let glancePitch = 0;
   const idle = createIdleBehavior();
   let expanded = false;
+  let arrival = entry?.welcome() ? createWelcome(entry.startedAt, performance.now()) : null;
+  function endArrival() {
+    if (arrival === null) return;
+    arrival = null;
+    support?.arrive(null);
+  }
   function draw(dt = 0) {
+    if (asleep || disposed) return;
     let pose = companionPose(clip, reduced ? (clip === 'paused' ? duration.paused : 0) : elapsed);
     // A manual send may preempt the copy nod halfway down.
     if (!reduced && glancePitch && elapsed < 0.15) {
@@ -121,8 +131,15 @@ export async function createCompanion(
       !reduced && flight && clip !== 'paused' ? flight.current : { phase: 0, velocity: 0 },
     );
     travelling = travel.weight > 0;
-    const gaze = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
-    const frame = idle.advance(dt, gaze && !asleep ? perch?.current : null);
+    const resting = !travelling && !reduced && (clip === 'idle' || clip === 'offline');
+    let entrance: Arrival | undefined;
+    if (arrival !== null) {
+      if (!reduced) entrance = arrival(pose, performance.now(), !resting || !entry?.welcome());
+      if (entrance) support?.arrive(entrance);
+      else endArrival();
+    }
+    const gaze = resting && !entrance;
+    const frame = idle.advance(dt, gaze ? perch?.current : null);
     const attention = frame ? applyIdle(pose, frame) : 0;
     if (host.dataset.idle !== frame?.action) {
       if (frame) host.dataset.idle = frame.action;
@@ -148,15 +165,17 @@ export async function createCompanion(
     const wide = incoming && show > 0 && !flight?.current.hop?.velocity;
     if (wide !== expanded) fitCanvas(wide);
     const height = poseRig(pose, travel, lookX, lookY, show, contentKind);
-    host.style.setProperty('--ground', String(0.95 - height * 2.4));
+    const contactWeight = entrance?.contact ?? 1;
+    host.style.setProperty('--ground', String(contactWeight * (0.95 - height * 2.4)));
     const opening = slotOpening(pose.delivery) * show;
     host.toggleAttribute('data-carrying', show > 0 && carrying(clip, pose.delivery));
     const contact =
       clip === 'paused' || reduced
         ? flightPose(flight?.current ?? { phase: 0, velocity: 0 })
         : travel;
-    bounce.intensity = (1 - contact.lift) * 0.46 * (1 - contact.position);
-    const grounded = Math.max(0, 1 - height * 14 - contact.lift * 6) * (1 - contact.position);
+    bounce.intensity = contactWeight * (1 - contact.lift) * 0.46 * (1 - contact.position);
+    const grounded =
+      contactWeight * Math.max(0, 1 - height * 14 - contact.lift * 6) * (1 - contact.position);
     const weight = 6 + contact.crouch * 4 + Math.max(0, -pose.stretch - 0.012) * 27;
     support?.load(Math.round(grounded * weight * 20) / 20, opening, (pose.gust ?? 0) * show);
     renderer.render(scene, camera);
@@ -180,7 +199,8 @@ export async function createCompanion(
       travelling ||
       flight?.current.velocity ||
       flight?.current.hop?.velocity ||
-      delta >= (!idle.active && serial === null && clip !== 'paused' ? 50 : 1000 / 65)
+      delta >=
+        (arrival === null && !idle.active && serial === null && clip !== 'paused' ? 50 : 1000 / 65)
     ) {
       const dt = Math.min(0.08, delta / 1000);
       // A copy or send can arrive mid-hop. Finish the short hop before
@@ -239,13 +259,14 @@ export async function createCompanion(
       renderer.setSize(width, height, false);
   }
   function resize() {
-    if (!host.clientWidth || !host.clientHeight) return;
+    if (asleep || !host.clientWidth || !host.clientHeight) return;
+    if (arrival !== null) support?.arrive(null);
     fitCanvas(expanded);
     draw();
   }
   // The centered workspace can stay the same width while the screen edge moves.
   function viewportResize() {
-    if (expanded) resize();
+    if (expanded || arrival) resize();
   }
   function theme() {
     const dark = getComputedStyle(host).colorScheme === 'dark';
@@ -259,15 +280,15 @@ export async function createCompanion(
   }
   function sleep() {
     asleep = true;
-    idle.reset();
+    endArrival();
     support?.load(6, 0, 0);
-    delete host.dataset.idle;
     cancelAnimationFrame(raf);
     raf = 0;
     resetGaze();
   }
   function wake() {
     asleep = false;
+    resize();
     last = performance.now();
     schedule();
   }

@@ -13,7 +13,7 @@
   flex-direction: column;
 }
 .app-main--terminal .page-header {
-  margin-bottom: 16px;
+  display: none;
 }
 .app-main--terminal .page-content {
   min-height: 0;

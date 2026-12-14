@@ -4,7 +4,7 @@ import { usePreferenceStore } from '../settings';
 import { onBackendEvent } from '../../shared/events';
 import { getBackendSnapshot, subscribeBackendSnapshot } from '../../shared/backend';
 import { useI18n } from '../../shared/i18n/react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Playback, type PlaybackState } from './playback';
 import type { IdlePerch } from './idleBehavior';
 import type { Flight } from './perchFlight';
@@ -22,6 +22,8 @@ type Stage = Pick<
 export function Mascot({
   onLayout,
   companion = false,
+  active = true,
+  welcome = false,
   flight,
   perch,
   support,
@@ -30,6 +32,8 @@ export function Mascot({
   interaction,
 }: {
   companion?: boolean;
+  active?: boolean;
+  welcome?: boolean;
   flight?: RefObject<Flight>;
   perch?: RefObject<IdlePerch | null>;
   support?: CompanionSupport;
@@ -43,6 +47,14 @@ export function Mascot({
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<Stage | null>(null);
   const controller = useRef<Playback | null>(null);
+  const visible = useRef(active);
+  const firstVisit = useRef(welcome);
+  const syncVisibility = useRef<() => void>(null);
+  useLayoutEffect(() => {
+    visible.current = active;
+    if (!active || !welcome) firstVisit.current = false;
+    syncVisibility.current?.();
+  }, [active, welcome]);
   const [performing, setPerforming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -62,9 +74,13 @@ export function Mascot({
     fallback.observe(host.current!);
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
     const finish = (serial: number) => control.finish(serial);
+    const startedAt = performance.now();
     const load = companion
       ? import('./companionScene').then((m) =>
-          m.createCompanion(host.current!, finish, abort.signal, flight, support, perch),
+          m.createCompanion(host.current!, finish, abort.signal, flight, support, perch, {
+            startedAt,
+            welcome: () => firstVisit.current,
+          }),
         )
       : import('./scene').then((module) =>
           module.createScene(
@@ -92,7 +108,8 @@ export function Mascot({
         fallback.disconnect();
         setLoaded(true);
         let sleeping = false;
-        const hidden = () => document.hidden || getBackendSnapshot().host.visible === false;
+        const hidden = () =>
+          !visible.current || document.hidden || getBackendSnapshot().host.visible === false;
         const visibility = () => {
           const next = hidden();
           if (next === sleeping) {
@@ -101,9 +118,14 @@ export function Mascot({
           }
           sleeping = next;
           if (next) {
-            if (motionPreview) stage.play('idle', null);
-            else control.reset();
-            stage.sleep();
+            if (companion) {
+              stage.sleep();
+              control.suspend();
+            } else {
+              if (motionPreview) stage.play('idle', null);
+              else control.reset();
+              stage.sleep();
+            }
           } else stage.wake();
         };
         const update = () => {
@@ -123,6 +145,7 @@ export function Mascot({
           stage.setReduced(reduced);
           visibility();
         };
+        syncVisibility.current = visibility;
         subscriptions.push(
           onBackendEvent((event) => {
             if (!motionPreview && !hidden()) control.event(event);
@@ -160,6 +183,7 @@ export function Mascot({
     );
     controller.current = control;
     return () => {
+      syncVisibility.current = null;
       abort.abort();
       fallback.disconnect();
       subscriptions.forEach((unsubscribe) => unsubscribe());
@@ -172,6 +196,7 @@ export function Mascot({
   useEffect(() => {
     if (
       interaction &&
+      visible.current &&
       scene.current &&
       !motionPreview &&
       !document.hidden &&
@@ -193,7 +218,17 @@ export function Mascot({
       data-performing={motionPreview ? motion !== 'idle' : performing}
     >
       {!companion && <span className="sr-only">{t('home:stageDescription')}</span>}
-      {companion && !loaded && <img className="mascot__poster" src="/mascot/icon.png" alt="" />}
+      {companion && failed && (
+        <picture>
+          {appearance.theme !== 'light' && (
+            <source
+              srcSet="/mascot/companion-dark.webp"
+              media={appearance.theme === 'system' ? '(prefers-color-scheme: dark)' : undefined}
+            />
+          )}
+          <img className="mascot__poster" src="/mascot/companion-light.webp" alt="" />
+        </picture>
+      )}
       {!companion && !loaded && !motionPreview && (
         <picture>
           {appearance.theme !== 'light' && (

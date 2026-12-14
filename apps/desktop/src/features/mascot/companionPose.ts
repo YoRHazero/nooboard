@@ -202,6 +202,7 @@ export interface CottonPose {
   yaw: number;
   tilt: number;
   curl: number;
+  roll?: number;
   sway?: number;
   flutter?: number;
   gust?: number;

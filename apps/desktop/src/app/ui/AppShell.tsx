@@ -75,8 +75,6 @@ export function AppShell({
   );
   const viewTransition = useWorkspaceMotion();
   const [support] = useState(createSupport);
-  // Returning from Devices remounts the scene. Keep the pair on their last perches.
-  const [nearPeg, setNearPeg] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
   useEffect(() => support.motion(viewTransition), [support, viewTransition]);
   const routeNavigate = useNavigate();
@@ -147,6 +145,11 @@ export function AppShell({
   const active = clipboard ? 'home' : page;
   const inspectingMotion = motionPreview && page === 'home';
   const grove = clipboard && !inspectingMotion;
+  // Load only on the first visit. The WebGL context then lives with the shell.
+  const [visitedGrove, setVisitedGrove] = useState(grove);
+  useEffect(() => {
+    if (grove) setVisitedGrove(true);
+  }, [grove]);
   return (
     <MotionConfig reducedMotion={viewTransition ? 'never' : 'always'}>
       <div
@@ -224,46 +227,43 @@ export function AppShell({
           ref={main}
         >
           <div className="main-inner" inert={!!connectionError} data-choosing={addressOpen}>
-            {page !== 'terminal' && (
-              <header className="page-header">
-                <div className="page-title">
-                  <h1 title={clipboard ? localName : undefined}>
-                    {clipboard ? localName || pages.home.title : pages[page].title}
-                  </h1>
-                  {grove && <HomeOverview onDevices={() => navigate('devices')} />}
-                </div>
-                {grove && (
-                  <ChoiceRail className="page-tabs" label={pages.home.title}>
-                    <button
-                      className="clipboard-key"
-                      aria-pressed={page === 'home'}
-                      onClick={() => navigate('home')}
-                    >
-                      {t('home:currentClipboard')}
-                    </button>
-                    <button
-                      className="history-key"
-                      aria-pressed={page === 'history'}
-                      onClick={() => navigate('history')}
-                    >
-                      {pages.history.title}
-                    </button>
-                  </ChoiceRail>
-                )}
-                {grove && (
-                  <Companion
-                    support={support}
-                    nearPeg={nearPeg}
-                    onPerchChange={setNearPeg}
-                    surface={addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'}
-                    onSettings={() => navigate('settings')}
-                  />
-                )}
-                {page === 'settings' && (
-                  <span className="small muted">nooboard · {host.version ?? appVersion}</span>
-                )}
-              </header>
-            )}
+            <header className="page-header" hidden={page === 'terminal'}>
+              <div className="page-title">
+                <h1 title={clipboard ? localName : undefined}>
+                  {clipboard ? localName || pages.home.title : pages[page].title}
+                </h1>
+                {grove && <HomeOverview onDevices={() => navigate('devices')} />}
+              </div>
+              {grove && (
+                <ChoiceRail className="page-tabs" label={pages.home.title}>
+                  <button
+                    className="clipboard-key"
+                    aria-pressed={page === 'home'}
+                    onClick={() => navigate('home')}
+                  >
+                    {t('home:currentClipboard')}
+                  </button>
+                  <button
+                    className="history-key"
+                    aria-pressed={page === 'history'}
+                    onClick={() => navigate('history')}
+                  >
+                    {pages.history.title}
+                  </button>
+                </ChoiceRail>
+              )}
+              {(grove || visitedGrove) && (
+                <Companion
+                  active={grove}
+                  support={support}
+                  surface={addressOpen ? 'picker' : page === 'history' ? 'book' : 'tree'}
+                  onSettings={() => navigate('settings')}
+                />
+              )}
+              {page === 'settings' && (
+                <span className="small muted">nooboard · {host.version ?? appVersion}</span>
+              )}
+            </header>
             <div className="page-content" ref={grove ? support.bindSheet : undefined}>
               {grove && <Stationery support={support} />}
               <AddressBook.Provider value={{ inspect: setAddressOpen, support }}>

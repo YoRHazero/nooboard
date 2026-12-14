@@ -1,3 +1,5 @@
+import type { Arrival } from '../mascot';
+
 // The branch, feet and swinging sign all respond to the same spring.
 export interface Spring {
   depth: number;
@@ -23,6 +25,7 @@ export function createSupport() {
   let sheet: HTMLElement | null = null;
   let canopy: HTMLElement | null = null;
   let peg: HTMLElement | null = null;
+  let arrivalOrigin: { rect: DOMRect; foliage: number } | undefined;
   let gust = 0;
   let opening = 0;
   let spring: Spring = { depth: 6, velocity: 0 };
@@ -57,6 +60,37 @@ export function createSupport() {
     else frame = requestAnimationFrame(tick);
   }
   return {
+    // The button moves with the bird. Its parent stays anchored to the moss,
+    // so measuring the origin never includes the previous frame's translation.
+    arrive(pose: Arrival | null) {
+      if (!pose) {
+        arrivalOrigin = undefined;
+        foot?.removeAttribute('data-arriving');
+        canopy?.removeAttribute('data-arriving');
+        return;
+      }
+      if (!foot || !canopy) return;
+      if (!arrivalOrigin) {
+        const rect = foot.querySelector('.companion')?.getBoundingClientRect();
+        if (!rect) return;
+        arrivalOrigin = { rect, foliage: canopy.offsetWidth };
+        foot.setAttribute('data-arriving', '');
+        canopy.setAttribute('data-arriving', '');
+      }
+      const { rect, foliage } = arrivalOrigin;
+      const fromRight = window.innerWidth - (rect.left + rect.width / 2);
+      const hidden = rect.width * 0.39;
+      const x = fromRight + hidden - (hidden + foliage * 0.175) * pose.peek;
+      const y =
+        Math.max(82, foliage * 0.395) - (rect.top + rect.height * 0.6) + 19 * (pose.peek - 1);
+      foot.style.setProperty(
+        '--entry-x',
+        x * (1 - pose.glide) - rect.width * 0.28 * Math.sin(Math.PI * pose.glide) + 'px',
+      );
+      foot.style.setProperty('--entry-y', y * (1 - pose.drop) + 'px');
+      foot.style.setProperty('--entry-scale', String(pose.scale));
+      foot.style.setProperty('--startle', String(pose.startle));
+    },
     bindCanopy(element: HTMLElement | null) {
       canopy = element;
       canopy?.style.setProperty('--gust', String(gust));
@@ -75,6 +109,10 @@ export function createSupport() {
       schedule();
     },
     bindFoot(element: HTMLElement | null) {
+      if (arrivalOrigin) {
+        foot?.removeAttribute('data-arriving');
+        arrivalOrigin = undefined;
+      }
       foot = element;
       cancelAnimationFrame(frame);
       frame = 0;

@@ -175,3 +175,22 @@ it.each([
   finish();
   expect(play.mock.lastCall![0]).toBe(type === 'sent' ? 'success' : 'idle');
 });
+
+it('suspends offstage without restarting a resting pose or replaying old mail', () => {
+  const { play, changed, playback } = setup();
+  playback.setMode('idle');
+  play.mockClear();
+  playback.suspend();
+  expect(play).not.toHaveBeenCalled();
+  playback.event({ type: 'sent', sequence: 'first' });
+  const serial = play.mock.lastCall![1];
+  playback.suspend();
+  expect(changed).toHaveBeenLastCalledWith({ active: null, activityId: null });
+  expect(play).toHaveBeenLastCalledWith('idle', null);
+  play.mockClear();
+  playback.finish(serial);
+  playback.event({ type: 'applied', sequence: 'first' });
+  expect(play).not.toHaveBeenCalled();
+  playback.event({ type: 'received', sequence: 'second' });
+  expect(play).toHaveBeenCalledWith('receive_text', expect.any(Number));
+});

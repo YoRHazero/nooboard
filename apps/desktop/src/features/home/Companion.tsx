@@ -14,14 +14,12 @@ import { LocalPanel } from './LocalPanel';
 const ignoreLayout = () => {};
 export function Companion({
   surface,
-  nearPeg: near,
-  onPerchChange: move,
+  active,
   support,
   onSettings,
 }: {
   surface: 'book' | 'picker' | 'tree';
-  nearPeg: boolean;
-  onPerchChange(nearPeg: boolean): void;
+  active: boolean;
   support: Support;
   onSettings(): void;
 }) {
@@ -30,12 +28,13 @@ export function Companion({
   const { onPlayback, performing, anchor } = useMailbox();
   const [interaction, gesture] = useState<{ id: number; motion: Gesture }>();
   const [open, setOpen] = useState(false);
+  const [near, move] = useState(false);
   const local = useSnapshot((s) => s.localDevice);
   const reduce = !useWorkspaceMotion();
   const paused = useSnapshot((s) => s.settings.paused);
-  const visible = useSnapshot((s) => s.host.visible !== false);
+  const visible = useSnapshot((s) => s.host.visible !== false) && active;
   const inspecting = surface !== 'tree';
-  const { host, flight, landed } = usePerchFlight(inspecting, near, reduce);
+  const { host, flight, landed } = usePerchFlight(inspecting, near, reduce || !visible);
   const [hoverPending, setHoverPending] = useState(false);
   const available = !reduce && !open && !paused && visible;
   const canHop = available && !inspecting;
@@ -65,6 +64,7 @@ export function Companion({
     };
   }, [hoverPending, beckon, cancelHover]);
   useLayoutEffect(() => {
+    if (!active) return;
     perch.current = resting
       ? {
           place: inspecting ? 'book' : near ? 'tip' : 'branch',
@@ -73,11 +73,15 @@ export function Companion({
           },
         }
       : null;
-  }, [host, resting, inspecting, near, canHop, move]);
+  }, [host, active, resting, inspecting, near, canHop, move]);
   useLayoutEffect(() => {
+    if (!active) {
+      setOpen(false);
+      return;
+    }
     support.bindFoot(host.current);
     return () => support.bindFoot(null);
-  }, [support, host]);
+  }, [support, host, active]);
   const react = useCallback(
     (motion: Gesture) => gesture((prev) => ({ id: (prev?.id ?? 0) + 1, motion })),
     [],
@@ -85,12 +89,12 @@ export function Companion({
   const addresses = useSnapshot((s) => s.manualTargets.join(','));
   const previous = useRef(addresses);
   useEffect(() => {
-    if (addresses !== previous.current && !reduce) react('curious');
+    if (addresses !== previous.current && !reduce && visible) react('curious');
     previous.current = addresses;
-  }, [addresses, react, reduce]);
+  }, [addresses, react, reduce, visible]);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <div ref={host} className="roost">
+      <div ref={host} className="roost" hidden={!active}>
         <div className="bough" aria-hidden="true" />
         {available && (
           <button
@@ -127,11 +131,18 @@ export function Companion({
                 react('hop');
               }}
               onPointerEnter={() => {
-                if (!flight.current.velocity && !flight.current.hop?.velocity) react('curious');
+                if (
+                  !host.current?.hasAttribute('data-arriving') &&
+                  !flight.current.velocity &&
+                  !flight.current.hop?.velocity
+                )
+                  react('curious');
               }}
             >
               <Mascot
                 companion
+                active={active}
+                welcome={canHop && !performing}
                 flight={flight}
                 perch={perch}
                 support={support}

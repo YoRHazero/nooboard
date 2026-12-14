@@ -78,6 +78,9 @@
   display: contents;
   pointer-events: none;
 }
+.roost[hidden] {
+  display: none;
+}
 .bough {
   position: absolute;
   left: 49%;
@@ -232,6 +235,16 @@
   position: relative;
   border-radius: 46%;
 }
+.roost[data-arriving] .perch {
+  transform-origin: 50% 60%;
+  translate: var(--entry-x) var(--entry-y);
+  scale: var(--entry-scale);
+}
+.roost[data-arriving] .butterfly {
+  translate: calc(-3.4cqw * var(--startle)) calc(-5.8cqw * var(--startle));
+  rotate: calc(30deg - var(--startle) * 44deg);
+  transition: none;
+}
 .roost[data-crossing] .perch {
   pointer-events: none;
 }
@@ -249,7 +262,7 @@
   height: 200%;
   pointer-events: none;
 }
-.companion .mascot__canvas:before {
+.companion .mascot:has(canvas, picture) .mascot__canvas::before {
   position: absolute;
   content: '';
   bottom: -1%;
@@ -261,10 +274,8 @@
   transform: scaleX(calc(1 + 0.28 * var(--lift, 0)));
   z-index: -1;
 }
-.companion .mascot__poster {
-  height: 79%;
-  top: auto;
-  bottom: 4px;
+.perch:has(.mascot__canvas:empty):not(:has(picture)) {
+  visibility: hidden;
 }
 
 .perch-menu {

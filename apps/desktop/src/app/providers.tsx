@@ -8,6 +8,7 @@ import { MailboxProvider } from '../features/mailbox/index';
 import { useI18n } from '../shared/i18n/react';
 import { errorText } from '../shared/i18n/errors';
 import { Button } from '../shared/ui/controls';
+import { Brand } from '../shared/ui/Brand';
 export function Providers({
   queryClient,
   children,
@@ -37,7 +38,7 @@ function ConnectionGate({ children }: { children: ReactNode }) {
   if (state.hasSnapshot) return children;
   return (
     <main className="startup-screen" data-state={state.error ? 'failed' : 'starting'}>
-      <img src="/mascot/icon.png" alt={t('common:bird')} />
+      <Brand />
       <h1>{state.error ? t('common:startFailed') : t('common:starting')}</h1>
       {state.error && (
         <>

@@ -124,6 +124,21 @@
   overflow: hidden;
   pointer-events: none;
 }
+.grove:has(.canopy[data-arriving]) {
+  z-index: auto;
+}
+.grove:has(.canopy[data-arriving]) .sky {
+  z-index: -1;
+}
+.canopy[data-arriving] {
+  z-index: 5;
+}
+.app-shell:has(.canopy[data-arriving]) {
+  overflow: clip;
+}
+.app-shell[data-space='home']:has(.canopy[data-arriving]) .app-main {
+  overflow: visible;
+}
 .sky {
   position: absolute;
   inset: 0 0 auto;
@@ -251,6 +266,48 @@
     filter 0.62s var(--unfold);
 }
 
+/* On repeat visits the perch and the letter settle together. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true'])
+    .app-main--clipboard
+    :is(.writing-area, .recipient-line, .companion) {
+    animation: grove-settle 0.46s var(--unfold);
+  }
+  :root:not([data-reduced-motion='true']) .app-main--clipboard :is(.bough, .send-sign) {
+    animation: grove-branch 0.46s var(--unfold);
+  }
+  :root:not([data-reduced-motion='true']) .app-main--clipboard .stationery {
+    animation: grove-paper 0.44s var(--unfold);
+  }
+  :root:not([data-reduced-motion='true']) .grove .sky {
+    animation: grove-dawn 0.4s ease-out;
+  }
+}
+@keyframes grove-branch {
+  from {
+    opacity: 0;
+    translate: 6cqw 1.5cqw;
+  }
+}
+@keyframes grove-paper {
+  from {
+    opacity: 0;
+    translate: -8px 10px;
+    scale: 0.975 0.94;
+    rotate: -1deg;
+  }
+}
+@keyframes grove-settle {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes grove-dawn {
+  from {
+    opacity: 0.38;
+  }
+}
 /* Both leaves are real surfaces behind their respective controls. The right
    one slides into the stack even if navigation reverses during the flight. */
 .stationery {

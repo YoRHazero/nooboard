@@ -384,13 +384,12 @@
   padding: 32px;
   text-align: center;
 }
-.startup-screen img {
-  width: 112px;
-  height: 112px;
-  object-fit: contain;
+.startup-screen .brand-mark {
+  margin-block: 15px;
+  scale: 2;
   transform-origin: 50% 85%;
 }
-.startup-screen[data-state='starting'] img {
+.startup-screen[data-state='starting'] .brand-mark {
   animation: startup-breathe 2.4s ease-in-out infinite;
 }
 @keyframes startup-breathe {
@@ -418,11 +417,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .startup-screen[data-state='starting'] img {
+  .startup-screen[data-state='starting'] .brand-mark {
     animation: none;
   }
 }
-[data-reduced-motion='true'] .startup-screen[data-state='starting'] img {
+[data-reduced-motion='true'] .startup-screen[data-state='starting'] .brand-mark {
   animation: none;
 }
 .preview-toolbar {

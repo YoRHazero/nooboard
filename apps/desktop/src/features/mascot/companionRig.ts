@@ -89,10 +89,17 @@ export function bindCompanion(
     const yaw = pose.yaw * rest;
 
     // A glance turns only the head. For a full turn the feet and chest follow.
-    root.position.x = (pose.sway ?? 0) * rest;
-    root.position.y = pose.height * rest;
+    // Tip the whole bird out between the leaves around its center of mass.
+    const roll = (pose.roll ?? 0) * rest;
+    root.position.x = (pose.sway ?? 0) * rest + Math.sin(roll);
+    root.position.y = pose.height * rest + (1 - Math.cos(roll));
     const grooming = (pose.preen ?? 0) * rest;
-    root.rotation.y = -0.27 * rest + 0.18 * Math.abs(grooming) + yaw * 0.62 + 0.89 * travel.heading;
+    root.rotation.set(
+      0,
+      -0.27 * rest + 0.18 * Math.abs(grooming) + yaw * 0.62 + 0.89 * travel.heading,
+      roll,
+      'ZXY',
+    );
     breast.rotation.set(pitch * 0.54, 0, 0.023 * rest + lean * 0.38);
     head.rotation.set(
       pitch * 0.54 + (lookY * 0.18 + (pose.headDip ?? 0)) * rest,

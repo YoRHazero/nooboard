@@ -104,6 +104,11 @@ export class Playback {
     if (wake && animate) this.start('resume', null);
     else this.reset();
   }
+  // Drop pending receipts and one-shots without rewinding a resting bird.
+  suspend() {
+    if (this.state.active) this.reset();
+    else this.receipt = null;
+  }
   reset() {
     this.serial++;
     this.receipt = null;
