@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { advanceFlight, advancePerches, flightPose, type Flight } from './perchFlight';
+import {
+  advanceFlight,
+  advancePerches,
+  butterflyPose,
+  flightPose,
+  type Flight,
+} from './perchFlight';
 
 const home = { phase: 0, velocity: 0 };
 const history = { phase: 1, velocity: 0 };
@@ -57,10 +63,29 @@ describe('tree perches', () => {
   it.each([0, 1])('keeps the butterfly at perch %i through a book round trip', (branch) => {
     const hop = { phase: branch, velocity: 0 };
     for (const crossing of [...sample(home, 1, 16), ...sample(history, 0, 16)]) {
-      const pose = flightPose({ ...crossing, hop });
-      expect(pose.hopLift).toBe(0);
-      expect(pose.branch).toBe(branch);
+      const state = { ...crossing, hop };
+      expect(butterflyPose(state)).toEqual({ side: branch, dip: 0, bank: 0 });
+      expect(flightPose(state)).toMatchObject({ branch, hopLift: 0 });
     }
+  });
+
+  it.each([1, -1])('glides under Cotton in direction %i and coasts past touchdown', (velocity) => {
+    const at = (progress: number) => {
+      const phase = velocity > 0 ? progress : 1 - progress;
+      const state = { ...home, hop: { phase, velocity } };
+      const butterfly = butterflyPose(state);
+      return {
+        bird: flightPose(state),
+        butterfly,
+        distance: velocity > 0 ? butterfly.side : 1 - butterfly.side,
+      };
+    };
+    expect(at(0.16).bird.lift).toBe(0);
+    expect(at(0.16).distance).toBeGreaterThan(0);
+    expect(at(0.5).bird.lift).toBeCloseTo(1);
+    expect(at(0.5).butterfly).toEqual({ side: 0.5, dip: 1, bank: velocity });
+    expect(at(0.84).bird.lift).toBe(0);
+    expect(at(0.84).distance).toBeLessThan(1);
   });
 
   it.each([8, 16, 33, 250])('hops laterally without lifting the whole workspace at %i ms', (dt) => {
@@ -70,12 +95,16 @@ describe('tree perches', () => {
       for (let frame = 0; frame < 100; frame++) {
         state = advancePerches(state, false, near, dt);
         const pose = flightPose(state);
+        const butterfly = butterflyPose(state);
         expect(pose.hopLift).toBe(pose.lift);
+        expect(butterfly.dip).toBeGreaterThanOrEqual(-0.13);
+        expect(butterfly.dip).toBeLessThanOrEqual(1);
         high = Math.max(high, pose.lift);
         expect(pose.position).toEqual(0);
         if (pose.lift > 0.4) expect(Math.sign(pose.heading)).toBe(near ? -1 : 1);
       }
       expect(high).toBeGreaterThan(0.95);
+      expect(butterflyPose(state)).toEqual({ side: Number(near), dip: 0, bank: 0 });
       expect(flightPose(state)).toMatchObject({
         branch: Number(near),
         lift: 0,
@@ -91,6 +120,7 @@ describe('tree perches', () => {
         const before = flightPose(state);
         state = advancePerches(state, inspecting, true, 16);
         const pose = flightPose(state);
+        expect(pose.hopLift).toBeLessThanOrEqual(pose.lift);
         expect(pose.lift).toBeLessThanOrEqual(1);
         expect(Math.abs(pose.lift - before.lift)).toBeLessThan(0.19);
         expect(pose.weight).toBeLessThanOrEqual(1);

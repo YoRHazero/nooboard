@@ -66,18 +66,30 @@ export function advancePerches(
   };
 }
 
+// Use the full crossing, including Cotton's crouch and landing. The butterfly
+// banks into the glide and dips through the gap above the moss at mid-flight.
+export function butterflyPose({ hop = resting }: Flight) {
+  const side = smooth(hop.phase);
+  const glide = 4 * side * (1 - side);
+  return {
+    side,
+    dip: 2 * glide * glide - glide,
+    bank: hop.velocity * glide,
+  };
+}
+
 export function flightPose({ phase, velocity, hop }: Flight) {
   const flight = stroke({ phase, velocity });
   const step = stroke(hop ?? resting);
   // At the top of the long flight the two starting points coincide.
   const mix = (1 - flight.weight) * (1 - flight.position);
+  const hopLift = step.lift * (1 - flight.lift) * (1 - flight.position);
   return {
     position: flight.position,
     branch: step.position,
-    // The butterfly only swaps sides during a hop along the branch.
-    hopLift: step.lift,
+    hopLift,
     weight: flight.weight + step.weight * mix,
-    lift: flight.lift + step.lift * (1 - flight.lift) * (1 - flight.position),
+    lift: flight.lift + hopLift,
     crouch: flight.crouch * (1 - step.lift) + step.crouch * mix,
     heading: flight.heading + step.heading * mix * 0.85,
     wing: flight.wing + step.wing * mix * 0.68,

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { advancePerches, flightPose, type Flight } from '../mascot';
+import { advancePerches, butterflyPose, flightPose, type Flight } from '../mascot';
 
 // One clock drives the live canvas, its hit target and its contact shadow.
 // The route can change direction while the bird is still airborne.
@@ -23,11 +23,15 @@ export function usePerchFlight(inspecting: boolean, near: boolean, reduce: boole
     let last = performance.now();
     const apply = () => {
       const pose = flightPose(flight.current);
+      const butterfly = butterflyPose(flight.current);
       // Passing over a history row must never intercept its click.
       element.toggleAttribute('data-crossing', !!flight.current.velocity);
       element.toggleAttribute('data-flying', !landed());
       element.style.setProperty('--step', String(pose.branch));
       element.style.setProperty('--hop-lift', String(pose.hopLift));
+      element.style.setProperty('--butterfly-side', String(butterfly.side));
+      element.style.setProperty('--butterfly-dip', String(butterfly.dip));
+      element.style.setProperty('--butterfly-bank', String(butterfly.bank));
       element.style.setProperty('--crossing', String(pose.position));
       element.style.setProperty('--lift', String(pose.lift));
     };
