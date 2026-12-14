@@ -1,4 +1,4 @@
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod file_urls;
 pub(crate) mod image;
 use crate::{Error, ImageEncoding, Limits, Payload, ReadState, Result, SkipReason};
