@@ -9,11 +9,11 @@ metadata = json.loads(subprocess.check_output(
 ))
 packages = {package["name"]: package for package in metadata["packages"]}
 ports = {"nooboard-clipboard", "nooboard-network", "nooboard-storage", "nooboard-identity"}
-expected = ports | {"nooboard-core", "nooboard-desktop", "nooboard-terminal"}
+expected = ports | {"nooboard-core", "nooboard-desktop", "nooboard-terminal", "nooboard-sites"}
 assert set(packages) == expected, "unexpected workspace crates"
 for name, package in packages.items():
     local = {dep["name"] for dep in package["dependencies"] if dep.get("path")}
-    allowed = ports | {"nooboard-terminal"} if name == "nooboard-core" else {"nooboard-core"} if name == "nooboard-desktop" else set()
+    allowed = ports | {"nooboard-terminal", "nooboard-sites"} if name == "nooboard-core" else {"nooboard-core"} if name == "nooboard-desktop" else set()
     assert local == allowed, (name, local)
     if name != "nooboard-desktop":
         assert not any(dep["name"].startswith("tauri") for dep in package["dependencies"]), name
@@ -122,6 +122,26 @@ for source in terminal.rglob("*.rs"):
     if relative.parts[0] == "backend":
         assert "crate::runtime" not in code, f"terminal backend imports scheduler: {source}"
 assert not any(dep["name"] == "keyring" for dep in packages["nooboard-terminal"]["dependencies"]), "terminal owns credential storage"
+# Sites is standalone. The public API and scheduler never handle files or HTTP requests.
+sites = clipboard.parent.parent / "sites" / "src"
+sites_root = (sites / "lib.rs").read_text(encoding="utf-8")
+assert not re.search(r"^pub(?:\([^)]*\))? mod\b", sites_root, re.M), "sites exports implementation modules"
+assert re.findall(r"^pub use (.*);$", sites_root, re.M) == ["api::*"], "sites bypasses API facade"
+sites_api = (sites / "api.rs").read_text(encoding="utf-8")
+for public_type in ("SitesService", "Sites"):
+    assert re.search(rf"^pub struct {public_type}\s*\{{", sites_api, re.M), f"{public_type} must be at the public boundary"
+for source in sites.rglob("*.rs"):
+    relative = source.relative_to(sites)
+    code = source.read_text(encoding="utf-8")
+    if relative.parts[0] == "model":
+        assert not re.search(r"\b(?:tokio|tokio_util|backend|runtime|subscription)::", code), f"sites model imports implementation: {source}"
+    if relative.parts[0] == "backend":
+        assert not re.search(r"\b(?:runtime|subscription)::", code), f"sites backend imports scheduler: {source}"
+    else:
+        assert not re.search(r"\b(?:fs|TcpListener|TcpStream|walkdir|dom_query)::", code), f"sites driver outside backend: {source}"
+    if relative.parts[:2] != ("backend", "http"):
+        assert not re.search(r"\b(?:hyper|hyper_util|tower_http|http_body_util)::", code), f"HTTP detail outside sites HTTP backend: {source}"
+
 # Core owns application workflows, never a second transport or database implementation.
 core = clipboard.parent.parent / "core" / "src"
 core_root = (core / "lib.rs").read_text(encoding="utf-8")
@@ -170,7 +190,7 @@ for source in core.rglob("*.rs"):
 
 for source in (core / "contracts").rglob("*.rs"):
     code = source.read_text(encoding="utf-8")
-    assert not re.search(r"\b(?:Network|Clipboard|Storage|Identity|Terminal)(?:Service)?\b", code), f"service handle in value contracts: {source}"
+    assert not re.search(r"\b(?:(?:Network|Clipboard|Storage|Identity|Terminal|Sites)(?:Service)?|DeploymentTask)\b", code), f"service handle in value contracts: {source}"
 
 # Desktop composition, IPC and native feature implementation have explicit boundaries.
 desktop = core.parent.parent.parent / "apps" / "desktop" / "src-tauri" / "src"

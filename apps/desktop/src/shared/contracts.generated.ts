@@ -28,6 +28,7 @@ export type BackendSnapshot = {
   revision: string;
   session: string;
   settings: SyncSettings;
+  sites: SitesView;
   state: AppState;
   terminal: TerminalWorkspaceView;
   transfers: Array<Transfer>;
@@ -107,6 +108,16 @@ export type HistoryItem = { copiedAt: number; id: string; source: string; text: 
 export type HistoryPage = { hasMore: boolean; items: Array<HistoryItem> };
 export type HistoryQuery = { contains: string; offset: number; source: HistorySource };
 export type HistorySource = 'all' | 'local' | 'remote';
+export type HostedSite = {
+  autoStart: boolean;
+  deployedAt: string;
+  description?: string | null;
+  id: string;
+  name: string;
+  port?: number | null;
+  run?: SiteListener | null;
+  spa: boolean;
+};
 export type Language = 'system' | 'en' | 'zh-CN';
 export type LocalAddress = { interface: string; ip: string; pairingAddress: string };
 export type LocalDevice = {
@@ -177,6 +188,7 @@ export type PeerSettings = { address?: string | null; autoSend: boolean };
 export type ProbeAction = 'copy' | 'receive' | 'image' | 'files';
 export type ReadyUpdate = { installing: boolean; version: string };
 export type Reply =
+  | { data: SiteResult; type: 'sites' }
   | { data: { id: string }; type: 'terminalSaved' }
   | { data: { target: TerminalTarget }; type: 'terminalOpened' }
   | { data: TerminalDirectory; type: 'terminalDirectory' }
@@ -187,6 +199,7 @@ export type Reply =
   | { data: HistoryPage; type: 'history' }
   | { data: Snapshot; type: 'host' };
 export type Request =
+  | { data: SiteAction; type: 'sites' }
   | { data: { action: TerminalAction; owner: string }; type: 'terminal' }
   | { type: 'discover' }
   | { data: { address: string; expected?: string | null }; type: 'beginPairing' }
@@ -217,6 +230,69 @@ export type Request =
 export type SelectionItem = { kind: SelectionKind; name: string };
 export type SelectionKind = 'File' | 'ZipFolder';
 export type SendMode = 'manual' | 'automatic';
+export type SiteAction =
+  | { type: 'pick' }
+  | { data: { token: string }; type: 'discard' }
+  | { data: { settings: SiteSettings; startNow: boolean; token: string }; type: 'create' }
+  | { data: { settings: SiteSettings; site: string }; type: 'update' }
+  | { data: { site: string; token: string }; type: 'redeploy' }
+  | { data: { operation: string }; type: 'cancel' }
+  | { data: { site: string }; type: 'start' }
+  | { data: { site: string }; type: 'open' }
+  | { data: { run: string }; type: 'stop' }
+  | { data: { folder: string; site: string }; type: 'export' }
+  | { data: { site: string }; type: 'delete' }
+  | { type: 'retry' };
+export type SiteImport = {
+  copied: string;
+  id: string;
+  phase: SitePhase;
+  site: string;
+  total: string;
+};
+export type SiteIssueKind =
+  | 'Repository'
+  | 'Configuration'
+  | 'Unconfirmed'
+  | 'Unregistered'
+  | 'InvalidDeployment'
+  | 'MissingAssets'
+  | 'PortInUse'
+  | 'StartFailed'
+  | 'ActivationPending'
+  | 'CleanupFailed'
+  | 'EngineStopped';
+export type SiteListener = { address: string; id: string; stopping: boolean };
+export type SiteNotice = { kind: SiteIssueKind; site?: string | null };
+export type SitePhase = 'Inspecting' | 'Copying' | 'Validating' | 'Finalizing';
+export type SiteResult =
+  | { data: SiteSource; type: 'selected' }
+  | { data: { issue?: SiteIssueKind | null; site: string }; type: 'changed' }
+  | { type: 'dismissed' }
+  | { type: 'done' };
+export type SiteSettings = {
+  autoStart: boolean;
+  description: string;
+  name: string;
+  port?: number | null;
+  spa: boolean;
+};
+export type SiteSource = {
+  bytes: string;
+  files: string;
+  folder: string;
+  missing: Array<string>;
+  title?: string | null;
+  token: string;
+};
+export type SitesAvailability = 'Disabled' | 'Unavailable' | 'Ready' | 'Unconfirmed';
+export type SitesView = {
+  availability: SitesAvailability;
+  closing: boolean;
+  issues: Array<SiteNotice>;
+  operations: Array<SiteImport>;
+  sites: Array<HostedSite>;
+};
 export type Snapshot = {
   closeToTray: boolean;
   language: Language;

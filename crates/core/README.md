@@ -2,7 +2,7 @@
 
 库接口参考，面向调用者与维护者。[应用使用](../../README.md) · [开发指南](../../docs/development.md) · [测试与实机验收](../../docs/testing.md)
 
-core 负责用户设置、设备使用策略、同步规则和跨库工作流程。它通过适配器使用 clipboard、storage、network、identity、terminal 的公开句柄，不持有数据库连接、TLS 会话、文件传输 worker 或 APP 身份私钥。desktop 只依赖 core。
+core 负责用户设置、设备使用策略、同步规则和跨库工作流程。它通过适配器使用 clipboard、storage、network、identity、terminal 和 sites 的公开句柄，不持有数据库连接、TLS 会话、文件传输 worker 或 APP 身份私钥。desktop 只依赖 core。
 
 ## 公开入口与生命周期
 
@@ -13,6 +13,7 @@ use nooboard_core::{AppService, BackendConfig, Options, SqliteOptions};
 let (mut service, app) = AppService::start(Options {
     storage: BackendConfig::Sqlite(SqliteOptions::file("nooboard.sqlite3")),
     profile: "nooboard.desktop.v1".into(),
+    sites_root: None,
     default_receive_directory: None,
 }).await?;
 
@@ -26,9 +27,9 @@ assert!(!commands.is_running());
 # }
 ```
 
-- `AppService` 不可克隆，只负责启动与关闭。`shutdown(&mut self).await` 等待清理完成；Terminal 停止失败会保留所有者和底层依赖，可再次调用。`Drop` 在仍有 Tokio runtime 时安排有序清理，不替代显式等待。
+- `AppService` 不可克隆，只负责启动与关闭。`shutdown(&mut self).await` 等待清理完成；Terminal 或 Sites 关闭超时会保留所有者和底层依赖，可再次调用。`Drop` 在仍有 Tokio runtime 时安排有序清理，不替代显式等待。
 - `App` 可以克隆，只持有请求通道和状态接收端。释放所有句柄不会关闭服务，存活的句柄也不会阻碍所有者关闭服务。
-- `AppSnapshot` 是可恢复的最新状态，只在状态变化时通知，空闲时不产生新快照。观察者允许错过中间进度；重新订阅即可获得当前设备、配对、剪贴板、历史版本、传输结果与 Terminal 配置、运行及待答提示。
+- `AppSnapshot` 是可恢复的最新状态，只在状态变化时通知，空闲时不产生新快照。观察者允许错过中间进度；重新订阅即可获得当前设备、配对、剪贴板、历史版本、传输结果、Terminal 配置与交互，以及 Sites 配置、运行与导入进度。
 - `subscribe_events` 是诊断用途的有界通知流，目前提供传输更新与历史变化。它可能丢失中间通知，不能充当工作队列或审计记录。
 
 `lib.rs` 仅通过 `api` 导出类型。内部业务 runtimes 不向上游开放。后台实例由 app 装配创建，模型和策略函数本身不创建实例。
@@ -37,7 +38,7 @@ assert!(!commands.is_running());
 
 ```text
 src/
-├── api.rs                       AppService、App、terminal 公共门面
+├── api.rs                       AppService、App、terminal 和 sites 公共门面
 ├── app/                         跨 feature 的装配与监督
 │   ├── startup.rs / shutdown.rs 服务创建、逆序清理和失败保留
 │   ├── supervisor.rs            监督 feature、聚合全局状态
@@ -53,6 +54,7 @@ src/
 │   ├── devices/                 配对、设备设置与发现视图
 │   ├── clipboard/               复制观察、同步、接收应用
 │   ├── history/                 历史记录、查询和保留策略
+│   ├── sites/                   站点配置、发布、启动恢复与回收
 │   └── terminal/                配置、启动快照、认证和信任交互
 │       ├── domain/              config、inputs、views
 │       ├── application/         runtime、use cases、状态与门面
@@ -112,7 +114,39 @@ configuration 为各目标记录最近一次启用的配置版本，sync 将它�
 
 `configuration_revision` 表示已提交的配置；`effective_revision` 表示业务 runtimes 已应用的配置版本。设备名称和监听地址属于 network 启动参数，保存后通过 `restart_required` 明确提示重启，界面不宣称已热切换端口。
 
-关闭顺序：冻结 Terminal 启动和交互 → 等待全部终端、命令、隧道和文件任务结束 → 停止其他业务工作并完成已开始的应用 → 关闭 Network → 排空配置与历史工作 → 关闭 Clipboard、Storage、Identity。Terminal 停止失败时返回错误，保留管理器和依赖，调用者可以重试。监督器已在清理时，显式关闭返回 Busy，避免无限等待同一所有者锁。后台故障或 Drop 清理同样保留依赖直到 Terminal 确认结束；无法确认的资源不会因外层固定超时而被视作已结束。桌面隐藏到托盘不触发这一流程。
+显式退出时并行关闭 Terminal 和 Sites，再停止其余业务任务与 Network，排空配置和历史工作，最后释放 Clipboard、Storage 和 Identity。Sites 先结束已经开始的配置写入，再停止监听，最后等待依赖旧下载的回收任务。关闭超时可重试，清理期间再次请求关闭返回 Busy。隐藏至托盘不会触发关停。
+
+## Sites 集成
+
+为 `Options.sites_root` 提供与当前数据库配套的独占目录。桌面宿主使用应用数据目录下的 `sites/`。传入 `None` 时工作区为 `Disabled`，不创建站点文件。通过 [SitesWorkspace](src/features/sites/application/api.rs) 操作静态站点。桌面「站点」页通过[类型化 IPC](../../apps/desktop/src-tauri/src/ipc/routes/sites.rs) 调用该门面。
+
+```rust,no_run
+use nooboard_core::{App, Result, sites::{CreateSite, RoutingMode}};
+
+async fn publish(app: &App) -> Result<()> {
+    let sites = app.sites();
+    let change = sites.create_site(CreateSite {
+        name: "Bayes 统计".into(),
+        source: "book/dist".into(),
+        routing: RoutingMode::Static,
+        start_now: true,
+        auto_start: true,
+        ..Default::default()
+    }).await?;
+    if let Some(run) = change.run {
+        println!("http://{}/", run.address);
+    }
+    if let Some(issue) = change.issue {
+        eprintln!("saved site {:?}, {:?}", change.site_id, issue);
+    }
+    Ok(())
+}
+```
+
+- `create_site` 和 `redeploy` 等待发布结果。站点已保存而立即启动或切换失败时，查看 `SiteChange.issue` 和 `snapshot().issues`。不要重复创建。取消仍在复制的操作使用快照中的 `OperationId`。丢弃等待句柄不会取消工作。
+- `port: None` 首次启动时从 5211 开始尝试最多 32 个未预留端口。成功后保存实际端口。冲突时固定端口不变。通过 `stop_site(run_id)` 停止后才能修改端口或路由。手动停止不会改变自动启动策略。
+- `core.sites.configuration` v1 独立于全局设置。先登记副本 ID，再复制，最后提交选择并切换监听。配置写入结果不明确时暂停变更，调用 `retry_pending()` 重读确认。没有登记的副本只报告，不会自动移除。
+- `delete_site` 先停止监听、提交移除配置，再异步回收副本。观察 `snapshot().reclaim` 和问题列表判断回收结果。导出只能写入新目录，失败时保留已经写入的文件。详见[接入设计与验收](../../docs/sites-core-design.md)。
 
 ## Terminal 集成
 

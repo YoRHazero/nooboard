@@ -26,7 +26,8 @@ pub fn core(error: nooboard_core::Error) -> UiError {
     use nooboard_core::Error;
     ui(match error {
         Error::Network(_) => "network",
-        Error::Identity(_) => "serviceFault",
+        Error::Identity(_) | Error::Sites(_) | Error::SitesUnavailable => "serviceFault",
+        Error::SitesUnconfirmed => "storage",
         Error::Storage(_) => "storage",
         Error::Clipboard(_) => "clipboard",
         Error::Stopped => "stopped",

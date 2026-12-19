@@ -31,9 +31,19 @@ Tauri 的 `custom-protocol` 构建需要 `apps/desktop/dist`，所以完整 Rust
 
 ## 库级检查
 
-各库 README 列出具体覆盖范围与命令：[core](../crates/core/README.md)、[clipboard](../crates/clipboard/README.md)、[network](../crates/network/README.md)、[storage](../crates/storage/README.md)、[identity](../crates/identity/README.md)、[terminal](../crates/terminal/README.md)。
+各库 README 列出具体覆盖范围与命令：[core](../crates/core/README.md)、[clipboard](../crates/clipboard/README.md)、[network](../crates/network/README.md)、[storage](../crates/storage/README.md)、[identity](../crates/identity/README.md)、[terminal](../crates/terminal/README.md)、[sites](../crates/sites/README.md)。
 
 Core 的 Terminal 集成回归使用临时 Identity、Storage 和真实回环 SSH，验证主机信任与密码保存时序、加密绑定及可重试关闭。Terminal 的独立测试使用本地 PTY、自建回环 SSH/SFTP 服务和临时文件，不启动真实 VPN、不连接实际设备。可单独执行 `cargo test -p nooboard-terminal --all-targets --locked`；实际服务器互操作与各平台进程清理仍需原生验收。
+
+Sites 的独立测试覆盖副本、HTTP 和删除中的资源占用。Core 通过受控的引擎和存储故障验证提交与重试，另用临时 SQLite、隔离身份和真实回环监听验证跨重启访问、端口冲突、损坏副本和慢响应关闭。测试不访问个人教材或生产数据库。
+
+```sh
+cargo test -p nooboard-sites --all-targets --locked
+cargo test -p nooboard-core --locked --lib sites::
+cargo test -p nooboard-desktop --all-features --locked ipc::routes::sites
+```
+
+桌面协议测试校验选目录的凭证、请求字段和导出名称。在 macOS 上启用 `diagnostics` 后，集成测试以临时目录替代系统选择器，验证源目录删除后的真实 HTTP 访问、同地址重新部署和导出。前端 `src/preview/sites.test.ts` 覆盖取消、重置、端口冲突和启停。原生验收另需检查系统目录选择器、复制地址与默认浏览器，网页预览仅模拟选取、导出与打开。
 
 涉及可选后端或系统凭据时，另验证无默认 feature 的接口：
 

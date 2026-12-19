@@ -1,4 +1,5 @@
 {
+  "siteUnavailable": "Check the site repository and restart Nooboard.",
   "desktopPreferences": "Desktop preferences could not be read or saved. Check the application data directory permissions.",
   "trayUnsupported": "The system tray is not supported on this platform.",
   "generic": "Unable to complete this action. Please try again.",
@@ -66,5 +67,18 @@
   "updateUnavailable": "The update is no longer available. Restart nooboard to try again.",
   "updateInstall": "Could not install the update. Please try again.",
   "invalidSelection": "Choose files or drop files and folders. Add up to 256 readable items without links.",
-  "receiveDirectory": "Could not open the receive folder. Choose another folder."
+  "receiveDirectory": "Could not open the receive folder. Choose another folder.",
+  "siteMissing": "This site or operation is no longer available.",
+  "siteEntry": "Choose a build folder with index.html at its root.",
+  "sitePath": "Check for symbolic links or overlap with the site repository.",
+  "siteCancelled": "Deployment cancelled.",
+  "siteChanged": "Source files changed. Select the folder again after the build finishes.",
+  "siteBusy": "Another site operation is in progress. Try again shortly.",
+  "siteExists": "Destination already exists. Choose another folder name.",
+  "siteIo": "Site file operation failed. Check permissions and free space.",
+  "siteConfig": "Check the site name and whether another site has reserved the port.",
+  "siteUnconfirmed": "Retry to confirm the saved site state.",
+  "siteFolder": "Enter a single folder name. Paths, . and .. are invalid.",
+  "siteBrowser": "The site started. Copy its address to open it manually.",
+  "siteSelection": "Choose the build folder again."
 }

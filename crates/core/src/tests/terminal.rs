@@ -525,14 +525,15 @@ async fn failed_terminal_shutdown_retains_core_owners_and_can_be_retried() {
     }
     let (mut service, app) = start(&Clipboard::new()).await;
     {
-        let mut terminal = service.terminal_owner.lock().await;
+        let mut owners = service.feature_owners.lock().await;
+        let terminal = &mut owners.terminal;
         let inner = std::mem::replace(&mut terminal.owner, Box::new(Fail));
         terminal.owner = Box::new(Once {
             failed: false,
             inner,
         });
     }
-    let shared_owner = service.terminal_owner.clone();
+    let shared_owner = service.feature_owners.clone();
     let guard = shared_owner.lock().await;
     assert!(matches!(
         bounded(service.shutdown()).await,

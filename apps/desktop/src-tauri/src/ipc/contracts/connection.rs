@@ -20,6 +20,7 @@ pub struct Fault {
 #[derive(Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackendSnapshot {
+    pub sites: SitesView,
     pub terminal: TerminalWorkspaceView,
     pub session: String,
     pub revision: String,
@@ -45,6 +46,7 @@ pub struct BackendSnapshot {
     deny_unknown_fields
 )]
 pub enum Request {
+    Sites(SiteAction),
     Terminal {
         owner: String,
         action: TerminalAction,
@@ -131,6 +133,7 @@ pub enum Request {
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum Reply {
+    Sites(SiteResult),
     TerminalSaved {
         id: String,
     },

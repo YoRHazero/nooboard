@@ -1,4 +1,6 @@
+import en_sites from './locales/en/sites.json';
 import en_terminal from './locales/en/terminal.json';
+import zh_sites from './locales/zh-CN/sites.json';
 import zh_terminal from './locales/zh-CN/terminal.json';
 import en_common from './locales/en/common.json';
 import en_devices from './locales/en/devices.json';
@@ -20,6 +22,7 @@ import zh_errors from './locales/zh-CN/errors.json';
 export const resources = {
   en: {
     common: en_common,
+    sites: en_sites,
     terminal: en_terminal,
     devices: en_devices,
     history: en_history,
@@ -31,6 +34,7 @@ export const resources = {
   },
   'zh-CN': {
     common: zh_common,
+    sites: zh_sites,
     terminal: zh_terminal,
     devices: zh_devices,
     history: zh_history,

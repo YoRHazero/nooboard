@@ -117,7 +117,14 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
             crate::features::terminal::adapters::create(storage.clone(), identity, network.clone())
                 .await?;
         let terminal = terminal_service.workspace.clone();
-        let terminal_owner = Arc::new(tokio::sync::Mutex::new(terminal_service));
+        let sites_service =
+            crate::features::sites::adapters::create(storage.clone(), input.options.sites_root)
+                .await;
+        let sites = sites_service.workspace.clone();
+        let feature_owners = Arc::new(tokio::sync::Mutex::new(super::shutdown::FeatureOwners {
+            terminal: terminal_service,
+            sites: sites_service,
+        }));
         let (stop, stopped) = watch::channel(false);
         let (persist_stop, persist_stopped) = watch::channel(false);
         let (config, config_runtime) = configuration::channel(config, stopped.clone());
@@ -152,6 +159,7 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
                 network: &network.status(),
                 startup: &startup,
                 terminal: &terminal.snapshot(),
+                sites: &sites.snapshot(),
             },
             &session,
             0,
@@ -160,6 +168,7 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
         let (snapshots, receiver) = watch::channel(initial);
         let (events, _) = broadcast::channel(128);
         let app = App {
+            sites: sites.clone(),
             terminal: terminal.clone(),
             configuration: config.clone(),
             devices: device.requests.clone(),
@@ -176,8 +185,9 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
         Ok((
             app,
             super::Running {
+                sites,
                 terminal,
-                terminal_owner: terminal_owner.clone(),
+                feature_owners: feature_owners.clone(),
                 services: std::mem::take(&mut services),
                 stop: stop.clone(),
                 stopped,
@@ -200,16 +210,16 @@ pub(crate) async fn launch(input: Launch) -> Result<(AppService, App)> {
                 startup,
             },
             stop,
-            terminal_owner,
+            feature_owners,
         ))
     }
     .await;
     match result {
-        Ok((app, running, stop, terminal_owner)) => {
+        Ok((app, running, stop, feature_owners)) => {
             let task = tokio::spawn(running.run());
             Ok((
                 AppService {
-                    terminal_owner,
+                    feature_owners,
                     stop,
                     task: Some(task),
                 },

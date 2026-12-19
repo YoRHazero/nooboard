@@ -20,6 +20,7 @@ export function decode(frame: Wire.BackendSnapshot, host: HostState): DesktopSna
   const content = new Map(frame.contentTransfers.map((task) => [task.key, task]));
   return {
     terminal: frame.terminal,
+    sites: frame.sites,
     session: frame.session,
     revision: frame.revision,
     state: frame.state,

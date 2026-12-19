@@ -1,6 +1,12 @@
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("site operation failed: {0}")]
+    Sites(#[from] nooboard_sites::SitesError),
+    #[error("sites workspace unavailable")]
+    SitesUnavailable,
+    #[error("site configuration commit is unconfirmed")]
+    SitesUnconfirmed,
     #[error("terminal operation failed: {0}")]
     Terminal(#[from] nooboard_terminal::TerminalError),
     #[error("terminal shutdown is incomplete: {0}")]

@@ -7,4 +7,5 @@ pub mod snapshot;
 pub mod transfers;
 pub mod types;
 
+pub mod sites;
 pub mod terminal;

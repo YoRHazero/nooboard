@@ -40,9 +40,7 @@ use tokio::{
 };
 /// Sole lifetime owner. Drop requests cleanup; shutdown waits for all owned services.
 pub struct AppService {
-    pub(crate) terminal_owner: std::sync::Arc<
-        tokio::sync::Mutex<crate::features::terminal::application::service::TerminalFeatureService>,
-    >,
+    pub(crate) feature_owners: crate::app::shutdown::SharedOwners,
     pub(crate) stop: watch::Sender<bool>,
     pub(crate) task: Option<JoinHandle<Result<()>>>,
 }
@@ -54,7 +52,7 @@ impl AppService {
     pub async fn shutdown(&mut self) -> Result<()> {
         // The supervisor may already be draining after a backend failure.
         // Do not wait behind its potentially unconfirmed native cleanup forever.
-        self.terminal_owner
+        self.feature_owners
             .try_lock()
             .map_err(|_| Error::Busy)?
             .shutdown()
@@ -73,7 +71,7 @@ impl AppService {
 }
 impl Drop for AppService {
     fn drop(&mut self) {
-        let owner = self.terminal_owner.clone();
+        let owner = self.feature_owners.clone();
         let stop = self.stop.clone();
         let task = self.task.take();
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
@@ -91,6 +89,7 @@ impl Drop for AppService {
 }
 #[derive(Clone)]
 pub struct App {
+    pub(crate) sites: sites::SitesWorkspace,
     pub(crate) terminal: terminal::TerminalWorkspace,
     pub(crate) configuration: configuration::Handle,
     pub(crate) devices: mpsc::Sender<devices::Request>,
@@ -105,6 +104,9 @@ pub struct App {
     pub(crate) certificate: Vec<u8>,
 }
 impl App {
+    pub fn sites(&self) -> sites::SitesWorkspace {
+        self.sites.clone()
+    }
     pub fn terminal(&self) -> terminal::TerminalWorkspace {
         self.terminal.clone()
     }
@@ -411,5 +413,21 @@ pub mod terminal {
         TerminalStopOptions, TerminalSubscription, TerminalSubscriptionError, TunnelConfigId,
         TunnelEndpoint, TunnelForwardConfig, TunnelRun, TunnelRunId, TunnelRunResult,
         TunnelRunState,
+    };
+}
+
+/// Static site configuration, deployment and local hosting.
+pub mod sites {
+    pub use crate::features::sites::{
+        application::api::SitesWorkspace,
+        domain::{
+            config::{CopyRef, SiteConfig},
+            inputs::*,
+            views::*,
+        },
+    };
+    pub use nooboard_sites::{
+        DeploymentId, DeploymentPhase, DeploymentProgress, OperationId, RoutingMode, RunId,
+        RunState, SiteId, SiteInspection, SiteRun, SitesError,
     };
 }

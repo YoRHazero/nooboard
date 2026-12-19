@@ -87,9 +87,42 @@ export function historyFixture(): HistoryItem[] {
     copiedAt: Date.now() - index * 60_000,
   }));
 }
+export function sitesFixture(): BackendSnapshot['sites'] {
+  const books = [
+    ['Bayesian Analyses', '从先验分布到后验推断'],
+    ['概率论基础', '随机变量与常见分布'],
+    ['观测天文学', '星系、光谱与宇宙演化'],
+    ['数值方法', '插值、积分与数值计算'],
+    ['机器学习笔记', '模型训练与实践'],
+    ['线性代数', '向量空间与线性变换'],
+  ];
+  return {
+    availability: 'Ready',
+    issues: [],
+    operations: [],
+    closing: false,
+    sites: books.map(([name, description], index) => {
+      const port = 5211 + index;
+      return {
+        id: 'book-' + index,
+        name,
+        description,
+        port,
+        spa: index % 2 === 1,
+        autoStart: index === 0,
+        deployedAt: String(Date.now() - index * 86400000),
+        run: [0, 2, 3].includes(index)
+          ? { id: 'run-' + index, address: `http://127.0.0.1:${port}/`, stopping: false }
+          : null,
+      };
+    }),
+  };
+}
+
 export function snapshotFixture(): BackendSnapshot {
   return {
     terminal: terminalFixture(),
+    sites: sitesFixture(),
     session: crypto.randomUUID(),
     revision: '1',
     historyRevision: '1',

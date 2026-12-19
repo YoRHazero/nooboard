@@ -27,7 +27,6 @@
   "files": "Files",
   "imagePreview": "Clipboard image preview",
   "progressLabel": "Transfer progress for {{name}}",
-  "byteSize": "{{value, number}} {{unit}}",
   "savedFiles": "Saved files",
   "copyAgain": "Copy again",
   "empty": "No transfers yet",

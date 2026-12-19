@@ -27,11 +27,14 @@ impl Diagnostics {
             discoverable: false,
             ..Default::default()
         };
-        let local = Session::with_settings(nooboard_core::Settings {
-            device_name: "本机原生验证".into(),
-            receive_directory: Some(sandbox.path().join("Nooboard")),
-            ..defaults.clone()
-        })
+        let local = Session::with_workspace(
+            nooboard_core::Settings {
+                device_name: "本机原生验证".into(),
+                receive_directory: Some(sandbox.path().join("Nooboard")),
+                ..defaults.clone()
+            },
+            Some(sandbox.path().join("sites")),
+        )
         .await?;
         let mut peers = Vec::new();
         for name in ["验证设备 A", "验证设备 B"] {

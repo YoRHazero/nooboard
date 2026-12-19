@@ -108,6 +108,7 @@ export type HostState = Wire.Snapshot;
 export type HostPreferencesPatch = Wire.Patch;
 export interface DesktopSnapshot {
   terminal: Wire.TerminalWorkspaceView;
+  sites: Wire.SitesView;
   session: string;
   revision: string;
   state: Wire.AppState;

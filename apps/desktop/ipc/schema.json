@@ -164,6 +164,7 @@
         "revision",
         "session",
         "settings",
+        "sites",
         "state",
         "terminal",
         "transfers"
@@ -226,6 +227,9 @@
         },
         "settings": {
           "$ref": "#/definitions/SyncSettings"
+        },
+        "sites": {
+          "$ref": "#/definitions/SitesView"
         },
         "state": {
           "$ref": "#/definitions/AppState"
@@ -709,6 +713,57 @@
         "remote"
       ]
     },
+    "HostedSite": {
+      "type": "object",
+      "required": [
+        "autoStart",
+        "deployedAt",
+        "id",
+        "name",
+        "spa"
+      ],
+      "properties": {
+        "autoStart": {
+          "type": "boolean"
+        },
+        "deployedAt": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0.0
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SiteListener"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spa": {
+          "type": "boolean"
+        }
+      }
+    },
     "Language": {
       "type": "string",
       "enum": [
@@ -1171,6 +1226,24 @@
           ],
           "properties": {
             "data": {
+              "$ref": "#/definitions/SiteResult"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "sites"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
               "type": "object",
               "required": [
                 "id"
@@ -1364,6 +1437,25 @@
     },
     "Request": {
       "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/definitions/SiteAction"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "sites"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         {
           "type": "object",
           "required": [
@@ -2136,6 +2228,627 @@
         "manual",
         "automatic"
       ]
+    },
+    "SiteAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "pick"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "token"
+              ],
+              "properties": {
+                "token": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "discard"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "settings",
+                "startNow",
+                "token"
+              ],
+              "properties": {
+                "settings": {
+                  "$ref": "#/definitions/SiteSettings"
+                },
+                "startNow": {
+                  "type": "boolean"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "create"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "settings",
+                "site"
+              ],
+              "properties": {
+                "settings": {
+                  "$ref": "#/definitions/SiteSettings"
+                },
+                "site": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "update"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "site",
+                "token"
+              ],
+              "properties": {
+                "site": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "redeploy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "cancel"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "site"
+              ],
+              "properties": {
+                "site": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "start"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "site"
+              ],
+              "properties": {
+                "site": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "open"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "run"
+              ],
+              "properties": {
+                "run": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "stop"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "folder",
+                "site"
+              ],
+              "properties": {
+                "folder": {
+                  "type": "string"
+                },
+                "site": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "export"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "site"
+              ],
+              "properties": {
+                "site": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "delete"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "retry"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SiteImport": {
+      "type": "object",
+      "required": [
+        "copied",
+        "id",
+        "phase",
+        "site",
+        "total"
+      ],
+      "properties": {
+        "copied": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/definitions/SitePhase"
+        },
+        "site": {
+          "type": "string"
+        },
+        "total": {
+          "type": "string"
+        }
+      }
+    },
+    "SiteIssueKind": {
+      "type": "string",
+      "enum": [
+        "Repository",
+        "Configuration",
+        "Unconfirmed",
+        "Unregistered",
+        "InvalidDeployment",
+        "MissingAssets",
+        "PortInUse",
+        "StartFailed",
+        "ActivationPending",
+        "CleanupFailed",
+        "EngineStopped"
+      ]
+    },
+    "SiteListener": {
+      "type": "object",
+      "required": [
+        "address",
+        "id",
+        "stopping"
+      ],
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "stopping": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SiteNotice": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/SiteIssueKind"
+        },
+        "site": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SitePhase": {
+      "type": "string",
+      "enum": [
+        "Inspecting",
+        "Copying",
+        "Validating",
+        "Finalizing"
+      ]
+    },
+    "SiteResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/definitions/SiteSource"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "selected"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "type"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "site"
+              ],
+              "properties": {
+                "issue": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/SiteIssueKind"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "site": {
+                  "type": "string"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "changed"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "dismissed"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "done"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "SiteSettings": {
+      "type": "object",
+      "required": [
+        "autoStart",
+        "description",
+        "name",
+        "spa"
+      ],
+      "properties": {
+        "autoStart": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0.0
+        },
+        "spa": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SiteSource": {
+      "type": "object",
+      "required": [
+        "bytes",
+        "files",
+        "folder",
+        "missing",
+        "token"
+      ],
+      "properties": {
+        "bytes": {
+          "type": "string"
+        },
+        "files": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "type": "string"
+        }
+      }
+    },
+    "SitesAvailability": {
+      "type": "string",
+      "enum": [
+        "Disabled",
+        "Unavailable",
+        "Ready",
+        "Unconfirmed"
+      ]
+    },
+    "SitesView": {
+      "type": "object",
+      "required": [
+        "availability",
+        "closing",
+        "issues",
+        "operations",
+        "sites"
+      ],
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/SitesAvailability"
+        },
+        "closing": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SiteNotice"
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SiteImport"
+          }
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HostedSite"
+          }
+        }
+      }
     },
     "Snapshot": {
       "type": "object",

@@ -140,6 +140,7 @@ impl Backend {
         let (service, app) = AppService::start(Options {
             storage: BackendConfig::Sqlite(SqliteOptions::file(directory.join("nooboard.sqlite3"))),
             profile: "nooboard.desktop.v1".into(),
+            sites_root: Some(directory.join("sites")),
             default_receive_directory: self.config.downloads.as_ref().map(|p| p.join("Nooboard")),
         })
         .await?;

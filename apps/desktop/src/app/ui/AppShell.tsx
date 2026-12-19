@@ -21,6 +21,7 @@ import { MotionConfig } from 'motion/react';
 import {
   Clipboard,
   TerminalSquare,
+  BookOpen,
   History,
   Monitor,
   Settings2,
@@ -49,9 +50,13 @@ const paths = {
   devices: '/devices',
   settings: '/settings',
   terminal: '/terminal',
+  sites: '/sites',
 } as const;
 type Page = keyof typeof paths;
 const isClipboard = (page: Page) => page === 'home' || page === 'history';
+
+const isRoom = (page: Page) => page === 'transfers' || page === 'sites';
+const hasLiveScene = (page: Page) => isClipboard(page) || isRoom(page) || page === 'terminal';
 
 export function AppShell({
   footer,
@@ -69,6 +74,7 @@ export function AppShell({
     history: { title: t('common:history'), icon: History },
     transfers: { title: t('common:transfers'), icon: ArrowLeftRight },
     terminal: { title: t('terminal:title'), icon: TerminalSquare },
+    sites: { title: t('sites:title'), icon: BookOpen },
     devices: { title: t('common:devices'), icon: Monitor },
     settings: { title: t('common:settings'), icon: Settings2 },
   };
@@ -109,11 +115,11 @@ export function AppShell({
     clearError();
   }, [pathname, clearError]);
   const clipboard = isClipboard(page);
-  const room = page === 'transfers';
+  const room = isRoom(page);
   const terminal = page === 'terminal';
   const workbench = useWorkbenchVisible();
   const station = terminal && !workbench;
-  const liveScene = clipboard || room || terminal;
+  const liveScene = hasLiveScene(page);
   useLayoutEffect(() => {
     // A quick reversal can leave the outgoing snapshot over the live navigation.
     if (liveScene) document.activeViewTransition?.skipTransition();
@@ -123,8 +129,7 @@ export function AppShell({
     // the selected segment until its slide has already finished.
     void routeNavigate({
       to: paths[next],
-      viewTransition:
-        viewTransition && !isClipboard(next) && next !== 'transfers' && next !== 'terminal',
+      viewTransition: viewTransition && !hasLiveScene(next),
     });
     main.current?.scrollTo({ top: 0 });
     clearError();
@@ -171,6 +176,7 @@ export function AppShell({
       <div
         className="app-shell"
         data-space={inspectingMotion ? 'preview' : active}
+        data-room={room || undefined}
         data-paused={settings.paused}
         data-working={terminal && workbench}
       >
@@ -189,7 +195,7 @@ export function AppShell({
           </div>
           <nav aria-label={t('common:navigation')}>
             <ChoiceRail className="workspace-choices" glass>
-              {(['home', 'transfers', 'terminal'] as const).map((key) => {
+              {(['home', 'transfers', 'terminal', 'sites'] as const).map((key) => {
                 const Icon = pages[key].icon;
                 return (
                   <button
@@ -270,7 +276,7 @@ export function AppShell({
                 </ChoiceRail>
               )}
               {room && (
-                <div className="round-window" aria-hidden="true">
+                <div className="room-window" aria-hidden="true">
                   <div className="window-view">
                     <i />
                     <div />

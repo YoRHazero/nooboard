@@ -42,3 +42,21 @@ impl Services {
         net.and(rest)
     }
 }
+
+/// One shutdown gate for both features. Neither service waits for the other
+/// to start draining, and a timed-out owner remains available for a retry.
+pub(crate) struct FeatureOwners {
+    pub terminal: crate::features::terminal::application::service::TerminalFeatureService,
+    pub sites: crate::features::sites::application::service::SitesFeatureService,
+}
+pub(crate) type SharedOwners = std::sync::Arc<tokio::sync::Mutex<FeatureOwners>>;
+
+impl FeatureOwners {
+    pub async fn shutdown(&mut self) -> Result<()> {
+        let (terminal, sites) = tokio::join!(self.terminal.shutdown(), self.sites.shutdown());
+        terminal.and(sites)
+    }
+    pub async fn drain(&mut self) {
+        tokio::join!(self.terminal.drain(), self.sites.drain());
+    }
+}

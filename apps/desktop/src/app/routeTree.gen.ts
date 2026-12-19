@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SitesRouteImport } from './routes/sites'
 import { Route as TerminalRouteImport } from './routes/terminal'
 import { Route as TransfersRouteImport } from './routes/transfers'
 
@@ -36,6 +37,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SitesRoute = SitesRouteImport.update({
+  id: '/sites',
+  path: '/sites',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TerminalRoute = TerminalRouteImport.update({
   id: '/terminal',
   path: '/terminal',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/sites': typeof SitesRoute
   '/terminal': typeof TerminalRoute
   '/transfers': typeof TransfersRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/sites': typeof SitesRoute
   '/terminal': typeof TerminalRoute
   '/transfers': typeof TransfersRoute
 }
@@ -69,21 +77,36 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/sites': typeof SitesRoute
   '/terminal': typeof TerminalRoute
   '/transfers': typeof TransfersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/devices' | '/history' | '/settings' | '/terminal' | '/transfers'
+    | '/'
+    | '/devices'
+    | '/history'
+    | '/settings'
+    | '/sites'
+    | '/terminal'
+    | '/transfers'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/devices' | '/history' | '/settings' | '/terminal' | '/transfers'
+  to:
+    | '/'
+    | '/devices'
+    | '/history'
+    | '/settings'
+    | '/sites'
+    | '/terminal'
+    | '/transfers'
   id:
     | '__root__'
     | '/'
     | '/devices'
     | '/history'
     | '/settings'
+    | '/sites'
     | '/terminal'
     | '/transfers'
   fileRoutesById: FileRoutesById
@@ -93,6 +116,7 @@ export interface RootRouteChildren {
   DevicesRoute: typeof DevicesRoute
   HistoryRoute: typeof HistoryRoute
   SettingsRoute: typeof SettingsRoute
+  SitesRoute: typeof SitesRoute
   TerminalRoute: typeof TerminalRoute
   TransfersRoute: typeof TransfersRoute
 }
@@ -127,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sites': {
+      id: '/sites'
+      path: '/sites'
+      fullPath: '/sites'
+      preLoaderRoute: typeof SitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terminal': {
       id: '/terminal'
       path: '/terminal'
@@ -149,6 +180,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevicesRoute: DevicesRoute,
   HistoryRoute: HistoryRoute,
   SettingsRoute: SettingsRoute,
+  SitesRoute: SitesRoute,
   TerminalRoute: TerminalRoute,
   TransfersRoute: TransfersRoute,
 }

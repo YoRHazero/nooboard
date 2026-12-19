@@ -33,6 +33,10 @@
 
 *以上截图使用示例数据。*
 
+## 本地站点
+
+在「站点」点击「添加站点」，选择构建好的 `dist` 目录。nooboard 会复制文件并在本机提供 HTTP 服务。之后点击封面就能在默认浏览器中打开教材或文档，移动原目录也不影响阅读。[查看部署和更新方法](docs/user-guide.md#本地站点)
+
 ## 安装与配对
 
 在 [下载页面](https://github.com/YoRHazero/nooboard/releases/latest) 的 **Assets** 中选择对应的安装包。

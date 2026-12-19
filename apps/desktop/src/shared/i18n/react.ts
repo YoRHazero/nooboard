@@ -5,6 +5,7 @@ export const useI18n = () =>
   useTranslation([
     'common',
     'terminal',
+    'sites',
     'devices',
     'history',
     'home',

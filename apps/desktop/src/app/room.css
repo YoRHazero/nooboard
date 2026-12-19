@@ -1,0 +1,247 @@
+/* Shared indoor scene. The illustration and live perch use a 520 x 460 plane.
+   Each workspace supplies a frame and the contact point under the bird's feet. */
+.app-shell[data-room] {
+  --ink: light-dark(#283f35, #f5eed7);
+  --muted: light-dark(#6c6758, #cec4ae);
+  --accent: light-dark(#245e4a, #9dd9b4);
+  --green: light-dark(#287259, #a0deba);
+  --line: light-dark(#83633c30, #f4d29c33);
+  --paper: light-dark(#fffcf0, #2b3a36);
+  --raised: light-dark(#fffff8, #445951);
+  --glass: light-dark(#fffae67a, #11242070);
+  --glass-rim: light-dark(#fffbeaab, #fff1d230);
+  --wood: light-dark(#d6a673, #583e32);
+  --wall: light-dark(#e6c9a2, #3c3634);
+  --shade: light-dark(#77441c2e, #080b1661);
+  --light: light-dark(#fff6c470, #ffb05018);
+  --trim: light-dark(#f1c588, #815640);
+  --shelf: light-dark(#ecc18c, #704d39);
+  --casement: var(--window-day);
+  --night: 0;
+  --room-time: 0.52s var(--unfold);
+  color: var(--ink);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 56% 85% at 27% 46%, var(--light), transparent 85%),
+    linear-gradient(
+      108deg,
+      transparent 15%,
+      var(--light) 16% 41%,
+      transparent 42% 45%,
+      var(--light) 46% 60%,
+      transparent 61%
+    ),
+    linear-gradient(180deg, var(--shade), transparent 22% 50%, var(--shade) 72%),
+    repeating-linear-gradient(90deg, #3b1d1011 0 1px, #fffddd19 2px 3px, transparent 4px 8vw),
+    var(--wall);
+}
+:root[data-theme='dark'] .app-shell[data-room] {
+  --casement: var(--window-night);
+  --night: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] .app-shell[data-room] {
+    --casement: var(--window-night);
+    --night: 1;
+  }
+}
+.app-shell[data-room]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 26% 35% at 24% 12%, light-dark(#ffecab59, #ffa6416b), transparent),
+    linear-gradient(90deg, var(--shade), transparent 18% 86%, var(--shade));
+}
+.app-shell[data-room] .topbar {
+  position: relative;
+  z-index: 5;
+}
+.app-shell[data-room] .utilities {
+  padding: 1px 6px;
+  border-radius: 24px;
+  background: var(--glass);
+}
+:where(.app-shell[data-room]) .app-main {
+  position: relative;
+  isolation: isolate;
+  padding: 0;
+  overflow: visible;
+}
+:where(.app-shell[data-room]) .app-main::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 64% 0 0;
+  border-top: 5px solid var(--trim);
+  box-shadow:
+    0 -3px 0 #6b391630,
+    0 -15px 24px #73381510,
+    inset 0 9px 15px #57290628;
+  background:
+    linear-gradient(105deg, transparent 18%, var(--light) 22% 41%, transparent 45%),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0 68px,
+      #46231328 69px,
+      #fff4c63b 71px,
+      transparent 73px
+    ),
+    repeating-linear-gradient(177deg, transparent 0 7px, #93471f0a 8px, transparent 10px 19px),
+    linear-gradient(var(--wood), var(--shelf));
+}
+:where(.app-shell[data-room]) .app-main::after {
+  content: '';
+  position: absolute;
+  left: var(--lamp-left, 24%);
+  translate: -50% 0;
+  top: calc(-1 * var(--bar-height));
+  width: clamp(58px, 8.1vw, 113px);
+  aspect-ratio: 19 / 21;
+  pointer-events: none;
+  background: url('/mascot/lamp.webp') center/contain no-repeat;
+  filter: drop-shadow(2px 5px 6px #53281125)
+    drop-shadow(0 14px 12px light-dark(transparent, #ffcb68ad));
+  z-index: 1;
+}
+:where(.app-shell[data-room]) .app-main .main-inner {
+  display: grid;
+  width: min(93%, 1230px);
+  max-width: none;
+  height: 100%;
+  position: relative;
+  padding-block: clamp(19px, 4vh, 50px) clamp(29px, 7vh, 86px);
+  grid-template-columns: minmax(0, var(--window-column, 2fr)) minmax(0, 3fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: clamp(16px, 3vw, 54px);
+}
+:where(.app-shell[data-room]) .app-main .page-content {
+  display: contents;
+}
+:where(.app-shell[data-room]) .app-main .page-header {
+  grid-area: 1/1;
+  position: relative;
+  width: min(100%, 58vh);
+  height: auto;
+  aspect-ratio: 520/460;
+  padding: 0;
+  justify-self: center;
+  align-self: center;
+  translate: 0 -18%;
+}
+.room-window,
+.window-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.window-frame {
+  background: var(--casement) center/contain no-repeat;
+  filter: brightness(calc(1 - var(--night) * 0.15)) saturate(0.85)
+    drop-shadow(1px 6px 0px #69311e14) drop-shadow(0 14px 13px #572c1766);
+}
+.window-view {
+  position: absolute;
+  border-radius: 50%;
+  inset: 11% 16.7% 12% 17.4%;
+  overflow: hidden;
+  background: linear-gradient(light-dark(#8cd6e6, #132941), light-dark(#faffdd, #4a6672) 75%);
+}
+.window-view::before,
+.window-view::after,
+.window-view i,
+.window-view div {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.window-view::before {
+  inset: 33% -14% 0;
+  mask-image: linear-gradient(transparent, #000 33%);
+  background: url('/mascot/valley.webp') 35% bottom / auto 111% no-repeat;
+  filter: blur(1.5px) brightness(calc(1 - var(--night) * 0.55));
+}
+.window-view::after {
+  inset: 0;
+  background: linear-gradient(transparent, light-dark(#ffffda22, #06364e75));
+  box-shadow: inset 10px 22px 26px #321c1838;
+}
+.window-view div {
+  inset: 19% -50% 53% -40%;
+  background: url('/mascot/clouds.webp') center/contain no-repeat;
+  opacity: calc(0.78 - var(--night) * 0.59);
+  animation: room-clouds 17s ease-in-out infinite alternate;
+}
+.window-view i {
+  width: 14%;
+  aspect-ratio: 1;
+  top: 21%;
+  left: 26%;
+  border-radius: 50%;
+  background: #ffffdf;
+  box-shadow: 0 0 28px #fffbb5;
+}
+.window-view i::after {
+  content: '';
+  position: absolute;
+  inset: -15% -10% 17% 15%;
+  background: #213b51;
+  opacity: var(--night);
+  border-radius: 50%;
+}
+@keyframes room-clouds {
+  to {
+    translate: 12% 1%;
+  }
+}
+:where(.app-shell[data-room]) .app-main .bough {
+  display: none;
+}
+:where(.app-shell[data-room]) .app-main .companion {
+  left: var(--perch-center, 51.8%);
+  bottom: var(--perch-bottom, 17.45%);
+  width: 42%;
+  transform: translateX(-50%);
+}
+:where(.app-shell[data-room]) .app-main .perch:disabled {
+  pointer-events: none;
+  opacity: 1;
+}
+@media (max-height: 660px) {
+  :where(.app-shell[data-room]) .app-main .main-inner {
+    padding-block: 15px 32px;
+  }
+  :where(.app-shell[data-room]) .app-main .page-header {
+    width: min(100%, 51vh);
+    translate: 0 -19%;
+  }
+}
+:where(.app-shell[data-room]) .app-main .page-header::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  bottom: var(--perch-bottom, 17.5%);
+  left: calc(var(--perch-center, 52%) - 16%);
+  width: 32%;
+  height: 3.1%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #713c286e, transparent 70%);
+}
+@media (max-height: 700px) {
+  :where(.app-shell[data-room]) .app-main::after {
+    width: min(8vw, 85px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window-view div {
+    animation: none;
+  }
+}
+:root[data-reduced-motion='true'] .window-view div {
+  animation: none;
+}

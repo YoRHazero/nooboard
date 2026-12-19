@@ -11,6 +11,8 @@ struct Tray {
     dropped: Option<(Instant, Vec<PathBuf>)>,
     parcel: Option<(u64, Vec<SelectedPath>)>,
     serial: u64,
+    site: Option<(String, PathBuf)>,
+    site_serial: u64,
 }
 pub struct Selection {
     pub token: String,
@@ -72,6 +74,30 @@ impl FileSelection {
             tray: Mutex::default(),
         }
     }
+    pub async fn site_directory(&self) -> Result<Option<PathBuf>> {
+        self.picker.directory().await
+    }
+
+    // Only the most recent native selection is redeemable. Never accept
+    // a webview-provided path, or reuse a file transfer's selection.
+    pub fn stage_site(&self, source: PathBuf) -> String {
+        let mut tray = self.tray.lock().unwrap_or_else(|p| p.into_inner());
+        tray.site_serial += 1;
+        let token = format!("site-{}", tray.site_serial);
+        tray.site = Some((token.clone(), source));
+        token
+    }
+
+    pub fn take_site(&self, token: &str) -> Result<PathBuf> {
+        self.tray
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .site
+            .take_if(|(key, _)| key == token)
+            .map(|(_, path)| path)
+            .ok_or(crate::error::Error::Selection)
+    }
+
     pub async fn upload(&self, target: &dyn SelectedTransfers, folder: bool) -> Result<()> {
         let selected = if folder {
             self.picker.directory().await?.map(|path| vec![path])
@@ -209,6 +235,22 @@ mod tests {
         assert!(selected.send_files(&target, &pick.token).await.is_err());
         assert!(selected.receive_directory(&target).await.is_err());
     }
+    #[tokio::test]
+    async fn site_selection_is_single_use_and_separate_from_transfers() {
+        let service = FileSelection::new(Arc::new(Picker(true)));
+        let transfer = service.select(false).await.unwrap().unwrap();
+        let old = service.stage_site("old".into());
+        let current = service.stage_site("dist".into());
+        assert!(service.take_site(&transfer.token).is_err());
+        assert!(service.take_site(&old).is_err());
+        assert_eq!(service.take_site(&current).unwrap(), PathBuf::from("dist"));
+        assert!(service.take_site(&current).is_err());
+        service
+            .send_files(&Target(Mutex::default()), &transfer.token)
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn a_drop_is_claimed_once_and_must_match_the_current_selection() {
         let service = FileSelection::new(Arc::new(Picker(true)));

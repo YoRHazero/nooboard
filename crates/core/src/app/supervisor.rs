@@ -16,9 +16,8 @@ use tokio::{
 };
 pub(crate) struct Running {
     pub(super) terminal: crate::terminal::TerminalWorkspace,
-    pub(super) terminal_owner: std::sync::Arc<
-        tokio::sync::Mutex<crate::features::terminal::application::service::TerminalFeatureService>,
-    >,
+    pub(super) sites: crate::sites::SitesWorkspace,
+    pub(super) feature_owners: shutdown::SharedOwners,
     pub(super) services: shutdown::Services,
     pub(super) stop: watch::Sender<bool>,
     pub(super) stopped: watch::Receiver<bool>,
@@ -44,7 +43,8 @@ impl Running {
     pub async fn run(self) -> Result<()> {
         let Self {
             terminal,
-            terminal_owner,
+            sites,
+            feature_owners,
             mut services,
             stop,
             mut stopped,
@@ -101,6 +101,8 @@ impl Running {
             sync.events,
             stopped.clone(),
         ));
+        let mut site_views = sites.subscribe();
+        let mut sites_watching = site_views.has_changed().is_ok();
         let mut t = terminal.subscribe();
         let mut terminal_watching = true;
         let mut c = config.state;
@@ -129,6 +131,11 @@ impl Running {
                 _ = d.changed() => {}
                 _ = s.changed() => {}
                 _ = n.changed() => {}
+                result = site_views.changed(), if sites_watching => {
+                    if result.is_err() {
+                        sites_watching = false;
+                    }
+                }
                 result = t.changed(), if terminal_watching => {
                     if result.is_err() {
                         terminal_watching = false;
@@ -146,6 +153,7 @@ impl Running {
                     network: &n.borrow_and_update(),
                     startup: &startup,
                     terminal: &t.borrow_and_update(),
+                    sites: &site_views.borrow_and_update(),
                 },
                 &session,
                 revision,
@@ -179,8 +187,8 @@ impl Running {
                 failure.get_or_insert(e);
             }
         }
-        // Preserve network, identity and storage until terminal cleanup is confirmed.
-        terminal_owner.lock().await.drain().await;
+        // Preserve network, identity and storage until both feature owners finish.
+        feature_owners.lock().await.drain().await;
         if let Err(e) = services.network().await {
             failure.get_or_insert(e);
         }
@@ -204,6 +212,7 @@ impl Running {
                 network: &network.status(),
                 startup: &startup,
                 terminal: &terminal.snapshot(),
+                sites: &sites.snapshot(),
             },
             &session,
             revision,

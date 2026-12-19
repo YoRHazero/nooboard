@@ -68,10 +68,11 @@ crates/clipboard    原生剪贴板
 crates/network      nooboard 配对、发现与内容传输
 crates/storage      文字历史和文本配置
 crates/terminal     独立终端、命令依赖、SSH 转发和 SFTP（由 Core 装配）
+crates/sites        静态站点独立部署与本机 HTTP 服务（由 Core 装配）
 scripts             架构检查、测试工具与发布工具
 ```
 
-桌面宿主只依赖 core；Core 按 feature 的 domain/application/ports/adapters 分层，由 app 装配 clipboard、network、storage、identity、terminal。Core 将 Identity 的签名能力适配注入 Network，将加解密能力适配到 Terminal 配置，底层库不直接互相依赖。独占服务所有者管理生命周期，可克隆句柄提交请求、读取或订阅状态。释放界面或句柄不等于停止服务。
+桌面宿主只依赖 core；Core 按 feature 的 domain/application/ports/adapters 分层，由 app 装配 clipboard、network、storage、identity、terminal 和 sites。Core 将 Identity 的签名能力适配注入 Network，将加解密能力适配到 Terminal 配置，底层库不直接互相依赖。独占服务所有者管理生命周期，可克隆句柄提交请求、读取或订阅状态。释放界面或句柄不等于停止服务。
 
 | 修改内容                     | 首先阅读                                                  |
 | ---------------------------- | --------------------------------------------------------- |
@@ -81,6 +82,7 @@ scripts             架构检查、测试工具与发布工具
 | 数据库与迁移                 | [storage 接口](../crates/storage/README.md)               |
 | APP 身份、签名与秘密加密     | [identity 接口与迁移约定](../crates/identity/README.md)   |
 | 终端、命令依赖、SSH 与 SFTP  | [terminal 接口与运行示例](../crates/terminal/README.md)   |
+| 静态站点部署与托管           | [sites 接口与运行示例](../crates/sites/README.md)         |
 | 页面、IPC、宿主集成          | [桌面架构](../apps/desktop/ARCHITECTURE.md)               |
 | 品牌、图标和 3D 动画         | [资源维护文档](../apps/desktop/public/mascot/README.md)   |
 

@@ -1,3 +1,4 @@
+import { PreviewSites } from './sites';
 import { PreviewTerminal } from './terminal';
 import type { BackendTransport, FileDrop, Session } from '../shared/backend-contract';
 import type {
@@ -40,6 +41,10 @@ export class PreviewBackend implements BackendTransport {
       };
     }
   }
+  private sites = new PreviewSites(
+    () => this.snapshot.sites,
+    () => this.publish(),
+  );
   readonly terminal = new PreviewTerminal(
     (workspace) => {
       this.snapshot.terminal = workspace;
@@ -167,6 +172,8 @@ export class PreviewBackend implements BackendTransport {
         this.host.update = null;
         this.publishHost();
         return { type: 'done' };
+      case 'sites':
+        return { type: 'sites', data: await this.sites.request(request.data) };
       case 'terminal':
         return this.terminal.request(request.data.action);
       case 'hostPreferences':
@@ -593,6 +600,7 @@ export class PreviewBackend implements BackendTransport {
   async reset() {
     this.ensureOpen();
     this.clearTimers();
+    this.sites.reset();
     this.snapshot = snapshotFixture();
     this.terminal.reset();
     this.history = historyFixture();
@@ -606,6 +614,7 @@ export class PreviewBackend implements BackendTransport {
   dispose() {
     this.disposed = true;
     this.terminal.dispose();
+    this.sites.reset();
     this.clearTimers();
     this.listeners.clear();
   }

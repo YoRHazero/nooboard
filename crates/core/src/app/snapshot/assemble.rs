@@ -7,6 +7,7 @@ use crate::{
 };
 use nooboard_network::NetworkStatus;
 pub(crate) struct Inputs<'a> {
+    pub sites: &'a crate::sites::SitesWorkspaceSnapshot,
     pub configuration: &'a Configuration,
     pub devices: &'a DeviceState,
     pub sync: &'a SyncState,
@@ -29,6 +30,7 @@ pub(crate) fn assemble(
         network: n,
         startup,
         terminal,
+        sites,
     } = input;
     let name = |id: &str| {
         c.peers
@@ -140,6 +142,7 @@ pub(crate) fn assemble(
         });
     AppSnapshot {
         terminal: terminal.clone(),
+        sites: sites.clone(),
         session: session.into(),
         revision,
         history_revision: h.revision,

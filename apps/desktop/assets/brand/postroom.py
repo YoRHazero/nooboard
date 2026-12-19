@@ -13,9 +13,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 import grove
 from grove import ball, fan, flower, leaf, light, paint, rgb, twig, xyz
 
-args = sys.argv[sys.argv.index("--") + 1:]
-out = Path(args[0])
-scale = int(args[1]) if len(args) > 1 else 2
 wood, edge, trim, grain = "B67445", "DF9955", "F5C07C", "89482D"
 brass, green = "F3AD49", "296754"
 
@@ -147,9 +144,7 @@ def lamp():
         ring.rotation_euler=(0,0,0)
 
 
-for build,w,h in [(casement,520,460),(parcel,320,260),(lamp,190,210)]:
-    if len(args)>2 and args[2]!=build.__name__:
-        continue
+def render(build, w, h, out, scale, night=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=grove.scene=bpy.context.scene
     grove.materials={}
@@ -178,10 +173,19 @@ for build,w,h in [(casement,520,460),(parcel,320,260),(lamp,190,210)]:
     scene.camera.data.ortho_scale=max(w,h)/100
     scene.render.filepath=str(out/(build.__name__+".png"))
     bpy.ops.render.render(write_still=True)
-    if build==casement:
+    if night:
         bg.inputs[0].default_value=rgb("59709A")
         key.color=rgb("FFBD7E")[:3]
         key.energy=1.6
         rim_light.color=rgb("9AD4F9")[:3]
-        scene.render.filepath=str(out/"casement-night.png")
+        scene.render.filepath=str(out/(build.__name__+"-night.png"))
         bpy.ops.render.render(write_still=True)
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:]
+    out = Path(args[0])
+    scale = int(args[1]) if len(args) > 1 else 2
+    for build, w, h in [(casement, 520, 460), (parcel, 320, 260), (lamp, 190, 210)]:
+        if len(args) <= 2 or args[2] == build.__name__:
+            render(build, w, h, out, scale, night=build == casement)

@@ -27,7 +27,6 @@
   "files": "文件",
   "imagePreview": "剪贴板图片预览",
   "progressLabel": "{{name}}的传输进度",
-  "byteSize": "{{value, number}} {{unit}}",
   "savedFiles": "已保存的文件",
   "copyAgain": "重新复制",
   "empty": "暂无传输",

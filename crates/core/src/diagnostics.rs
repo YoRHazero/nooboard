@@ -24,6 +24,13 @@ impl Session {
         .await
     }
     pub async fn with_settings(settings: Settings) -> Result<Self> {
+        Self::with_workspace(settings, None).await
+    }
+
+    pub async fn with_workspace(
+        settings: Settings,
+        sites_root: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         let name = format!(
             "nooboard.diagnostic.{}.{}",
             std::process::id(),
@@ -52,6 +59,7 @@ impl Session {
             options: Options {
                 storage: BackendConfig::Sqlite(SqliteOptions::in_memory()),
                 profile: "diagnostics".into(),
+                sites_root,
                 default_receive_directory: None,
             },
             defaults: settings,

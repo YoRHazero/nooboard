@@ -22,6 +22,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let (mut service, app) = AppService::start(Options {
         storage: BackendConfig::Sqlite(SqliteOptions::file(PathBuf::from(&args[0]))),
         profile: args[1].clone(),
+        sites_root: None,
         default_receive_directory: None,
     })
     .await?;

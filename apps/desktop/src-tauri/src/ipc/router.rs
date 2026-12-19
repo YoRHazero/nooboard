@@ -99,6 +99,11 @@ pub async fn run(runtime: &Runtime, request: Request) -> Result<Reply, UiError> 
     }
     let app = runtime.backend.app().await.map_err(errors::desktop)?;
     match request {
+        Request::Sites(action) => {
+            return routes::sites::run(&runtime.files, app.sites(), action)
+                .await
+                .map(Reply::Sites);
+        }
         Request::Discover => app.refresh_discovery().await,
         Request::BeginPairing { address, expected } => app.begin_pairing(address, expected).await,
         Request::AcceptPairing { id } => app.accept_pairing(id).await,

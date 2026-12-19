@@ -13,6 +13,7 @@ name = "link_probe"
 required-features = ["diagnostics"]
 
 [dependencies]
+nooboard-sites = { path = "../sites" }
 nooboard-terminal = { path = "../terminal" }
 zeroize = "1"
 sha2 = "0.10"

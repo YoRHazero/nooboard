@@ -1,4 +1,5 @@
 {
+  "siteUnavailable": "请检查站点仓库后重新启动 nooboard。",
   "desktopPreferences": "无法读取或保存桌面偏好，请检查应用数据目录的权限。",
   "trayUnsupported": "当前平台不支持托盘功能。",
   "generic": "操作未完成，请重试。",
@@ -66,5 +67,18 @@
   "updateUnavailable": "更新已不可用，请重启 nooboard 后重试。",
   "updateInstall": "更新安装失败，请重试。",
   "invalidSelection": "请选择文件或拖入文件及文件夹。每次最多 256 项，需可读取且不能是链接。",
-  "receiveDirectory": "无法打开接收目录。请重新选择目录。"
+  "receiveDirectory": "无法打开接收目录。请重新选择目录。",
+  "siteMissing": "站点或操作已不存在，请检查当前状态。",
+  "siteEntry": "请选取根目录含有 index.html 的构建目录。",
+  "sitePath": "目录不可用，请检查是否包含链接或与站点仓库重叠。",
+  "siteCancelled": "已取消部署。",
+  "siteChanged": "源文件发生变化，请等构建完成后重新选择。",
+  "siteBusy": "站点正在执行其他操作，请稍后重试。",
+  "siteExists": "目标已存在，请更换文件夹名称。",
+  "siteIo": "读写站点失败，请检查目录权限和剩余空间。",
+  "siteConfig": "请检查站点名称和端口是否有效或端口是否已被其他站点保留。",
+  "siteUnconfirmed": "站点状态待核对，请重试。",
+  "siteFolder": "请输入单个文件夹名称，不能使用路径、点或双点。",
+  "siteBrowser": "站点已启动，但无法打开浏览器。请复制地址访问。",
+  "siteSelection": "请重新选择构建目录。"
 }

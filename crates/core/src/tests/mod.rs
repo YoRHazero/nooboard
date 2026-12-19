@@ -1,5 +1,6 @@
 mod configuration;
 mod lifecycle;
+mod sites;
 mod terminal;
 mod workflows;
 use crate::features::clipboard::ports::clipboard::{ClipboardFuture, ClipboardPort};
@@ -115,6 +116,7 @@ async fn start_with(
         options: Options {
             storage,
             profile: "tests".into(),
+            sites_root: None,
             default_receive_directory: None,
         },
         defaults,

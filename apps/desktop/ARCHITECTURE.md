@@ -14,8 +14,10 @@ src/
     snapshot-projection.ts   协议转换、版本检查、活动提示和 Query 缓存更新
     query-client.ts          Query / mutation 默认配置
     routes/                  路由挂载与搜索参数
-    ui/AppShell.tsx           顶部工作区导航、剪贴板与历史共享的肥啾、全局反馈、认证与设备交互
+    ui/AppShell.tsx           顶部工作区导航、跨工作区共享的肥啾、全局反馈、认证与设备交互
+    room.css                  传输页和站点页共用的室内布局、窗景、灯光和栖息点
   pages/                     平铺的页面文件；只组装功能区域和布局
+    SitesPage.tsx             本地站点书架
     TerminalPage.tsx          配置树、终端输出和远程文件区域
     HomePage.tsx              当前剪贴板、设备选择和传输回执
     DevicesPage.tsx           本机设备和设备列表
@@ -27,6 +29,7 @@ src/
       store/                 session、tree、files 前端交互 slices
       io/                    终端输出流、背压与有限回放缓冲
       index.ts               外部可用的区域组件
+    sites/                   站点书架、部署表单、导出与删除确认、进度及操作请求
     history/                 历史组件、Infinite Query、历史修改 mutations
     devices/ / transfers/    设备和传输组件、各操作 mutations
     settings/                设置组件、偏好保存、外观及已应用语言状态
@@ -50,6 +53,7 @@ src-tauri/src/
     events.rs                原生事件入口，转换为窗口或退出意图
     snapshot.rs              桌面状态聚合类型
     adapters/core.rs         Core 所有者、关闭端口、配置修改串行化
+    adapters/sites.rs        在系统浏览器打开已启动站点的本机地址
     adapters/terminal_files.rs 原生选择结果 → Core 文件任务
   features/
     lifecycle/               退出状态、确认、清理、失败后恢复
@@ -62,7 +66,7 @@ src-tauri/src/
     router.rs                请求分发与回复
     contracts/               按设备、剪贴板、传输、历史等拆分协议值类型
     mapping/                 Core/桌面状态转换与纯设置补丁转换
-    routes/                  设置和历史的 IPC 参数适配
+    routes/                  设置、历史和站点操作的 IPC 参数适配
     subscription.rs          WebView 订阅所有权、取消、恢复
     terminal_requests.rs     Terminal 请求与输出通道的宿主适配
     terminal_io.rs           WebView 输出租约、取消、单帧确认与背压
@@ -82,6 +86,14 @@ src-tauri/src/
 - 终端输出字节、回放缓存和取消句柄由 `features/terminal/io` 管理，不逐帧写入 Query 或 Zustand。选择与收起动作在 session slice 中，I/O 只据此释放输出订阅；所有标签只最小化，真正的停止操作仅位于配置树实例行。
 - TanStack Router 使用文件路由和 hash history。应用订阅在 RouterProvider 外创建和释放，React StrictMode 及页面切换不拥有 Core 服务生命周期。预览实现使用相同通信端口、Query 缓存与状态逻辑。
 - Rust `app::Runtime` 持有宿主功能与后台任务，Core 所有者封装在 `app/adapters/core.rs`。IPC 的订阅只管理 WebView 消息泵，取消订阅不会关闭 Core。
+
+## 本地站点
+
+`SitesPage` 只挂载 `features/sites`。站点和传输共用室内场景及肥啾画布。站点功能提供自己的阅读窗图层、落脚点和书柜布局。书架从共享快照读取已保存配置、实际监听地址、部署进度与问题。封面由稳定的站点 ID 选择，无需额外文件或配置。创建和重新部署提交后关闭表单，进度和取消操作继续按操作 ID 展示。切换页面不会改变站点生命周期。
+
+原生选择器提供构建目录。检查成功后，WebView 获得展示信息和一次性凭证。创建和重新部署消费该凭证，关闭表单时释放尚未使用的凭证。导出仅接受单个文件夹名，父目录由原生选择器提供。打开站点只接受站点 ID，宿主使用当前实际监听地址，已停止时先请求 Core 启动。浏览器适配器只接受 IPv4 回环地址上的非零端口。
+
+`preview/sites.ts` 使用内存示例和可取消的进度模拟，不读写文件或打开浏览器。macOS 原生诊断模式用临时站点目录、隔离身份和内存数据库，退出后不保留托管副本。
 
 ## Rust 宿主分层
 

@@ -142,6 +142,7 @@ pub struct Fault {
 }
 #[derive(Clone, Serialize)]
 pub struct AppSnapshot {
+    pub sites: crate::sites::SitesWorkspaceSnapshot,
     pub terminal: crate::terminal::TerminalWorkspaceSnapshot,
     pub content_transfers: Vec<crate::ContentTransfer>,
     pub local_network: crate::LocalNetwork,

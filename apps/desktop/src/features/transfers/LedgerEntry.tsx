@@ -12,7 +12,7 @@ import {
 import { useI18n } from '../../shared/i18n/react';
 import type { ContentTransfer } from '../../shared/types';
 import { useSnapshot } from '../../shared/queries/useBackendSnapshotQuery';
-import { clockTime, fullTime } from '../../shared/ui/text';
+import { byteLabel, clockTime, fullTime } from '../../shared/ui/text';
 import { handleAction } from '../../shared/action-feedback';
 import { shortNoobId } from '../devices';
 import {
@@ -20,7 +20,6 @@ import {
   contentPending,
   contentErrorLabel,
   contentStageLabel,
-  byteLabel,
 } from './content';
 import { parcelPacking, taskPacking } from './timeline';
 import { useCancelTransferMutation } from './queries/useCancelTransferMutation';
